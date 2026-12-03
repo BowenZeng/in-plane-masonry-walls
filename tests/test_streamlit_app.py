@@ -116,6 +116,18 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertAlmostEqual(float(trace.loc["gamma_g", "Value"]), 0.5)
             self.assertAlmostEqual(float(trace.loc["Ae", "Value"]), 0.80 * 5000 * 190)
 
+    def test_flashing_friction_option_needs_mu_and_sets_zero_ft(self):
+        # A4: 5.2.1(a) / 6.2.1(a); Notes to 7.10.5.1 / 8.10.5 and 10.10.5 / 11.10.5.
+        control(self.app, "selectbox", "Sliding surface roughness").select("Flashing at this joint - enter mu")
+        self.app.run(timeout=30)
+        self.assertFalse(self.app.exception)
+        self.assertTrue(self.app.error)
+        control(self.app, "number_input", "Friction coefficient mu at the flashing").set_value(0.4)
+        self.run_app()
+        for index in (4, 5):
+            trace = self.app.dataframe[index].value.set_index("Variable")
+            self.assertEqual(float(trace.loc["ft", "Value"]), 0.0)
+
     def test_axial_overload_with_oop_input_does_not_crash(self):
         control(self.app, "checkbox", "Linked OOP wall result supplied").set_value(True)
         control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(10000.0)

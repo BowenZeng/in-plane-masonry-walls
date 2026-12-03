@@ -133,5 +133,75 @@ class SemiSolidUnits(unittest.TestCase):
             self.assertEqual(level(full, "Column-sized member"), "pass")
 
 
+def hollow_3000(**changes):
+    """Hollow URM 3000 x 3000 x 190, tf = 36.2: Ae = 72.4 x 3000 = 217 200 mm2,
+    S = 72.4 x 3000^2 / 6 = 108.6e6 mm3, S / Ae = lw / 6 = 500 mm."""
+    base = WallInput(
+        wall_type="Unreinforced masonry",
+        bar_count=0,
+        length=3000.0,
+        height=3000.0,
+        thickness=190.0,
+        face_shell_thickness=36.2,
+        factored_axial=20.0,
+        factored_moment=30.0,
+        factored_shear=10.0,
+    )
+    return replace(base, **changes)
+
+
+class FlashingAtSection(unittest.TestCase):
+    """A4. 5.2.1(a) (S304-14 p47) / 6.2.1(a) (S304:24 p53): ft = 0 where
+    flashings go through the wall. Notes to 7.10.5.1 (p57), 10.10.5 (p81) /
+    8.10.5 (p63), 11.10.5 (p96): mu from the flashing material (informative)."""
+
+    def test_flashing_sets_ft_to_zero_and_cuts_the_uncracked_moment(self):
+        for edition in ("S304-14", "S304:24"):
+            plain = calculate_wall(hollow_3000(edition=edition))
+            flashed = calculate_wall(hollow_3000(edition=edition, flashing_at_section=True))
+            self.assertAlmostEqual(plain.section.ft, 0.40)
+            self.assertEqual(flashed.section.ft, 0.0)
+            # Without flashing (7.2.4): Mr = (0.6 x 0.40 + 20000/217200) S
+            # = 0.24 x 108.6e6 + 20000 x 500 = 26.064e6 + 10.0e6 = 36.064 kN-m.
+            self.assertAlmostEqual(plain.moment_resistance, 36.064, places=6)
+            # With ft = 0: uncracked 10.0 kN-m; cracked (7.2.1 / 7.2.2) capped
+            # at Pf x 0.33 lw = 20 x 0.99 = 19.8 kN-m governs.
+            self.assertAlmostEqual(flashed.moment_resistance, 19.8, places=6)
+            self.assertEqual(level(plain, "Axial load plus in-plane moment"), "pass")
+            self.assertEqual(level(flashed, "Axial load plus in-plane moment"), "blocked")
+            ft_row = trace(flashed, "ft")
+            self.assertEqual(ft_row.clause, "5.2.1(a)" if edition == "S304-14" else "6.2.1(a)")
+
+    def test_flashing_overrides_free_standing_limit(self):
+        result = calculate_wall(hollow_3000(free_standing=True, flashing_at_section=True))
+        self.assertEqual(result.section.ft, 0.0)
+        self.assertAlmostEqual(calculate_wall(hollow_3000(free_standing=True)).section.ft, 0.1)
+
+    def test_no_bond_credit_across_a_flashing_between_courses(self):
+        # Textbook Ex 7.11 pier 2 geometry: Pd = 31.6 kN, Auc entered 0.5 Ae.
+        # f'm = 10 MPa (Table 4, 15 MPa Type S, ungrouted, S304-14).
+        base = hollow_3000(sliding_plane="Between masonry courses", dead_load_compression=31.6, uncracked_area_fraction=0.5)
+        plain = calculate_wall(base)
+        # 7.10.5.1: 0.16 x 0.6 x sqrt(10) x 108600 + 0.6 x 1.0 x 31600 = 51 929 N.
+        self.assertAlmostEqual(plain.sliding.resistance, (0.16 * 0.6 * math.sqrt(10.0) * 108_600 + 0.6 * 31_600) / 1000, places=6)
+        self.assertAlmostEqual(plain.sliding.resistance, 51.93, delta=0.01)
+        flashed = calculate_wall(replace(base, flashing_at_section=True, sliding_friction=0.5))
+        # Across the flashing: Auc = 0 and mu = 0.5 from the flashing material:
+        # 0.6 x 0.5 x 31.6 = 9.48 kN.
+        self.assertEqual(flashed.sliding.uncracked_area, 0.0)
+        self.assertAlmostEqual(flashed.sliding.resistance, 9.48, places=6)
+        self.assertIn("flashing", trace(flashed, "Auc").equation)
+        # S304:24 8.10.5 has no phi_m on mu Pd: 0.5 x 31.6 = 15.8 kN.
+        flashed24 = calculate_wall(replace(base, edition="S304:24", flashing_at_section=True, sliding_friction=0.5))
+        self.assertAlmostEqual(flashed24.sliding.resistance, 15.8, places=6)
+
+    def test_flashing_does_not_change_reinforced_flexure(self):
+        wall = WallInput(factored_axial=200.0)
+        self.assertEqual(
+            calculate_wall(wall).moment_resistance,
+            calculate_wall(replace(wall, flashing_at_section=True)).moment_resistance,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

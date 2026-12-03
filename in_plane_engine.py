@@ -179,6 +179,9 @@ class WallInput:
     no_toothed_joints_confirmed: bool = False
     lap_bars_same_cell_confirmed: bool = False
     ties_in_mortar_joints: bool = False
+    # Materials and unreinforced walls (audit 2026-12-03, group 2).
+    # A4: a flashing goes through the wall at the checked section.
+    flashing_at_section: bool = False
 
     def __post_init__(self) -> None:
         # Accept the pre-2026-12-03 label "Solid units" as the full solid
@@ -256,6 +259,7 @@ class SlidingResult:
     required_dowel_area: float
     developed_vertical_area: float
     method: str
+    uncracked_area_basis: str = ""
 
 
 @dataclass(frozen=True)
@@ -634,9 +638,43 @@ def section_properties(wall: WallInput, method: str | None = None) -> SectionPro
         bar_spacing=bar_spacing,
         fm_ungrouted=fm_ungrouted,
         fm_grouted=fm_grouted,
-        ft=0.1 if wall.free_standing else _FT_TABLE[wall.unreinforced_condition][wall.mortar_type],
+        ft=_flexural_tensile_strength(wall),
         segments=segments,
     )
+
+
+def _flexural_tensile_strength(wall: WallInput) -> float:
+    """ft normal to the bed joints for the checked section.
+
+    5.2.1(a) (S304-14 PDF p47) / 6.2.1(a) (S304:24 p53): zero where flashings
+    go through the wall (no test value is taken). Table 5 Note 1 (p132 /
+    p148): 0.1 MPa for free-standing cantilever walls. Otherwise Table 5.
+    """
+
+    if wall.flashing_at_section:
+        return 0.0
+    if wall.free_standing:
+        return 0.1
+    return _FT_TABLE[wall.unreinforced_condition][wall.mortar_type]
+
+
+def _ft_basis(wall: WallInput) -> str:
+    if wall.flashing_at_section:
+        text = "0: a flashing goes through the wall at the checked section (no test value)"
+    elif wall.free_standing:
+        text = "free-standing cantilever wall: limited to 0.1 MPa"
+    else:
+        row = "Grouted hollow block and brick" if wall.unreinforced_condition == URM_GROUTED else "Concrete brick and block"
+        text = f"Table 5, normal to bed joints, {row}, {wall.mortar_type}"
+    if wall.wall_type != "Unreinforced masonry":
+        text += " (not used in reinforced flexure)"
+    return text
+
+
+def _ft_clause(wall: WallInput) -> str:
+    if wall.flashing_at_section:
+        return "5.2.1(a)" if wall.edition == "S304-14" else "6.2.1(a)"
+    return "Table 5 Note 1" if wall.free_standing else "Table 5"
 
 
 def _ties_required_in_grout(wall: WallInput) -> bool:
@@ -1617,6 +1655,21 @@ def _sliding_result(
     edition_factor = PHI_M if wall.edition == "S304-14" else 1.0
     reinforced_route = edition_factor * wall.sliding_friction * clamping
     uncracked_area = wall.uncracked_area_fraction * section.area if normal_force >= 0.0 else 0.0
+    uncracked_basis = (
+        f"entered Auc/Ae = {wall.uncracked_area_fraction:.3f}"
+        if normal_force >= 0.0
+        else "0: net axial tension on the joint"
+    )
+    if wall.flashing_at_section:
+        # Engineering judgment (A4): a flashing through the wall is a bond break,
+        # so no uncracked shear-bond area is credited across it between courses
+        # (7.10.5.1 p57 / 8.10.5 p63 leave Auc to the designer; ft = 0 there by
+        # 5.2.1(a) / 6.2.1(a)). Friction from the flashing material remains.
+        uncracked_area = 0.0
+        uncracked_basis = (
+            "0: a flashing goes through the wall at this joint; no shear-bond credit across a flashing "
+            "(engineering judgment; ft = 0 there by " + ("5.2.1(a))" if wall.edition == "S304-14" else "6.2.1(a))")
+        )
     bond_route: float | None = None
     if wall.sliding_plane == "Between masonry courses":
         bond_route = (
@@ -1647,6 +1700,7 @@ def _sliding_result(
         required_dowel_area=required_area,
         developed_vertical_area=developed_area,
         method=method,
+        uncracked_area_basis=uncracked_basis,
     )
 
 
@@ -2141,7 +2195,19 @@ def calculate_wall(wall: WallInput) -> WallResult:
         TraceEntry("theta", "-" if shear.theta_degrees is None else f"{shear.theta_degrees:.3f}", "deg", shear.method, shear_clause),
         TraceEntry("epsilon_x", "-" if shear.epsilon_x is None else f"{shear.epsilon_x:.7f}", "-", "S304:24 general shear method", shear_clause),
         TraceEntry("ze", "-" if shear.ze is None else f"{shear.ze:.3f}", "mm", "S304:24 general shear method", shear_clause),
+        TraceEntry("ft", f"{section.ft:.3f}", "MPa", _ft_basis(wall), _ft_clause(wall)),
         TraceEntry("Vr,slide", f"{sliding.resistance:.3f}", "kN", sliding.method, shear_clause + ".5"),
+        TraceEntry(
+            "Auc",
+            "-" if sliding.bond_route is None else f"{sliding.uncracked_area:.1f}",
+            "mm2",
+            (
+                "between-course shear-bond area: " + sliding.uncracked_area_basis
+                if sliding.bond_route is not None
+                else "not used at the support joint"
+            ),
+            "7.10.5.1" if wall.edition == "S304-14" else "8.10.5",
+        ),
         TraceEntry("Vr,vertical joint", "-" if shear.stack_vertical_resistance is None else f"{shear.stack_vertical_resistance:.3f}", "kN", "stack-pattern vertical joint resistance; checked separately from horizontal Vf", shear_clause + ".4"),
         TraceEntry("vertical ld", f"{detailing.vertical_development_required:.3f}", "mm", "CSA straight deformed-bar development", "12.4.2.3" if wall.edition == "S304-14" else "13.4.2.3"),
         TraceEntry(

@@ -21,6 +21,10 @@ calculate_wall = engine.calculate_wall
 BUILD_MARKER = "2026-09-11.01"
 SOURCE_URL = "https://github.com/BowenZeng/in-plane-masonry-walls"
 
+SURFACE_ROUGH = "Masonry / roughened concrete (mu = 1.0)"
+SURFACE_SMOOTH = "Smooth concrete / bare steel (mu = 0.7)"
+SURFACE_FLASHING = "Flashing at this joint - enter mu"
+
 
 def _fmt(value: float | None, digits: int = 2) -> str:
     return "-" if value is None else f"{value:,.{digits}f}"
@@ -301,6 +305,11 @@ def main() -> None:
             help="Net cross-sectional area / gross area of the semi-solid unit (0.75 to below 1.0; S304-14 2.2, S304:24 3.1). Used for Ae and for the unit self-weight.",
         )
         precracked = st.checkbox("Treat unreinforced wall as cracked under all combinations", value=False, disabled=wall_type != "Unreinforced masonry")
+        flashing_checked = st.checkbox(
+            "Flashing goes through the wall at the checked section",
+            value=False,
+            help="S304-14 5.2.1(a) / S304:24 6.2.1(a): the flexural tensile strength is zero where flashings go through the wall (test values are not taken). The app also gives no uncracked shear-bond area (Auc) across the flashing between courses (engineering judgment). Choosing the flashing friction option under Sliding shear sets this too.",
+        )
         partial_method = st.selectbox(
             "Partial-grout flexural method",
             ["Use lower of discrete and smeared", "Discrete", "Smeared"],
@@ -393,7 +402,18 @@ def main() -> None:
         st.header("Sliding shear")
         sliding_surface = st.selectbox(
             "Sliding surface roughness",
-            ["Masonry / roughened concrete (mu = 1.0)", "Smooth concrete / bare steel (mu = 0.7)"],
+            [SURFACE_ROUGH, SURFACE_SMOOTH, SURFACE_FLASHING],
+            help="mu = 1.0 or 0.7 per S304-14 7.10.5.1 / 10.10.5.1 and S304:24 8.10.5 / 11.10.5.1. Where a flashing reduces friction, the Notes to those clauses (informative) base mu on the flashing material: choose the flashing option and enter mu.",
+        )
+        flashing_mu = st.number_input(
+            "Friction coefficient mu at the flashing",
+            min_value=0.01,
+            max_value=1.0,
+            value=None,
+            step=0.05,
+            placeholder="Required",
+            disabled=sliding_surface != SURFACE_FLASHING,
+            help="From the flashing material (Notes to S304-14 7.10.5.1 and 10.10.5; S304:24 8.10.5 and 11.10.5). The flashing also sets ft = 0 at this section (5.2.1(a) / 6.2.1(a)).",
         )
         sliding_plane = st.selectbox("Sliding plane", ["Base/support joint", "Between masonry courses"])
         uncracked_fraction = st.number_input("Uncracked effective-area fraction Auc/Ae", min_value=0.0, max_value=1.0, value=0.5, step=0.05, disabled=sliding_plane != "Between masonry courses")
@@ -448,6 +468,14 @@ def main() -> None:
             )
             height_above = st.number_input("Wall height above checked section (mm)", min_value=0.0, max_value=float(height), value=float(height), step=100.0, help="Use zero at the top joint; enter only the height above an intermediate joint.")
 
+    flashing_joint = sliding_surface == SURFACE_FLASHING
+    if flashing_joint:
+        if flashing_mu is None:
+            st.error("Enter the friction coefficient mu of the flashing material, or choose another sliding surface.")
+            st.stop()
+        sliding_friction = float(flashing_mu)
+    else:
+        sliding_friction = 1.0 if sliding_surface == SURFACE_ROUGH else 0.7
     common = dict(
         wall_type=wall_type,
         length=float(length),
@@ -494,7 +522,7 @@ def main() -> None:
         masonry_density=float(masonry_density),
         grout_density=float(grout_density),
         unit_solid_fraction=float(semi_solid_fraction) if semi_solid_wall else float(solid_fraction),
-        sliding_friction=1.0 if "1.0" in sliding_surface else 0.7,
+        sliding_friction=sliding_friction,
         sliding_plane=sliding_plane,
         uncracked_area_fraction=float(uncracked_fraction),
         vertical_bars_developed_at_base=bool(developed and reinforced),
@@ -524,6 +552,7 @@ def main() -> None:
         no_toothed_joints_confirmed=bool(no_toothed_joints),
         lap_bars_same_cell_confirmed=bool(lap_same_cell and splice_present and reinforced),
         ties_in_mortar_joints=bool(ties_in_joints and compression_tied and reinforced),
+        flashing_at_section=bool(flashing_checked or flashing_joint),
     )
     results: dict[str, WallResult] = {}
     errors: list[str] = []
