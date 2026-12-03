@@ -352,6 +352,57 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(checks.loc["Continuity of minimum vertical reinforcement", "Status"], "PASS")
             self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "PASS")
 
+    # Wiring checks found by verification/mutation_test.py (UI-01, UI-04, UI-09, UI-11): each
+    # sidebar value must change the engine result it feeds.
+
+    def test_toothed_joints_block_until_confirmed(self):
+        # S304-14 7.1.4 / 10.1.3; S304:24 8.1.4 / 11.1.3: toothed joints shall not be used in shear
+        # walls. Unticked (the default), the confirmation blocks in both editions.
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Toothed joints in shear wall", "Status"], "BLOCKED")
+
+    def test_flashing_mu_reaches_sliding_resistance(self):
+        # A4: Notes to 10.10.5 / 11.10.5 (mu from the flashing material). Default wall, base joint,
+        # 5-15M developed: C = Pd + phi_s As fy = 227.682 + 0.85 x 5 x 200 x 400 / 1000 = 567.682 kN.
+        # mu = 0.4: S304-14 Vr = phi_m mu C = 0.6 x 0.4 x 567.682 = 136.244 kN (10.10.5.1);
+        # S304:24 Vr = mu C = 0.4 x 567.682 = 227.073 kN (11.10.5.1, printed without phi_m).
+        control(self.app, "selectbox", "Sliding surface roughness").select("Flashing at this joint - enter mu")
+        self.app.run(timeout=30)
+        control(self.app, "number_input", "Friction coefficient mu at the flashing").set_value(0.4)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertAlmostEqual(frame.loc["Sliding shear resistance", "S304-14"], 136.244, places=2)
+        self.assertAlmostEqual(frame.loc["Sliding shear resistance", "S304:24"], 227.073, places=2)
+
+    def test_blank_auc_uses_the_computed_area_not_half_ae(self):
+        # A6: hollow unreinforced 5000 x 5000 x 190 wall between courses, Pf = 200 kN, Mf = 0:
+        # Mf = 0 <= (phi_m ft + P/A) S, so the section is uncracked and Auc = Ae
+        # = 2 x 36.2 x 5000 = 362 000 mm2 (7.2.4 / 8.2.4; 7.10.5.1 / 8.10.5), not 0.5 Ae = 181 000.
+        control(self.app, "selectbox", "Wall type").select("Unreinforced masonry")
+        self.run_app()
+        control(self.app, "selectbox", "Sliding plane").select("Between masonry courses")
+        control(self.app, "number_input", "In-plane moment Mf (kN-m)").set_value(0.0)
+        self.run_app()
+        for index in (4, 5):
+            trace = self.app.dataframe[index].value.set_index("Variable")
+            self.assertAlmostEqual(float(trace.loc["Auc", "Value"]), 362000.0)
+
+    def test_provided_joint_wire_lap_reaches_the_lap_check(self):
+        # A10: Class B lap = max(300, 1.3 ld) = 390 mm for 3.65 mm deformed wire, Type S (12.5.4.2 /
+        # 13.5.4.2). A 350 mm lap is short. Default wall, Vf = 200 kN: S304-14 Vr without horizontal
+        # steel = 233.96 kN >= Vf, so the wire is not required (10.15.1.4) and the short lap is a
+        # warning; S304:24 Vr without it = 33.81 kN < Vf, so it is required and the lap blocks.
+        control(self.app, "selectbox", "Horizontal reinforcement type").select("Joint reinforcement")
+        self.run_app()
+        control(self.app, "number_input", "Area Av at each level (mm2)").set_value(21.0)
+        control(self.app, "number_input", "Provided joint-wire lap (mm)").set_value(350.0)
+        self.run_app()
+        s14 = self.app.dataframe[1].value.set_index("Check")
+        s24 = self.app.dataframe[2].value.set_index("Check")
+        self.assertEqual(s14.loc["Joint-reinforcement Class B lap", "Status"], "WARNING")
+        self.assertEqual(s24.loc["Joint-reinforcement Class B lap", "Status"], "BLOCKED")
+
 
 @unittest.skipIf(AppTest is None, "Install requirements.txt to run UI checks")
 class ExportTests(unittest.TestCase):
