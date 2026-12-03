@@ -239,5 +239,58 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             self.assertEqual([c.title for c in seismic_titles if c.level != "pass"], [])
 
 
+class ColumnSizedMembers(unittest.TestCase):
+    """A2: definition 'Column' 2.2 (S304-14 p24) / 3.1 (S304:24 p27);
+    7.1.2 (p49) / 8.1.2 (p55); 10.1.2 (p72), 10.15.4 (p85) / 11.1.2 (p84),
+    11.15.4 (p100)."""
+
+    URM = dict(wall_type="Unreinforced masonry", bar_count=0, factored_axial=50.0, factored_moment=5.0, factored_shear=5.0)
+
+    def test_definition_uses_strict_limits(self):
+        # t = 190: 5(t + 10) = 1000 mm, 3(t + 10) = 600 mm.
+        for edition in ("S304-14", "S304:24"):
+            hollow = WallInput(edition=edition, length=500.0, height=3000.0, **self.URM)
+            self.assertEqual(level(calculate_wall(hollow), "Column-sized member"), "blocked")
+            self.assertIsNone(level(calculate_wall(replace(hollow, length=600.0)), "Column-sized member"))  # 600 is not < 600
+            self.assertIsNone(level(calculate_wall(replace(hollow, height=1000.0)), "Column-sized member"))  # 1000 is not > 1000
+            self.assertEqual(level(calculate_wall(replace(hollow, length=599.0, height=1001.0)), "Column-sized member"), "blocked")
+            trace = {t.variable: t.value for t in calculate_wall(hollow).trace}
+            self.assertEqual(trace["member type"], "column-sized")
+        # t = 140: 5(t + 10) = 750 mm, 3(t + 10) = 450 mm.
+        thin = WallInput(length=440.0, height=800.0, thickness=140.0, face_shell_thickness=26.0, **self.URM)
+        self.assertEqual(level(calculate_wall(thin), "Column-sized member"), "blocked")
+        self.assertIsNone(level(calculate_wall(replace(thin, length=450.0)), "Column-sized member"))
+
+    def test_unreinforced_column_must_be_solid_or_grouted(self):
+        for edition, clause in (("S304-14", "2.2 / 7.1.2"), ("S304:24", "3.1 / 8.1.2")):
+            base = WallInput(edition=edition, length=500.0, height=3000.0, **self.URM)
+            for condition, expected in (("Hollow ungrouted", "blocked"), ("Fully grouted hollow", "pass"), ("Solid units", "pass")):
+                result = calculate_wall(replace(base, unreinforced_condition=condition))
+                self.assertEqual(level(result, "Column-sized member"), expected, condition)
+                self.assertEqual(next(c.clause for c in result.checks if c.title == "Column-sized member"), clause)
+
+    def test_partially_grouted_column_size_is_blocked(self):
+        # 2-15M at 100 mm from each end of a 580 mm pier: s = 380 mm.
+        for edition in ("S304-14", "S304:24"):
+            pier = WallInput(edition=edition, wall_type="Partially grouted reinforced masonry", length=580.0, height=3000.0,
+                             bar_count=2, factored_axial=50.0, factored_moment=5.0, factored_shear=5.0)
+            self.assertEqual(level(calculate_wall(pier), "Column-sized member"), "blocked")
+            # A 600 mm partially grouted pier is a wall, not a column.
+            self.assertIsNone(level(calculate_wall(replace(pier, length=600.0)), "Column-sized member"))
+
+    def test_fully_grouted_column_size_is_a_wall_element(self):
+        # 10.15.4.2 needs a bar at each corner; the centred-bar model has none,
+        # so 10.15.4.3 applies: wall element, grouted solid (fully grouted).
+        # rho = 2 x 200 / (190 x 580) = 0.36 %.
+        for edition, clause in (("S304-14", "2.2 / 10.1.2 / 10.15.4.3"), ("S304:24", "3.1 / 11.1.2 / 11.15.4.3")):
+            pier = WallInput(edition=edition, length=580.0, height=3000.0, bar_count=2,
+                             factored_axial=50.0, factored_moment=5.0, factored_shear=5.0)
+            result = calculate_wall(pier)
+            self.assertEqual(level(result, "Column-sized member"), "pass")
+            check = next(c for c in result.checks if c.title == "Column-sized member")
+            self.assertEqual(check.clause, clause)
+            self.assertIn("0.36%", check.detail)
+
+
 if __name__ == "__main__":
     unittest.main()

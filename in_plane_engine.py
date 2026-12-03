@@ -969,6 +969,81 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
     return checks
 
 
+# Unreinforced conditions that 7.1.2 (S304-14 p49) / 8.1.2 (S304:24 p55) allow
+# for a column: solid units or grout-filled units. Any new unreinforced
+# condition must be added here only if it is solid or grout-filled.
+URM_COLUMN_CONDITIONS = ("Fully grouted hollow", "Solid units")
+
+
+def _column_sized(wall: WallInput) -> bool:
+    """Definition "Column": S304-14 2.2 (PDF p24); S304:24 3.1 (p27).
+
+    A vertical member with a height greater than 5(t + 10) and a length less
+    than 3(t + 10) (both strict, as printed).
+    """
+
+    return (
+        wall.height > 5.0 * (wall.thickness + 10.0)
+        and wall.length < 3.0 * (wall.thickness + 10.0)
+    )
+
+
+def _column_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
+    if not _column_sized(wall):
+        return []
+    s14 = wall.edition == "S304-14"
+    dims = (
+        f"h = {wall.height:.0f} mm > 5(t + 10) = {5.0 * (wall.thickness + 10.0):.0f} mm and "
+        f"l = {wall.length:.0f} mm < 3(t + 10) = {3.0 * (wall.thickness + 10.0):.0f} mm, "
+        "so the member meets the column definition"
+    )
+    definition = "2.2" if s14 else "3.1"
+    if wall.wall_type == "Unreinforced masonry":
+        # 7.1.2 (p49) / 8.1.2 (p55): solid brick, fully solid block, or
+        # grout-filled hollow or semi-solid units.
+        ok = wall.unreinforced_condition in URM_COLUMN_CONDITIONS
+        return [
+            Check(
+                "pass" if ok else "blocked",
+                "Column-sized member",
+                f"{dims}. Columns shall be built of solid units or grout-filled units; entered: {wall.unreinforced_condition}."
+                + ("" if ok else " A hollow ungrouted (or ungrouted semi-solid) column is not permitted."),
+                f"{definition} / {'7.1.2' if s14 else '8.1.2'}",
+            )
+        ]
+    column_clauses = "10.1.2 / 10.15.4.3" if s14 else "11.1.2 / 11.15.4.3"
+    if wall.wall_type == "Partially grouted reinforced masonry":
+        # 10.1.2 (p72) / 11.1.2 (p84): columns fully grouted. 10.15.4.3 (p85) /
+        # 11.15.4.3 (p100): an element of column size that does not meet the
+        # column steel rules is designed as a wall element and grouted solid.
+        return [
+            Check(
+                "blocked",
+                "Column-sized member",
+                f"{dims}. A reinforced column shall be fully grouted, and an element of column size designed as a wall "
+                "shall be grouted solid; a partially grouted member of this size is not permitted.",
+                f"{definition} / {column_clauses}",
+            )
+        ]
+    # Fully grouted. 10.15.4.2 (p85) / 11.15.4.2 (p100) needs at least four
+    # bars with one at each corner; the app models one bar per cell on the wall
+    # centreline, so the entered member never meets it. By 10.15.4.3 /
+    # 11.15.4.3 it is then designed as a wall element and grouted solid, which
+    # is what this fully grouted wall design is.
+    rho = len(section.bar_positions) * BAR_AREAS[wall.bar_size] / (wall.thickness * wall.length)
+    return [
+        Check(
+            "pass",
+            "Column-sized member",
+            f"{dims}. With one bar per cell on the centreline there is no bar at each corner "
+            f"({'10.15.4.2' if s14 else '11.15.4.2'}), so the member is designed as a wall element and grouted solid "
+            f"({'10.15.4.3' if s14 else '11.15.4.3'}); vertical steel = {100.0 * rho:.2f}% of the gross area. "
+            "Column design (four corner bars, 1.0 to 4.0% steel, ties) is outside this app's scope.",
+            f"{definition} / {column_clauses}",
+        )
+    ]
+
+
 def section_point_at_c(
     wall: WallInput,
     neutral_axis: float,
@@ -1746,6 +1821,7 @@ def _checks(
         )
 
     checks.extend(_seismic_checks(wall, section))
+    checks.extend(_column_checks(wall, section))
 
     add(
         wall.base_connection_confirmed,
@@ -1934,6 +2010,13 @@ def calculate_wall(wall: WallInput) -> WallResult:
                 else "URM ban and seismic minimum reinforcement in Seismic Category SC3 or SC4"
             ),
             "4.5.1 / 16.4.5.1" if wall.edition == "S304-14" else "5.5.1 / 17.4.5.1",
+        ),
+        TraceEntry(
+            "member type",
+            "column-sized" if _column_sized(wall) else "wall",
+            "-",
+            f"column if h > 5(t + 10) = {5.0 * (wall.thickness + 10.0):.0f} mm and l < 3(t + 10) = {3.0 * (wall.thickness + 10.0):.0f} mm",
+            "2.2" if wall.edition == "S304-14" else "3.1",
         ),
     )
     return WallResult(

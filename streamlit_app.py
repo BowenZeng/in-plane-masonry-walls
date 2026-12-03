@@ -238,7 +238,7 @@ def main() -> None:
             ],
         )
         geometry = st.columns(2)
-        length = geometry[0].number_input("Length lw (mm)", min_value=400.0, value=5000.0, step=100.0, format="%.0f")
+        length = geometry[0].number_input("Length lw (mm)", min_value=400.0, value=5000.0, step=100.0, format="%.0f", help="A member with hw > 5(t + 10) and lw < 3(t + 10) meets the column definition (S304-14 2.2, S304:24 3.1): hollow unreinforced and partially grouted members of that size are blocked (7.1.2 / 8.1.2, 10.15.4.3 / 11.15.4.3).")
         height = geometry[1].number_input("Height hw (mm)", min_value=400.0, value=5000.0, step=100.0, format="%.0f")
         thickness = st.selectbox("Actual thickness t (mm)", [140.0, 190.0, 240.0, 290.0], index=1)
         bond_pattern = st.selectbox("Bond pattern", ["Running bond", "Stack pattern"])
