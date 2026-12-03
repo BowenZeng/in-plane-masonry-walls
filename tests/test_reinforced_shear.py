@@ -472,5 +472,44 @@ class S304_14ShearDepthForTwoBarWalls(unittest.TestCase):
         self.assertEqual(trace(result, "dv").clause, "7.10.2.1")
 
 
+class ShearSteelAnchorageMeans(unittest.TestCase):
+    """12.4.11.2 (S304-14 p103) / 13.4.11.2 (S304:24 p118): transverse
+    reinforcement provided for shear shall be anchored by (a) for 15M and
+    smaller bars, a standard stirrup hook (12.3 / 13.3) around longitudinal
+    reinforcement, or (b) mechanical anchorage developing the yield strength
+    of the bar or wire. For 20M and 25M only (b) is listed."""
+
+    def wall(self, edition, size="15M", area=200.0, kind="Bond beam bars"):
+        return WallInput(
+            edition=edition,
+            horizontal_reinforcement_type=kind,
+            horizontal_bar_size=size,
+            horizontal_reinforcement_area=area,
+            horizontal_anchorage_confirmed=True,
+            horizontal_continuity_confirmed=True,
+        )
+
+    def test_check_names_the_permitted_means_and_clause(self):
+        for edition, clause, hook in (("S304-14", "12.4.11.2", "12.3"), ("S304:24", "13.4.11.2", "13.3")):
+            result = calculate_wall(self.wall(edition))
+            check = next(c for c in result.checks if c.title == "Horizontal shear-reinforcement anchorage")
+            self.assertEqual(check.level, "pass")
+            self.assertEqual(check.clause, clause)
+            self.assertIn(f"standard stirrup hook ({hook}) around the end vertical bar (15M and smaller bars)", check.detail)
+            self.assertIn("mechanical anchorage that develops the yield strength", check.detail)
+            self.assertIsNone(level(result, "Anchorage means for bond-beam bars larger than 15M"))
+
+    def test_bars_larger_than_15m_get_a_warning(self):
+        for edition in ("S304-14", "S304:24"):
+            for size, area in (("20M", 300.0), ("25M", 500.0)):
+                result = calculate_wall(self.wall(edition, size, area))
+                self.assertEqual(level(result, "Anchorage means for bond-beam bars larger than 15M"), "warning", (edition, size))
+                self.assertIn("mechanical anchorage", detail(result, "Anchorage means for bond-beam bars larger than 15M"))
+
+    def test_joint_reinforcement_gets_no_bar_size_warning(self):
+        result = calculate_wall(self.wall("S304-14", area=21.0, kind="Joint reinforcement"))
+        self.assertIsNone(level(result, "Anchorage means for bond-beam bars larger than 15M"))
+
+
 if __name__ == "__main__":
     unittest.main()

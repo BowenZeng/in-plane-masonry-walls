@@ -399,7 +399,18 @@ def main() -> None:
         horizontal_fy = st.number_input("Horizontal steel fy (MPa)", min_value=200.0, value=400.0, step=10.0, disabled=horizontal_type == "None")
         horizontal_bar_size = st.selectbox("Bond-beam bar size", list(BAR_AREAS), disabled=horizontal_type != "Bond beam bars")
         joint_wire_diameter = st.number_input("Joint-wire diameter (mm)", min_value=3.0, value=3.65, step=0.05, disabled=horizontal_type != "Joint reinforcement")
-        horizontal_anchored = st.checkbox("Horizontal reinforcement anchored at both wall ends", value=False, disabled=horizontal_type == "None")
+        horizontal_anchored = st.checkbox(
+            "Horizontal reinforcement anchored at both wall ends (hook around end bar or mechanical anchorage)",
+            value=False,
+            disabled=horizontal_type == "None",
+            help=(
+                "S304-14 12.4.11.2 / S304:24 13.4.11.2: transverse reinforcement provided for shear shall be anchored by "
+                "(a) for 15M and smaller bars, a standard stirrup hook (12.3 / 13.3) around longitudinal reinforcement, "
+                "i.e. around the end vertical bar; or (b) a mechanical anchorage capable of developing the yield strength "
+                "of the bar or wire. For 20M and 25M bond-beam bars only (b) is listed. Straight development is not a "
+                "listed means. The rule applies where the steel is required for in-plane shear (10.15.1.4 / 11.15.1.4)."
+            ),
+        )
         horizontal_continuous = st.checkbox("Horizontal reinforcement continuous along wall and at top", value=False, disabled=horizontal_type == "None", help="For design joint reinforcement, confirm full anchorage, Class B splices and corner/intersection detailing.")
         horizontal_top_bar = st.checkbox("More than 300 mm fresh grout below horizontal bar", value=False, disabled=horizontal_type != "Bond beam bars")
         shear_method = st.selectbox("S304:24 shear method", ["Use lower of simplified and general", "Simplified", "General"])

@@ -178,6 +178,23 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(frame.loc["Pd used in diagonal shear", edition], 0.0)
             self.assertGreater(frame.loc["Shear dead-load compression Pd", edition], 0.0)
 
+    def test_shear_steel_anchorage_names_the_permitted_means(self):
+        # 12.4.11.2 / 13.4.11.2: hook (15M and smaller) or mechanical anchorage.
+        control(self.app, "selectbox", "Horizontal reinforcement type").select("Bond beam bars")
+        self.run_app()
+        control(self.app, "number_input", "Area Av at each level (mm2)").set_value(300.0)
+        control(self.app, "selectbox", "Bond-beam bar size").select("20M")
+        control(
+            self.app,
+            "checkbox",
+            "Horizontal reinforcement anchored at both wall ends (hook around end bar or mechanical anchorage)",
+        ).set_value(True)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Horizontal shear-reinforcement anchorage", "Status"], "PASS")
+            self.assertEqual(checks.loc["Anchorage means for bond-beam bars larger than 15M", "Status"], "WARNING")
+
 
 if __name__ == "__main__":
     unittest.main()

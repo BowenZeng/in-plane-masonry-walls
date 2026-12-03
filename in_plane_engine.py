@@ -2203,12 +2203,43 @@ def _checks(
                 + (" " + required_basis if required_basis else ""),
                 "10.15.1.4" if s14 else "11.15.1.4",
             )
+            # 12.4.11.2 (S304-14 p103) / 13.4.11.2 (S304:24 p118): transverse
+            # reinforcement provided for shear shall be anchored by (a) for 15M
+            # and smaller bars, a standard stirrup hook (12.3 / 13.3) around
+            # longitudinal reinforcement, or (b) mechanical anchorage capable of
+            # developing the yield strength of the bar or wire. Straight
+            # development is not a listed means.
+            anchor_clause = "12.4.11.2" if s14 else "13.4.11.2"
+            hook_clause = "12.3" if s14 else "13.3"
+            means = (
+                f"a standard stirrup hook ({hook_clause}) around the end vertical bar (15M and smaller bars) or "
+                "a mechanical anchorage that develops the yield strength of the bar or wire"
+            )
             add_shear_steel_rule(
                 wall.horizontal_anchorage_confirmed,
                 "Horizontal shear-reinforcement anchorage",
-                "Anchorage at both wall ends is confirmed." if wall.horizontal_anchorage_confirmed else "Horizontal steel is not credited until anchorage at both wall ends is confirmed.",
-                "12.4.11" if s14 else "13.4.11",
+                (
+                    f"Anchorage at both wall ends is confirmed: {means}."
+                    if wall.horizontal_anchorage_confirmed
+                    else f"Horizontal steel is not credited until anchorage at both wall ends is confirmed: {means}."
+                ),
+                anchor_clause,
             )
+            if (
+                wall.horizontal_reinforcement_type == "Bond beam bars"
+                and wall.horizontal_bar_size in ("20M", "25M")
+                and wall.horizontal_reinforcement_area > 0.0
+            ):
+                checks.append(
+                    Check(
+                        "warning",
+                        "Anchorage means for bond-beam bars larger than 15M",
+                        f"{wall.horizontal_bar_size} bond-beam bars: the standard stirrup hook of {anchor_clause}(a) is listed only "
+                        f"for 15M and smaller bars, so only a mechanical anchorage developing the yield strength ({anchor_clause}(b)) "
+                        "is a listed means. Confirm the anchorage accordingly.",
+                        anchor_clause,
+                    )
+                )
             add_shear_steel_rule(
                 wall.horizontal_continuity_confirmed,
                 "Horizontal reinforcement continuity",
