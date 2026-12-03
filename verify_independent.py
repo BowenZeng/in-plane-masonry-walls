@@ -134,7 +134,10 @@ def reference(wall):
             beta = 0.18 if av >= minimum else 230 / (1000 + 1.4 * dv)
             ze = 300 if av >= minimum else 1.4 * dv
             eps = max(0, min(0.003, (max(moment_nmm, shear_n * dv) / dv + shear_n - 500 * wall.factored_axial) / (2 * 200000 * 600)))
-            if wall.factored_axial < 0:
+            # 11.10.2.6.3 e) (S304:24 p95): doubled only when the axial tension
+            # cracks the flexural compression face, Pf/Ae + Mf/S < 0 (B4).
+            face = wall.factored_axial * 1000 / (thickness * length) + moment_nmm / (thickness * length ** 2 / 6)
+            if wall.factored_axial < 0 and face < 0:
                 eps = min(0.003, 2 * eps)
             routes = [(beta, 42), (0.4 / (1 + 1500 * eps) * 1300 / (1000 + ze), 29 + 7000 * eps)]
         capacities = []

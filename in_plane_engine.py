@@ -261,6 +261,11 @@ class ShearResult:
     # horizontal steel. None for unreinforced walls.
     horizontal_steel_required: bool | None = None
     resistance_without_horizontal: float | None = None
+    # B4 (S304:24 fully grouted, Pf < 0): stress at the flexural compression
+    # face Pf/Ae + Mf/S (MPa, compression positive) and whether eps_x was
+    # doubled by 11.10.2.6.3 e). None when not evaluated.
+    compression_face_stress: float | None = None
+    epsilon_x_doubled: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -1581,6 +1586,8 @@ def _shear_result(
     epsilon_x: float | None = None
     ze: float | None = None
     vm: float | None = None
+    face_stress: float | None = None
+    epsilon_x_doubled: bool | None = None
     if wall.edition == "S304:24" and reinforced:
         minimum_av_2024 = 0.35 * wall.thickness * spacing / horizontal_fy
 
@@ -1652,7 +1659,20 @@ def _shear_result(
             )
             epsilon_x = min(0.003, max(0.0, epsilon_x))
             if wall.factored_axial < 0.0:
-                epsilon_x = min(0.003, 2.0 * epsilon_x)
+                # B4: 11.10.2.6.3 e) (S304:24 PDF p95): "If axial tension is
+                # large enough to crack the flexural compression face of the
+                # section", account for the increase; in lieu of more accurate
+                # calculations, double eps_x. Stress at the flexural compression
+                # face from the section properties, compression positive:
+                # Pf/Ae + Mf/S. Cracked when it is below zero. The 0.003 cap of
+                # d) is kept after doubling (as before).
+                face_stress = (
+                    wall.factored_axial * 1000.0 / section.area
+                    + wall.factored_moment * 1_000_000.0 / section.section_modulus
+                )
+                epsilon_x_doubled = face_stress < 0.0
+                if epsilon_x_doubled:
+                    epsilon_x = min(0.003, 2.0 * epsilon_x)
             beta_general = 0.40 / (1.0 + 1500.0 * epsilon_x) * 1300.0 / (1000.0 + ze)
             theta_general = 29.0 + 7000.0 * epsilon_x
 
@@ -1661,9 +1681,16 @@ def _shear_result(
         simplified_resistance = simplified[0] / 1000.0
         general_resistance = general[0] / 1000.0
         if wall.factored_axial < 0.0:
+            # 11.10.2.4 (p94): the simplified method "shall not be used" for
+            # walls with significant axial tension. "Significant" is not
+            # defined; any net tension is treated as significant
+            # (conservative reading kept, audit 2026-12-03 B4).
             selected = general
             beta, theta = beta_general, theta_general
-            method = "S304:24 general route required by axial tension"
+            method = (
+                "S304:24 general route required by axial tension (11.10.2.4: 'significant' axial tension is not "
+                "defined, so any net tension uses the general method)"
+            )
         elif wall.shear_method == "Simplified":
             selected = simplified
             beta, theta = beta_simplified, theta_simplified
@@ -1756,6 +1783,8 @@ def _shear_result(
         masonry_shear_strength=vm,
         horizontal_steel_required=steel_required,
         resistance_without_horizontal=resistance_without_steel,
+        compression_face_stress=face_stress,
+        epsilon_x_doubled=epsilon_x_doubled,
     )
 
 
@@ -2543,7 +2572,26 @@ def calculate_wall(wall: WallInput) -> WallResult:
         TraceEntry("Pd", f"{pd:.3f}", "kN", "0.9(D above + included wall self-weight), unless overridden", diagonal_clause),
         TraceEntry("beta", "-" if shear.beta is None else f"{shear.beta:.6f}", "-", shear.method, diagonal_clause),
         TraceEntry("theta", "-" if shear.theta_degrees is None else f"{shear.theta_degrees:.3f}", "deg", shear.method, diagonal_clause),
-        TraceEntry("epsilon_x", "-" if shear.epsilon_x is None else f"{shear.epsilon_x:.7f}", "-", "S304:24 general shear method", diagonal_clause),
+        TraceEntry(
+            "epsilon_x",
+            "-" if shear.epsilon_x is None else f"{shear.epsilon_x:.7f}",
+            "-",
+            "S304:24 general shear method: (Mf/dv + Vf + 0.5 Nf) / (2 Es As), 0 to 0.003"
+            + (
+                ""
+                if shear.epsilon_x_doubled is None
+                else (
+                    f"; net tension: compression-face stress Pf/Ae + Mf/S = {shear.compression_face_stress:.3f} MPa "
+                    + (
+                        "< 0, face cracked, so eps_x doubled (11.10.2.6.3 e)"
+                        if shear.epsilon_x_doubled
+                        else ">= 0, face not cracked, so eps_x not doubled (11.10.2.6.3 e)"
+                    )
+                    + "; general method used for any net tension (11.10.2.4, 'significant' not defined)"
+                )
+            ),
+            diagonal_clause if shear.epsilon_x_doubled is None else "11.10.2.6.3",
+        ),
         TraceEntry("ze", "-" if shear.ze is None else f"{shear.ze:.3f}", "mm", "S304:24 general shear method", diagonal_clause),
         TraceEntry("ft", f"{section.ft:.3f}", "MPa", _ft_basis(wall), _ft_clause(wall)),
         TraceEntry("Vr,slide", f"{sliding.resistance:.3f}", "kN", sliding.method, shear_clause + ".5"),

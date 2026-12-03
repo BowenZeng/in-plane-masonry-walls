@@ -246,5 +246,90 @@ class HorizontalSteelRequiredForShear(unittest.TestCase):
         self.assertIn(f"{100.0 * 200.0 / (190.0 * 1100.0):.3f}%", detail(result, "Seismic minimum horizontal reinforcement"))
 
 
+class EpsilonXDoublingUnderTension(unittest.TestCase):
+    """B4: S304:24 11.10.2.6.3 e) (p95) doubles eps_x only if the axial
+    tension is large enough to crack the flexural compression face. The
+    general method stays required for any net tension (11.10.2.4, p94).
+
+    Audit wall: 3000 x 3000 x 190, fully grouted, 15 MPa units, Type S
+    (f'm = 9.0 MPa, Table 4 p147), 8-15M at 100 mm from the ends (s = 400),
+    Pf = -100 kN, Pd = 60 kN, Vf = 171 kN, no horizontal steel.
+    """
+
+    def setUp(self):
+        self.wall = WallInput(
+            edition="S304:24",
+            length=3000.0,
+            height=3000.0,
+            bar_count=8,
+            factored_axial=-100.0,
+            factored_moment=246.2,
+            factored_shear=171.0,
+            dead_load_compression=60.0,
+            horizontal_reinforcement_type="None",
+            horizontal_reinforcement_area=0.0,
+        )
+        # dv = 0.8 x 3000 = 2400 (3.2 p34). zs = min(dv, 400) = 400 because
+        # 200 >= 0.002 x 190 x 400 = 152 mm2; ze = 1.4 x 400 = 560 (11.10.2.6.2).
+        # As = 4 bars within 0.5 lw of the tension face (1700, 2100, 2500,
+        # 2900 mm) = 800 mm2 (11.10.2.6.3 b). Mf is taken not less than
+        # Vf dv = 171e3 x 2400 = 410.4e6 N-mm (a), Nf = +100e3 N (tension +):
+        # eps_x = (410.4e6/2400 + 171e3 + 0.5 x 100e3) / (2 x 200000 x 800)
+        #       = 392000 / 320e6 = 0.001225.
+        self.eps = (410.4e6 / 2400.0 + 171e3 + 0.5 * 100e3) / (2.0 * 200_000.0 * 800.0)
+
+    @staticmethod
+    def vm(eps):
+        # 11.10.2.6.1 (p94) and 11.10.2.2 (p93): beta = 0.40/(1 + 1500 eps) x
+        # 1300/(1000 + ze); Vm = phi_m beta sqrt(f'm) t dv gamma_g.
+        beta = 0.40 / (1.0 + 1500.0 * eps) * 1300.0 / (1000.0 + 560.0)
+        return 0.6 * beta * math.sqrt(9.0) * 190.0 * 2400.0 / 1000.0
+
+    def test_compression_face_still_in_compression_is_not_doubled(self):
+        # Pf/Ae + Mf/S = -100e3/570e3 + 246.2e6/(190 x 3000^2 / 6 = 285e6)
+        #             = -0.1754 + 0.8639 = +0.6884 MPa: not cracked.
+        face = -100e3 / 570e3 + 246.2e6 / 285e6
+        self.assertAlmostEqual(face, 0.6884, places=4)
+        result = calculate_wall(self.wall)
+        self.assertAlmostEqual(self.eps, 0.001225, places=9)
+        self.assertAlmostEqual(result.shear.epsilon_x, self.eps, places=12)
+        self.assertFalse(result.shear.epsilon_x_doubled)
+        self.assertAlmostEqual(result.shear.compression_face_stress, face, places=9)
+        self.assertAlmostEqual(result.shear.theta_degrees, 29.0 + 7000.0 * 0.001225, places=9)  # 37.575 deg
+        self.assertAlmostEqual(self.vm(self.eps), 96.423, places=3)
+        self.assertAlmostEqual(result.shear.resistance, self.vm(self.eps), places=6)
+        self.assertIn("not doubled", trace(result, "epsilon_x").equation)
+        self.assertEqual(trace(result, "epsilon_x").clause, "11.10.2.6.3")
+
+    def test_cracked_compression_face_is_doubled(self):
+        # Mf = 30 kN-m: -0.1754 + 30e6/285e6 = -0.0702 MPa < 0, cracked.
+        # eps_x before doubling is the same (Vf dv governs a), so 2 x 0.001225
+        # = 0.00245 <= 0.003; Vm = 58.52 kN (the audit's engine value).
+        result = calculate_wall(replace(self.wall, factored_moment=30.0))
+        self.assertTrue(result.shear.epsilon_x_doubled)
+        self.assertLess(result.shear.compression_face_stress, 0.0)
+        self.assertAlmostEqual(result.shear.epsilon_x, 2.0 * self.eps, places=12)
+        self.assertAlmostEqual(self.vm(2.0 * self.eps), 58.524, places=3)
+        self.assertAlmostEqual(result.shear.resistance, self.vm(2.0 * self.eps), places=6)
+        self.assertIn("doubled", trace(result, "epsilon_x").equation)
+
+    def test_threshold_is_the_zero_stress_face(self):
+        # Mf/S = Pf/Ae at Mf = 0.17544 x 285e6 = 50.0 kN-m.
+        self.assertFalse(calculate_wall(replace(self.wall, factored_moment=51.0)).shear.epsilon_x_doubled)
+        self.assertTrue(calculate_wall(replace(self.wall, factored_moment=49.0)).shear.epsilon_x_doubled)
+
+    def test_any_net_tension_still_uses_the_general_method(self):
+        # 11.10.2.4: "significant" axial tension is not defined; kept
+        # conservative: the simplified route is not used for any Pf < 0.
+        result = calculate_wall(replace(self.wall, shear_method="Simplified"))
+        self.assertAlmostEqual(result.shear.resistance, result.shear.general_resistance, places=9)
+        self.assertIn("11.10.2.4", result.shear.method)
+
+    def test_compression_is_not_evaluated(self):
+        result = calculate_wall(replace(self.wall, factored_axial=100.0))
+        self.assertIsNone(result.shear.epsilon_x_doubled)
+        self.assertIsNone(result.shear.compression_face_stress)
+
+
 if __name__ == "__main__":
     unittest.main()
