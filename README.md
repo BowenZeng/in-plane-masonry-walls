@@ -4,20 +4,28 @@ Independent Streamlit design aid comparing CSA S304-14 and CSA S304:24 for recta
 
 ## Validated-draft scope
 
-- Unreinforced hollow, fully grouted hollow, or solid-unit masonry.
+- Unreinforced hollow, fully grouted hollow, full solid (100 % net) or semi-solid (at least 75 % and less than 100 % net, full mortar bedding) concrete block masonry. Semi-solid units use the effective area with the solid-unit f'm (Table 4 note) and gamma_g = Ae/Ag, not more than 0.5. The old "Solid units" choice is read as full solid.
 - Fully grouted reinforced masonry.
 - Partially grouted reinforced masonry using discrete and smeared methods with a lower-result option.
 - Strain-compatible P-M interaction diagrams with multiple vertical bars, with direct force-equilibrium solutions at the entered axial load.
 - Compression and axial-tension demands for reinforced walls, tied compression reinforcement, and squat-wall effective-depth treatment that cannot increase resistance.
-- S304:24 simplified and general in-plane shear methods, 2014 shear, separate stack-pattern vertical joint checks, and bond-beam or joint reinforcement.
-- Base or between-course sliding shear, uncracked masonry bond, developed vertical steel, and required dowel area.
+- S304:24 simplified and general in-plane shear methods, 2014 shear, separate stack-pattern vertical joint checks, and bond-beam or joint reinforcement. Any net axial tension uses the S304:24 general method (11.10.2.4), and eps_x is doubled only when the tension cracks the flexural compression face (11.10.2.6.3 e)). Pd is taken as zero in diagonal shear under net uplift. S304-14 walls with only the two end bars use dv = max(0.9d, 0.72 lw) (2.3, 10.10.2.1).
+- Horizontal-reinforcement spacing, continuity, anchorage and development rules apply where the steel is required for in-plane shear (Vf above Vr without it, or stack pattern; 10.15.1.4 / 11.15.1.4). Otherwise they are warnings and steel that fails them is not credited. Bar fit, wire size and the 2 % maximum always apply.
+- Base or between-course sliding shear, uncracked masonry bond, developed vertical steel, and required dowel area. Auc is computed from the section state at Pf and Mf (an entered larger value gives a warning). Unreinforced walls can credit developed base dowels (7.10.5.1 / 8.10.5).
+- Flashing at the checked section: ft = 0 (5.2.1(a) / 6.2.1(a)), no shear-bond credit across the flashing, and a friction coefficient for the flashing material.
+- Units above 30 MPa use the Table 4 "30 or more" row.
 - Calculated wall self-weight above the checked section and code-defined Pd with a direct override. Net uplift reduces sliding-plane clamping.
-- Vertical/horizontal reinforcement area and spacing, development, anchorage, lap, termination, tie, wire-size, and masonry-clearance checks.
+- Vertical/horizontal reinforcement area and spacing, development, anchorage, lap, termination, tie, wire-size, and masonry-clearance checks, including: S304:24 dcs from the outside masonry surface; the epoxy factor for bond-beam bars; compression development and compression laps of credited tied steel; joint-wire fy not above 485 MPa (CSA G30.3); the joint-wire Class B lap (Type S mortar; Type N has no f'gr in 12.4.1.3 / 13.4.1.3); and, for bars cut off within the height, continuity of the minimum vertical steel, embedment of the continuing bars and the tension-zone cut-off conditions with beta_b (10.15.1.2, 12.4.8.4, 12.4.8.5 / 11.15.1.2, 13.4.8.4, 13.4.8.5).
+- Scope gates that block until answered:
+  - Seismic basis: IEFaSa(0.2) for S304-14 or the Seismic Category for S304:24. Where Clause 16 / 17 applies, unreinforced masonry is blocked, the seismic minimum reinforcement (16.4.5 / 17.4.5) and running bond for shear walls (16.1.2 / 17.1.2) are checked, and the designer confirms the SFRS requirements (Rd, ductility, capacity design), which the app does not calculate.
+  - Column-sized members (2.2 / 3.1): hollow unreinforced and partially grouted members of column size are blocked (7.1.2 / 8.1.2, 10.15.4.3 / 11.15.4.3).
+  - Confirmations: no toothed joints in shear walls, lapped bars in the same cell, tie location (ties in mortar joints get the wire-size limit), and unreinforced walls not combined with other SFRS elements.
 - Wall-to-foundation and wall-to-floor/roof confirmation gates.
 - Required wall-level interface to the existing OOP tool for concurrent minor-axis utilization and weak-axis stability, with a separate utilization for each edition.
 - Free-standing-wall tensile limits, prior cracking of unreinforced walls, and explicit tie and Class A splice eligibility.
+- The comparison table and its CSV show Vr,max, vm, both S304:24 shear routes, Av,min, Vr without horizontal steel, the required dowel area, the developed steel (or dowels) crossing the sliding plane and the computed Auc.
 
-The current release intentionally excludes flanged walls, openings, coupled walls, infill-frame action, building-level load distribution and torsion, and seismic system classification/capacity design.
+The current release intentionally excludes flanged walls, openings, coupled walls, infill-frame action, building-level load distribution and torsion, seismic system classification and capacity design (a designer confirmation, not a calculation), and column design (ties, 1-4 % steel).
 
 ## Run locally
 
@@ -32,14 +40,26 @@ python -m streamlit run streamlit_app.py
 python -m unittest discover -s tests -v
 python verify_in_plane.py
 python verify_independent.py
+python verification/compare_cleanroom.py
 python -m py_compile in_plane_engine.py streamlit_app.py
 ```
 
-The 40-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures. A separate solver checks 1,056 material, geometry, loading, flexural, and shear combinations independently of the production helpers. The regression suite includes real Streamlit input transitions and chart checks.
+Run the tests with the pinned requirements installed (for example in a virtual environment: `python -m venv venv`, `venv\Scripts\python -m pip install -r requirements.txt`); without Streamlit the UI tests are skipped.
+
+- The 42-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures.
+- `verify_independent.py` checks 1,152 material, geometry, loading, flexural, and shear combinations independently of the production helpers.
+- `verification/cleanroom.py` is a second implementation written from the two standards without seeing the engine. `verification/compare_cleanroom.py` compares the two on about 3,100 walls (both editions, all wall types); every difference above 0.5 % must be explained by one of six documented, clause-cited readings (`tests/test_cleanroom_crosscheck.py` runs it).
+- `tests/test_s304_24_anchors.py` pins S304:24 values worked by hand from the clauses (fully grouted simplified and general, partially grouted, unreinforced shear as printed, sliding, squat flexure, Pr,max), because there is no S304:24 textbook.
+- `verification/mutation_test.py` applies 131 deliberate misreadings of the standard (and UI wiring slips) one at a time to a copy of the repository; every one must make the suite fail. Run it with the pinned requirements installed.
+- The regression suite includes real Streamlit input transitions and chart checks.
 
 The app checks the entered wall-section actions; it does not solve a building or derive member actions from support conditions. Enter concurrent factored actions, including applicable second-order effects. OOP stability, connection force transfer, and detailed reinforcement layout remain explicit designer inputs. Sampled P-M CSV points describe plotted curves; the design check uses direct equilibrium. For the partial-grout lower option, the selected curve is the method governing at the entered Pf, with the other method shown for comparison.
 
-The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The audit uses the supplied 2014 and April 2024 standards. The June 2025 errata were explicitly deferred by the project owner; this release does not claim to include them. See [the technical audit](docs/validation-2026-09-11.md) for the basis, corrections, checks, and remaining model limits.
+The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The app uses the supplied 2014 and April 2024 standards.
+
+**June 2025 errata: not applied; the decision is open.** S304:24 Cl. 8.10.2.3 is used as printed in April 2024 (vm without sqrt(f'm)), and the unreinforced shear result says so in the app. Whether to apply the June 2025 errata (which change 8.10.2.3 and 11.10.2.5, among others) is the owner's decision, still open; this release does not claim to include them.
+
+See [the 3 December 2026 audit fixes](docs/audit-2026-12-03.md) for what changed, with clauses and before/after numbers, and [the 11 September 2026 validation](docs/validation-2026-09-11.md) for the earlier basis.
 
 ## Deployment
 

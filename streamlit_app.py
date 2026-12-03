@@ -18,7 +18,7 @@ WallResult = engine.WallResult
 calculate_wall = engine.calculate_wall
 
 
-BUILD_MARKER = "2026-09-11.01"
+BUILD_MARKER = "2026-12-03.01"
 SOURCE_URL = "https://github.com/BowenZeng/in-plane-masonry-walls"
 
 SURFACE_ROUGH = "Masonry / roughened concrete (mu = 1.0)"

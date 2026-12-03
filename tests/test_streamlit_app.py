@@ -36,6 +36,10 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertEqual(len(app.get("download_button")), 3)
         self.assertIn("Technical calculation trace", [e.label for e in app.expander])
 
+    def test_build_caption_names_the_audit_release(self):
+        # docs/audit-2026-12-03.md: the 3 December 2026 audit fixes ship as build 2026-12-03.01.
+        self.assertIn("Build 2026-12-03.01", [c.value for c in self.app.caption])
+
     def test_uplift_is_visible_inside_chart_domain(self):
         control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(-1000.0)
         self.run_app()
