@@ -428,7 +428,7 @@ def main() -> None:
             value=400.0,
             step=10.0,
             disabled=horizontal_type != "Joint reinforcement",
-            help="S304-14 10.15.3 / S304:24 11.15.3: joint wire counts as horizontal reinforcement only where spliced with a Class B lap, max(300 mm, 1.3 ld) (12.5.4.2 / 13.5.4.2), with ld from 12.4.2.3 / 13.4.2.3 and f'gr = 10 MPa for Type S mortar (12.4.1.3 / 13.4.1.3): 390 mm for deformed wire, 780 mm for smooth wire. No f'gr is given for Type N mortar.",
+            help="S304-14 10.15.3 / S304:24 11.15.3: joint wire counts as horizontal reinforcement only where spliced with a Class B lap, max(300 mm, 1.3 ld) (12.5.4.2 / 13.5.4.2), with ld from 12.4.2.3 / 13.4.2.3 and f'gr = 10 MPa for Type S mortar (12.4.1.3 / 13.4.1.3): 390 mm for deformed wire and 780 mm for smooth wire where the 300 mm minimum ld governs (face shells of 25 mm or more); thinner face shells can need more (see the summary row). No f'gr is given for Type N mortar.",
         )
         horizontal_anchored = st.checkbox(
             "Horizontal reinforcement anchored at both wall ends (hook around end bar or mechanical anchorage)",

@@ -410,6 +410,19 @@ class JointWireClassBLap(unittest.TestCase):
             self.assertAlmostEqual(smooth.detailing.joint_wire_lap_required, 780.0, places=6)
             self.assertEqual(trace(deformed, "joint-wire lap").value, "390.000")
 
+    def test_thin_face_shell_lap_above_the_300_mm_floor(self):
+        # 5.0 mm wire (Ab = pi x 25 / 4 = 19.635 mm2), tf = 16: dcs = min(tf/2 = 8,
+        # 2(190 - 16)/3 = 116) = 8 < 2.5 db = 12.5. ld = 1.15 x 0.8 x 485 x
+        # 19.635 / (8 x sqrt 10) = 8761.1 / 25.298 = 346.31 mm (> 300, so the
+        # f'gr = 10 MPa of 12.4.1.3 / 13.4.1.3 counts); lap = 1.3 x 346.31 = 450.21 mm.
+        for edition in EDITIONS:
+            thin = wire(edition, joint_wire_diameter=5.0, horizontal_reinforcement_area=40.0, face_shell_thickness=16.0, **self.REQUIRED)
+            result = calculate_wall(thin)
+            self.assertAlmostEqual(result.detailing.joint_wire_development, 346.31, places=2)
+            self.assertAlmostEqual(result.detailing.joint_wire_lap_required, 450.21, places=2)
+            self.assertEqual(level(result, "Joint-reinforcement Class B lap"), "blocked")
+            self.assertEqual(level(calculate_wall(replace(thin, provided_wire_lap=451.0)), "Joint-reinforcement Class B lap"), "pass")
+
     def test_short_lap_blocks_required_wire_and_removes_credit(self):
         for edition in EDITIONS:
             ok = calculate_wall(wire(edition, provided_wire_lap=390.0, **self.REQUIRED))
