@@ -34,6 +34,7 @@ def complete_wall(**changes: object) -> WallInput:
         ie_fa_sa02=0.2,
         seismic_category="SC2",
         urm_not_combined_confirmed=True,
+        no_toothed_joints_confirmed=True,
     )
     return replace(base, **changes)
 

@@ -332,6 +332,12 @@ def main() -> None:
         tie_diameter = ties[0].number_input("Tie diameter (mm)", min_value=3.0, value=3.65, step=0.05, disabled=not compression_tied)
         tie_spacing = ties[1].number_input("Tie spacing (mm)", min_value=1.0, value=200.0, step=25.0, disabled=not compression_tied)
         tie_arrangement = st.checkbox("Tie hooks, placement, and lateral support of bars confirmed", value=False, disabled=not reinforced or not compression_tied)
+        ties_in_joints = st.checkbox(
+            "Ties placed in mortar joints (not in grout)",
+            value=False,
+            disabled=not reinforced or not compression_tied,
+            help="S304-14 12.2.5 / S304:24 13.2.5: ties in mortar joints shall meet 12.1.4 / 13.1.4 (3.0 mm to the lesser of half the joint and 5 mm), and shall be in grout where IEFaSa(0.2) >= 0.75 (S304-14) or in Seismic Category SC4 (S304:24).",
+        )
         developed = st.checkbox(
             "Vertical bars develop yield on both sides of sliding plane",
             value=True,
@@ -392,9 +398,20 @@ def main() -> None:
             splice_class = st.selectbox("Splice class", ["B", "A"], disabled=not splice_present)
             class_a_confirmed = st.checkbox("Class A: As provided/required >= 2 and at most 50% spliced", value=False, disabled=not splice_present or splice_class != "A")
             lap_length = st.number_input("Provided lap length (mm)", min_value=1.0, value=1200.0, step=50.0, disabled=not splice_present)
+            lap_same_cell = st.checkbox(
+                "Lapped bars in the same cell, within min(lap / 5, 150 mm)",
+                value=False,
+                disabled=not splice_present,
+                help="S304-14 12.5.2.2 / S304:24 13.5.2.2: bars spliced by non-contact lap splices shall be within the same cell and not spaced transversely further apart than 1/5 of the required lap length or 150 mm.",
+            )
             bars_continuous = st.checkbox("Vertical bars continuous over wall height", value=True)
             termination_extension = st.number_input("Available extension past flexural cutoff (mm)", min_value=0.0, value=5000.0, step=100.0, disabled=bars_continuous)
             mortar_joint = st.number_input("Mortar-joint thickness (mm)", min_value=1.0, value=10.0, step=1.0)
+            no_toothed_joints = st.checkbox(
+                "No toothed joints in this shear wall",
+                value=False,
+                help="S304-14 7.1.4 / 10.1.3; S304:24 8.1.4 / 11.1.3: toothed joints shall not be used in shear walls, except in single-storey buildings with the cells at the toothed joint reinforced with at least a 10M bar and grouted solid. Tick also for that permitted single-storey case.",
+            )
 
         with st.expander("Wall connections and OOP interface"):
             base_connection = st.checkbox("Wall-to-foundation force transfer confirmed", value=False)
@@ -485,6 +502,9 @@ def main() -> None:
         seismic_conventional_construction=bool(seismic_conventional and reinforced),
         seismic_sfrs_confirmed=bool(seismic_sfrs_confirmed and reinforced),
         urm_not_combined_confirmed=bool(urm_not_combined and not reinforced),
+        no_toothed_joints_confirmed=bool(no_toothed_joints),
+        lap_bars_same_cell_confirmed=bool(lap_same_cell and splice_present and reinforced),
+        ties_in_mortar_joints=bool(ties_in_joints and compression_tied and reinforced),
     )
     results: dict[str, WallResult] = {}
     errors: list[str] = []

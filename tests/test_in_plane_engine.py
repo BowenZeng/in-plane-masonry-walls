@@ -404,6 +404,8 @@ class InPlaneEngineTests(unittest.TestCase):
             # a low-seismic site keeps this complete wall free of blocks.
             ie_fa_sa02=0.2,
             seismic_category="SC2",
+            # A11 (2026-12-03): the no-toothed-joint rule is a confirmation.
+            no_toothed_joints_confirmed=True,
         )
         for edition in ("S304-14", "S304:24"):
             result = calculate_wall(replace(wall, edition=edition))

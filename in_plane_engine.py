@@ -160,6 +160,10 @@ class WallInput:
     seismic_conventional_construction: bool = False
     seismic_sfrs_confirmed: bool = False
     urm_not_combined_confirmed: bool = False
+    # Construction confirmations (audit 2026-12-03, A11).
+    no_toothed_joints_confirmed: bool = False
+    lap_bars_same_cell_confirmed: bool = False
+    ties_in_mortar_joints: bool = False
 
 
 SEISMIC_CATEGORIES = ("SC1", "SC2", "SC3", "SC4")
@@ -591,12 +595,36 @@ def section_properties(wall: WallInput, method: str | None = None) -> SectionPro
     )
 
 
+def _ties_required_in_grout(wall: WallInput) -> bool:
+    """12.2.5 (S304-14 p98): ties in grout where IEFaSa(0.2) >= 0.75.
+    13.2.5 (S304:24 p112): ties in grout in Seismic Category SC4."""
+
+    if wall.edition == "S304-14":
+        return wall.ie_fa_sa02 is not None and wall.ie_fa_sa02 >= 0.75
+    return wall.seismic_category == "SC4"
+
+
+def _tie_joint_limit(wall: WallInput) -> float:
+    # 12.1.4 (S304-14 p97) / 13.1.4 (S304:24 p112), applied to ties in mortar
+    # joints by 12.2.5 / 13.2.5: d <= the lesser of half the joint and 5 mm.
+    return min(5.0, wall.mortar_joint_thickness / 2.0)
+
+
+def _tie_location_ok(wall: WallInput) -> bool:
+    if not wall.ties_in_mortar_joints:
+        return True
+    if _ties_required_in_grout(wall):
+        return False
+    return 3.0 <= wall.tie_diameter <= _tie_joint_limit(wall) + 1.0e-9
+
+
 def _ties_qualify(wall: WallInput) -> bool:
     return (
         wall.compression_reinforcement_tied
         and wall.tie_arrangement_confirmed
         and wall.tie_diameter >= 3.65
         and wall.tie_spacing <= min(16.0 * BAR_PROPERTIES[wall.bar_size][1], 48.0 * wall.tie_diameter, wall.thickness)
+        and _tie_location_ok(wall)
     )
 
 
@@ -1042,6 +1070,63 @@ def _column_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
             f"{definition} / {column_clauses}",
         )
     ]
+
+
+def _construction_checks(wall: WallInput, detailing: DetailingResult) -> list[Check]:
+    """Construction rules that the app cannot compute and asks the designer to confirm."""
+
+    checks: list[Check] = []
+    s14 = wall.edition == "S304-14"
+    reinforced = wall.wall_type != "Unreinforced masonry"
+    # 7.1.4 (S304-14 p49) / 8.1.4 (S304:24 p55) for unreinforced walls;
+    # 10.1.3 (p72) / 11.1.3 (p85) for reinforced walls.
+    checks.append(
+        Check(
+            "pass" if wall.no_toothed_joints_confirmed else "blocked",
+            "Toothed joints in shear wall",
+            "Toothed joints shall not be used in shear walls, except in single-storey buildings with the cells at the "
+            "toothed joint reinforced with at least a 10M bar and grouted solid."
+            + (" Confirmed." if wall.no_toothed_joints_confirmed else " Not yet confirmed."),
+            ("10.1.3" if s14 else "11.1.3") if reinforced else ("7.1.4" if s14 else "8.1.4"),
+        )
+    )
+    if reinforced and wall.splice_present and detailing.lap_required is not None:
+        # 12.5.2.2 (S304-14 p104) / 13.5.2.2 (S304:24 p119): bars in the same
+        # cell, not more than 1/5 of the required lap length or 150 mm apart.
+        spacing_limit = min(detailing.lap_required / 5.0, 150.0)
+        checks.append(
+            Check(
+                "pass" if wall.lap_bars_same_cell_confirmed else "blocked",
+                "Lapped bars in the same cell",
+                f"Non-contact lapped bars shall be in the same cell and not more than min(lap / 5, 150) = {spacing_limit:.0f} mm apart "
+                f"(required lap = {detailing.lap_required:.0f} mm)."
+                + (" Confirmed." if wall.lap_bars_same_cell_confirmed else " Not yet confirmed."),
+                "12.5.2.2" if s14 else "13.5.2.2",
+            )
+        )
+    if reinforced and wall.compression_reinforcement_tied and wall.ties_in_mortar_joints:
+        limit = _tie_joint_limit(wall)
+        if _ties_required_in_grout(wall):
+            ok = False
+            location_detail = (
+                ("IEFaSa(0.2) >= 0.75" if s14 else "Seismic Category SC4")
+                + ": ties shall be in the grout, not in mortar joints. Compression steel is not credited."
+            )
+        else:
+            ok = _tie_location_ok(wall)
+            location_detail = (
+                f"Ties in mortar joints: diameter = {wall.tie_diameter:.2f} mm; permitted 3.0 to min(joint / 2, 5) = {limit:.2f} mm."
+                + ("" if ok else " Compression steel is not credited.")
+            )
+        checks.append(
+            Check(
+                "pass" if ok else "blocked",
+                "Tie location (mortar joint or grout)",
+                location_detail,
+                "12.2.5 / 12.1.4" if s14 else "13.2.5 / 13.1.4",
+            )
+        )
+    return checks
 
 
 def section_point_at_c(
@@ -1651,7 +1736,7 @@ def _checks(
             add(
                 _ties_qualify(wall),
                 "Compression-reinforcement ties",
-                f"Tie diameter = {wall.tie_diameter:.2f} mm (minimum 3.65); spacing = {wall.tie_spacing:.0f} mm (limit {tie_limit:.0f}); tie arrangement confirmed = {wall.tie_arrangement_confirmed}. Compression steel is credited only if all conditions pass.",
+                f"Tie diameter = {wall.tie_diameter:.2f} mm (minimum 3.65); spacing = {wall.tie_spacing:.0f} mm (limit {tie_limit:.0f}); tie arrangement confirmed = {wall.tie_arrangement_confirmed}; ties in {'mortar joints' if wall.ties_in_mortar_joints else 'grout'}. Compression steel is credited only if all conditions pass.",
                 "12.2" if wall.edition == "S304-14" else "13.2",
             )
 
@@ -1822,6 +1907,7 @@ def _checks(
 
     checks.extend(_seismic_checks(wall, section))
     checks.extend(_column_checks(wall, section))
+    checks.extend(_construction_checks(wall, detailing))
 
     add(
         wall.base_connection_confirmed,

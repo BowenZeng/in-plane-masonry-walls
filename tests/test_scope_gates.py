@@ -292,5 +292,87 @@ class ColumnSizedMembers(unittest.TestCase):
             self.assertIn("0.36%", check.detail)
 
 
+class ConstructionConfirmations(unittest.TestCase):
+    """A11: 7.1.4 (p49), 10.1.3 (p72), 12.5.2.2 (p104), 12.2.5 (p98) -> 12.1.4
+    (p97) / 8.1.4 (p55), 11.1.3 (p85), 13.5.2.2 (p119), 13.2.5 -> 13.1.4 (p112)."""
+
+    def test_toothed_joint_confirmation_for_every_wall_type(self):
+        cases = (
+            ("S304-14", "Fully grouted reinforced masonry", "10.1.3"),
+            ("S304-14", "Unreinforced masonry", "7.1.4"),
+            ("S304:24", "Partially grouted reinforced masonry", "11.1.3"),
+            ("S304:24", "Unreinforced masonry", "8.1.4"),
+        )
+        for edition, wall_type, clause in cases:
+            wall = WallInput(edition=edition, wall_type=wall_type, bar_count=0 if wall_type == "Unreinforced masonry" else 5)
+            result = calculate_wall(wall)
+            self.assertEqual(level(result, "Toothed joints in shear wall"), "blocked")
+            self.assertEqual(next(c.clause for c in result.checks if c.title == "Toothed joints in shear wall"), clause)
+            confirmed = calculate_wall(replace(wall, no_toothed_joints_confirmed=True))
+            self.assertEqual(level(confirmed, "Toothed joints in shear wall"), "pass")
+
+    def test_lapped_bars_same_cell_confirmation(self):
+        # Default 15M: ld = 1.15 x 0.8 x 400 x 200 / (min(50, 2.5 x 16 = 40) x sqrt(20))
+        #             = 73600 / 178.89 = 411.4 mm; Class B lap = 1.3 x 411.4 = 534.9 mm;
+        # limit = min(534.9 / 5, 150) = 107 mm (12.5.2.2 / 13.5.2.2).
+        for edition in ("S304-14", "S304:24"):
+            plain = calculate_wall(WallInput(edition=edition))
+            self.assertIsNone(level(plain, "Lapped bars in the same cell"))
+            spliced = calculate_wall(WallInput(edition=edition, splice_present=True))
+            self.assertEqual(level(spliced, "Lapped bars in the same cell"), "blocked")
+            self.assertIn("= 107 mm", detail(spliced, "Lapped bars in the same cell"))
+            ticked = calculate_wall(WallInput(edition=edition, splice_present=True, lap_bars_same_cell_confirmed=True))
+            self.assertEqual(level(ticked, "Lapped bars in the same cell"), "pass")
+        # 25M (S304-14): ld = 1.15 x 400 x 500 / (min(50, 63) x sqrt(20)) = 1028.6 mm;
+        # Class B lap = 1337 mm; 1337 / 5 = 267 mm > 150 mm, so 150 mm governs.
+        big = calculate_wall(WallInput(bar_size="25M", splice_present=True, provided_lap_length=1400.0))
+        self.assertIn("= 150 mm", detail(big, "Lapped bars in the same cell"))
+
+    def test_ties_in_mortar_joints_use_joint_wire_limit(self):
+        base = WallInput(factored_axial=1000.0, compression_reinforcement_tied=True, tie_arrangement_confirmed=True, tie_spacing=150.0)
+        untied = calculate_wall(replace(base, compression_reinforcement_tied=False, tie_arrangement_confirmed=False))
+        # 6 mm tie: 12.2.1 spacing limit = min(16 x 16, 48 x 6, 190) = 190 >= 150.
+        in_grout = calculate_wall(replace(base, tie_diameter=6.0))
+        self.assertGreater(in_grout.axial_cap, untied.axial_cap)
+        self.assertIsNone(level(in_grout, "Tie location (mortar joint or grout)"))
+        # In a 10 mm joint: limit = min(10 / 2, 5) = 5 mm < 6 mm -> not credited.
+        in_joint = calculate_wall(replace(base, tie_diameter=6.0, ties_in_mortar_joints=True))
+        self.assertEqual(level(in_joint, "Tie location (mortar joint or grout)"), "blocked")
+        self.assertEqual(level(in_joint, "Compression-reinforcement ties"), "blocked")
+        self.assertEqual(in_joint.axial_cap, untied.axial_cap)
+        self.assertEqual(in_joint.moment_resistance, untied.moment_resistance)
+        # 4 mm tie in a 10 mm joint: spacing limit min(256, 192, 190) = 190; 4 <= 5 -> credited.
+        small = calculate_wall(replace(base, tie_diameter=4.0, ties_in_mortar_joints=True))
+        self.assertEqual(level(small, "Tie location (mortar joint or grout)"), "pass")
+        self.assertGreater(small.axial_cap, untied.axial_cap)
+        # 4 mm tie in a 6 mm joint: limit = min(3, 5) = 3 mm -> not credited.
+        thin_joint = calculate_wall(replace(base, tie_diameter=4.0, ties_in_mortar_joints=True, mortar_joint_thickness=6.0))
+        self.assertEqual(level(thin_joint, "Tie location (mortar joint or grout)"), "blocked")
+        self.assertEqual(thin_joint.axial_cap, untied.axial_cap)
+
+    def test_high_seismic_requires_ties_in_grout(self):
+        base = WallInput(factored_axial=1000.0, compression_reinforcement_tied=True, tie_arrangement_confirmed=True,
+                         tie_spacing=150.0, tie_diameter=4.0, ties_in_mortar_joints=True)
+        untied = calculate_wall(replace(base, compression_reinforcement_tied=False, ties_in_mortar_joints=False))
+        # 12.2.5: in grout where IEFaSa(0.2) >= 0.75; 13.2.5: in grout for SC4.
+        for changes, credited in (
+            ({"ie_fa_sa02": 0.74}, True),
+            ({"ie_fa_sa02": 0.75}, False),
+            ({"edition": "S304:24", "seismic_category": "SC3"}, True),
+            ({"edition": "S304:24", "seismic_category": "SC4"}, False),
+        ):
+            wall = replace(base, **changes)
+            result = calculate_wall(wall)
+            reference = calculate_wall(replace(untied.wall, **changes))
+            self.assertEqual(level(result, "Tie location (mortar joint or grout)"), "pass" if credited else "blocked", changes)
+            if credited:
+                self.assertGreater(result.axial_cap, reference.axial_cap)
+            else:
+                self.assertEqual(result.axial_cap, reference.axial_cap)
+                # The same ties in grout are credited.
+                in_grout = calculate_wall(replace(wall, ties_in_mortar_joints=False))
+                self.assertGreater(in_grout.axial_cap, reference.axial_cap)
+
+
 if __name__ == "__main__":
     unittest.main()

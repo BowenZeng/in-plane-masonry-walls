@@ -88,6 +88,21 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertNotIn("Seismic applicability not stated", s14.index)
         self.assertNotIn("Seismic applicability not stated", s24.index)
 
+    def test_tie_location_and_construction_confirmations_reach_engine(self):
+        control(self.app, "checkbox", "Credit tied compression reinforcement").set_value(True)
+        self.run_app()
+        control(self.app, "number_input", "Tie diameter (mm)").set_value(6.0)
+        control(self.app, "number_input", "Tie spacing (mm)").set_value(150.0)
+        control(self.app, "checkbox", "Tie hooks, placement, and lateral support of bars confirmed").set_value(True)
+        control(self.app, "checkbox", "Ties placed in mortar joints (not in grout)").set_value(True)
+        control(self.app, "checkbox", "No toothed joints in this shear wall").set_value(True)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            # 6 mm > min(10 / 2, 5) = 5 mm (12.1.4 / 13.1.4).
+            self.assertEqual(checks.loc["Tie location (mortar joint or grout)", "Status"], "BLOCKED")
+            self.assertEqual(checks.loc["Toothed joints in shear wall", "Status"], "PASS")
+
     def test_axial_overload_with_oop_input_does_not_crash(self):
         control(self.app, "checkbox", "Linked OOP wall result supplied").set_value(True)
         control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(10000.0)
