@@ -791,6 +791,42 @@ def _pd(wall: WallInput, self_weight: float) -> float:
     return 0.9 * dead
 
 
+def _dcs(
+    wall: WallInput,
+    section: SectionProperties,
+    *,
+    horizontal: bool,
+) -> tuple[float, str]:
+    """dcs of the development-length equation 12.4.2.3 / 13.4.2.3 (B6).
+
+    S304-14 2.3 (PDF p30) and 12.4.2.3 (p99): the smaller of (a) the distance
+    from the closest masonry surface to the centre of the bar being developed
+    and (b) two-thirds of the centre-to-centre spacing of the bars being
+    developed. For a bar centred in a grouted cell the inside face of the cell
+    is the closest masonry surface, so the app keeps cell/2 (the 2014 wording
+    also allows the outside face; cell/2 is the conservative reading).
+    S304:24 3.2 (p34) and 13.4.2.3 (p113): (a) is measured from the OUTSIDE
+    masonry surface, so the cell term is dropped: t/2 for a bar centred in the
+    wall thickness, and the end distance for the end vertical bar.
+    Returns (dcs in mm, basis text). Ktr = 0 throughout: Av alone does not
+    establish Atr or n across a bond-splitting plane.
+    """
+
+    spacing = wall.horizontal_reinforcement_spacing if horizontal else (section.bar_spacing or wall.length)
+    terms = [("t/2", wall.thickness / 2.0), ("2s/3", 2.0 * spacing / 3.0)]
+    if not horizontal and section.bar_positions:
+        # Unreinforced-wall dowels (B3) have no entered end distance or spacing.
+        terms.append(("end distance", wall.end_bar_distance))
+    if wall.edition == "S304-14":
+        terms.insert(0, ("cell/2", wall.least_clear_cell_dimension / 2.0))
+        surface = "closest masonry surface (cell face kept, conservative)"
+    else:
+        surface = "outside masonry surface (no cell term)"
+    value = min(v for _, v in terms)
+    basis = f"{surface}: min(" + ", ".join(f"{name} = {v:.1f}" for name, v in terms) + f") = {value:.1f} mm"
+    return value, basis
+
+
 def _development_length(
     wall: WallInput,
     section: SectionProperties,
@@ -813,13 +849,7 @@ def _development_length(
         spacing = wall.horizontal_reinforcement_spacing
     if area <= 0.0 or diameter <= 0.0:
         return None
-    # The clear-space bound is conservative for the centred-bar model. Ktr = 0:
-    # Av alone does not establish Atr or n across a bond-splitting plane.
-    dcs = min(wall.least_clear_cell_dimension / 2.0, wall.thickness / 2.0, 2.0 * spacing / 3.0)
-    if not horizontal and section.bar_positions:
-        # Unreinforced-wall dowels (B3) have no entered end distance or spacing;
-        # one dowel per grouted cell is assumed, so the cell term governs.
-        dcs = min(dcs, wall.end_bar_distance)
+    dcs = _dcs(wall, section, horizontal=horizontal)[0]
     denominator = min(dcs, 2.5 * diameter)
     k1 = 1.3 if horizontal and wall.horizontal_top_bar else 1.0
     if wall.epoxy_coated_vertical_bars and not horizontal:
@@ -2696,6 +2726,17 @@ def calculate_wall(wall: WallInput) -> WallResult:
             _bond_route_clause(wall),
         ),
         TraceEntry("Vr,vertical joint", "-" if shear.stack_vertical_resistance is None else f"{shear.stack_vertical_resistance:.3f}", "kN", "stack-pattern vertical joint resistance; checked separately from horizontal Vf", shear_clause + ".4"),
+        TraceEntry(
+            "dcs (vertical bars)",
+            "-" if not (section.bar_positions or _urm_dowels_entered(wall)) else f"{_dcs(wall, physical_section, horizontal=False)[0]:.1f}",
+            "mm",
+            (
+                "not used: no vertical bars"
+                if not (section.bar_positions or _urm_dowels_entered(wall))
+                else _dcs(wall, physical_section, horizontal=False)[1] + "; (dcs + Ktr) <= 2.5 db, Ktr = 0"
+            ),
+            "2.3 dcs / 12.4.2.3" if wall.edition == "S304-14" else "3.2 dcs / 13.4.2.3",
+        ),
         TraceEntry("vertical ld", f"{detailing.vertical_development_required:.3f}", "mm", "CSA straight deformed-bar development", "12.4.2.3" if wall.edition == "S304-14" else "13.4.2.3"),
         TraceEntry(
             "seismic basis",
