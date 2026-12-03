@@ -400,6 +400,10 @@ class InPlaneEngineTests(unittest.TestCase):
             oop_check_provided=True,
             oop_stability_passed=True,
             oop_utilization=0.05,
+            # A1 (2026-12-03): the seismic basis must be stated for each edition;
+            # a low-seismic site keeps this complete wall free of blocks.
+            ie_fa_sa02=0.2,
+            seismic_category="SC2",
         )
         for edition in ("S304-14", "S304:24"):
             result = calculate_wall(replace(wall, edition=edition))

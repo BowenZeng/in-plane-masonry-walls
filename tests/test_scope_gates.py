@@ -1,0 +1,243 @@
+"""Scope gates from the 2026-12-03 audit (group 1: A1 seismic, A2 column-sized
+members, A11 construction confirmations).
+
+Every expected number below is worked by hand from the clause text; none is
+taken from an engine helper. PDF page numbers refer to the supplied S304-14
+(August 2014) and S304:24 (April 2024) files.
+"""
+
+from dataclasses import replace
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from in_plane_engine import CalculationError, WallInput, calculate_wall  # noqa: E402
+
+
+def level(result, title):
+    matches = [c.level for c in result.checks if c.title == title]
+    if not matches:
+        return None
+    assert len(matches) == 1, (title, matches)
+    return matches[0]
+
+
+def detail(result, title):
+    return next(c.detail for c in result.checks if c.title == title)
+
+
+def seismic(edition, high=True, **changes):
+    """Fully grouted 5000 x 3000 x 190 wall, 5-15M (s = 4800/4 = 1200 mm)."""
+    hazard = (
+        {"ie_fa_sa02": 0.40 if high else 0.20}
+        if edition == "S304-14"
+        else {"seismic_category": "SC3" if high else "SC2"}
+    )
+    base = WallInput(
+        edition=edition,
+        length=5000.0,
+        height=3000.0,
+        bar_count=5,
+        bar_size="15M",
+        factored_axial=200.0,
+        factored_moment=300.0,
+        factored_shear=40.0,
+        **hazard,
+    )
+    return replace(base, **changes)
+
+
+BOND_BEAM_15M = dict(
+    horizontal_reinforcement_type="Bond beam bars",
+    horizontal_bar_size="15M",
+    horizontal_reinforcement_area=200.0,
+    horizontal_anchorage_confirmed=True,
+    horizontal_continuity_confirmed=True,
+)
+
+
+class SeismicApplicability(unittest.TestCase):
+    """A1: 4.5.1 (p39), 16.2.1 (p115) / 5.5.1 (p44), 17.2.1 (p130)."""
+
+    def test_missing_basis_blocks_each_edition(self):
+        for edition in ("S304-14", "S304:24"):
+            result = calculate_wall(WallInput(edition=edition))
+            self.assertEqual(level(result, "Seismic applicability not stated"), "blocked")
+        # Each edition reads only its own input: S304-14 needs IEFaSa(0.2),
+        # S304:24 needs the Seismic Category.
+        only_category = calculate_wall(WallInput(edition="S304-14", seismic_category="SC1"))
+        self.assertEqual(level(only_category, "Seismic applicability not stated"), "blocked")
+        only_index = calculate_wall(WallInput(edition="S304:24", ie_fa_sa02=0.1))
+        self.assertEqual(level(only_index, "Seismic applicability not stated"), "blocked")
+        stated = calculate_wall(WallInput(edition="S304:24", seismic_category="SC1"))
+        self.assertIsNone(level(stated, "Seismic applicability not stated"))
+
+    def test_invalid_seismic_inputs_are_rejected(self):
+        for changes in ({"ie_fa_sa02": -0.1}, {"ie_fa_sa02": float("nan")}, {"seismic_category": "SC5"}, {"seismic_category": "sc3"}):
+            with self.subTest(changes=changes), self.assertRaises(CalculationError):
+                calculate_wall(replace(WallInput(), **changes))
+
+    def test_unreinforced_masonry_ban_at_threshold(self):
+        urm = WallInput(wall_type="Unreinforced masonry", bar_count=0, length=3000.0, height=3000.0,
+                        factored_axial=60.0, factored_moment=40.0, factored_shear=10.0)
+        # 4.5.1: "greater than or equal to 0.35" -> 0.35 is banned, 0.349 is not.
+        for value, expected in ((0.35, "blocked"), (0.349, "pass"), (0.80, "blocked")):
+            result = calculate_wall(replace(urm, ie_fa_sa02=value))
+            self.assertEqual(level(result, "Seismic limitation on unreinforced masonry"), expected, value)
+        # 5.5.1: SC3 or SC4 banned; SC1 and SC2 permitted.
+        for category, expected in (("SC1", "pass"), ("SC2", "pass"), ("SC3", "blocked"), ("SC4", "blocked")):
+            result = calculate_wall(replace(urm, edition="S304:24", seismic_category=category))
+            self.assertEqual(level(result, "Seismic limitation on unreinforced masonry"), expected, category)
+            # The reinforced-wall seismic rules are not applied to URM.
+            self.assertIsNone(level(result, "Seismic minimum vertical reinforcement"))
+
+    def test_unreinforced_not_combined_gate(self):
+        # 4.5.3 (p40) / 5.5.3 (p45): applies to URM at any seismic level.
+        for edition, hazard in (("S304-14", {"ie_fa_sa02": 0.1}), ("S304:24", {"seismic_category": "SC1"})):
+            urm = WallInput(edition=edition, wall_type="Unreinforced masonry", bar_count=0, **hazard)
+            title = "Unreinforced shear wall not combined with reinforced shear walls"
+            self.assertEqual(level(calculate_wall(urm), title), "blocked")
+            self.assertEqual(level(calculate_wall(replace(urm, urm_not_combined_confirmed=True)), title), "pass")
+            clause = next(c.clause for c in calculate_wall(urm).checks if c.title == title)
+            self.assertEqual(clause, "4.5.3 / 16.2.2" if edition == "S304-14" else "5.5.3 / 17.2.2")
+        reinforced = calculate_wall(WallInput(ie_fa_sa02=0.1))
+        self.assertIsNone(level(reinforced, "Unreinforced shear wall not combined with reinforced shear walls"))
+
+    def test_low_seismic_reinforced_wall_has_no_seismic_minimum(self):
+        for edition in ("S304-14", "S304:24"):
+            result = calculate_wall(seismic(edition, high=False))
+            self.assertEqual(level(result, "Seismic minimum reinforcement applicability"), "pass")
+            self.assertIsNone(level(result, "Seismic minimum horizontal reinforcement"))
+            self.assertIsNone(level(result, "Clause 16 SFRS requirements"))
+            self.assertIsNone(level(result, "Clause 17 SFRS requirements"))
+
+
+class SeismicMinimumReinforcement(unittest.TestCase):
+    """A1: 16.4.5.1, 16.4.5.3, 16.4.5.4 (p117), 16.5.2 (p118) /
+    17.4.5.1 (p133), 17.4.5.3, 17.4.5.4, 17.5.2 (p134)."""
+
+    def test_vertical_only_wall_fails_horizontal_and_total(self):
+        # rho_v = 5 x 200 / (190 x 5000) = 1000 / 950000 = 0.105 %  >= 0.067 %
+        # rho_h = 0 (no horizontal steel); sum = 0.105 % < 0.200 %.
+        for edition in ("S304-14", "S304:24"):
+            result = calculate_wall(seismic(edition))
+            self.assertEqual(level(result, "Seismic minimum vertical reinforcement"), "pass")
+            self.assertIn("0.105%", detail(result, "Seismic minimum vertical reinforcement"))
+            self.assertEqual(level(result, "Seismic minimum horizontal reinforcement"), "blocked")
+            self.assertEqual(level(result, "Seismic minimum total reinforcement"), "blocked")
+            self.assertEqual(level(result, "Seismic horizontal reinforcement spacing and continuity"), "blocked")
+
+    def test_bond_beam_ratio_and_sum(self):
+        for edition in ("S304-14", "S304:24"):
+            # 15M bond beams at 1200: rho_h = 200 / (190 x 1200) = 0.0877 %;
+            # sum = 0.1053 + 0.0877 = 0.1930 % < 0.200 % -> total fails.
+            at_1200 = calculate_wall(seismic(edition, horizontal_reinforcement_spacing=1200.0, **BOND_BEAM_15M))
+            self.assertEqual(level(at_1200, "Seismic minimum horizontal reinforcement"), "pass")
+            self.assertIn("0.088%", detail(at_1200, "Seismic minimum horizontal reinforcement"))
+            self.assertEqual(level(at_1200, "Seismic minimum total reinforcement"), "blocked")
+            self.assertIn("0.193%", detail(at_1200, "Seismic minimum total reinforcement"))
+            self.assertEqual(level(at_1200, "Seismic horizontal reinforcement spacing and continuity"), "pass")
+            # At 1000: rho_h = 200 / 190000 = 0.1053 %; sum = 0.2105 % >= 0.2 %.
+            at_1000 = calculate_wall(seismic(edition, horizontal_reinforcement_spacing=1000.0, **BOND_BEAM_15M))
+            self.assertEqual(level(at_1000, "Seismic minimum total reinforcement"), "pass")
+            self.assertIn("0.211%", detail(at_1000, "Seismic minimum total reinforcement"))
+            # 16.4.5.4 (b) / 17.4.5.4 b): bond beams only, s <= 1200 mm.
+            at_1400 = calculate_wall(seismic(edition, horizontal_reinforcement_spacing=1400.0, **BOND_BEAM_15M))
+            self.assertEqual(level(at_1400, "Seismic horizontal reinforcement spacing and continuity"), "blocked")
+
+    def test_horizontal_steel_counts_only_when_continuous(self):
+        for edition in ("S304-14", "S304:24"):
+            wall = seismic(edition, horizontal_reinforcement_spacing=1000.0, **BOND_BEAM_15M)
+            loose = calculate_wall(replace(wall, horizontal_continuity_confirmed=False))
+            self.assertIn("0.000%", detail(loose, "Seismic minimum horizontal reinforcement"))
+            self.assertEqual(level(loose, "Seismic minimum horizontal reinforcement"), "blocked")
+            self.assertEqual(level(loose, "Seismic horizontal reinforcement spacing and continuity"), "blocked")
+
+    def test_joint_reinforcement_limit_400(self):
+        joint = dict(BOND_BEAM_15M, horizontal_reinforcement_type="Joint reinforcement", horizontal_reinforcement_area=21.0)
+        for edition in ("S304-14", "S304:24"):
+            # 16.4.5.4 (a): joint reinforcement only, s <= 400 mm.
+            at_400 = calculate_wall(seismic(edition, horizontal_reinforcement_spacing=400.0, **joint))
+            self.assertEqual(level(at_400, "Seismic horizontal reinforcement spacing and continuity"), "pass")
+            # rho_h = 21 / (190 x 400) = 0.028 % < 0.067 %.
+            self.assertIn("0.028%", detail(at_400, "Seismic minimum horizontal reinforcement"))
+            self.assertEqual(level(at_400, "Seismic minimum horizontal reinforcement"), "blocked")
+            at_600 = calculate_wall(seismic(edition, horizontal_reinforcement_spacing=600.0, **joint))
+            self.assertEqual(level(at_600, "Seismic horizontal reinforcement spacing and continuity"), "blocked")
+
+    def test_vertical_spacing_general_and_conventional_limits(self):
+        # t = 190: 16.4.5.3 limit = min(6 x 200, 1200) = 1200 mm (not exceed).
+        # 4 bars: s = (5000 - 200) / 3 = 1600 mm.
+        cases = (
+            ("S304-14", {"ie_fa_sa02": 0.50}, False, "blocked"),  # 1600 > 1200
+            ("S304-14", {"ie_fa_sa02": 0.50}, True, "pass"),  # 16.5.2(a): < min(12 x 200, 2400) = 2400
+            ("S304-14", {"ie_fa_sa02": 0.80}, True, "blocked"),  # 16.5.2(b): < 1200
+            ("S304:24", {"seismic_category": "SC3"}, False, "blocked"),
+            ("S304:24", {"seismic_category": "SC3"}, True, "pass"),  # 17.5.2 a)
+            ("S304:24", {"seismic_category": "SC4"}, True, "blocked"),  # 17.5.2 b)
+        )
+        for edition, hazard, conventional, expected in cases:
+            wall = replace(seismic(edition), bar_count=4, seismic_conventional_construction=conventional, **hazard)
+            result = calculate_wall(wall)
+            self.assertEqual(level(result, "Seismic vertical reinforcement spacing"), expected, (edition, hazard, conventional))
+
+    def test_vertical_spacing_boundaries_follow_the_wording(self):
+        # 5 bars at s = 1200 exactly. 16.4.5.3 "shall not exceed" 1200 -> pass.
+        # 16.5.2(b) for IEFaSa(0.2) >= 0.75: "less than" 1200 -> blocked.
+        general = calculate_wall(seismic("S304-14", ie_fa_sa02=0.75))
+        self.assertEqual(level(general, "Seismic vertical reinforcement spacing"), "pass")
+        conventional = calculate_wall(seismic("S304-14", ie_fa_sa02=0.75, seismic_conventional_construction=True))
+        self.assertEqual(level(conventional, "Seismic vertical reinforcement spacing"), "blocked")
+        # t = 140: 6(t + 10) = 900 < 1200, so the limit is 900 mm; 6 bars at
+        # s = 4800 / 5 = 960 mm fail; conventional SC3: 12 x 150 = 1800 mm.
+        thin = dict(thickness=140.0, face_shell_thickness=26.0, bar_count=6)
+        self.assertEqual(level(calculate_wall(seismic("S304:24", **thin)), "Seismic vertical reinforcement spacing"), "blocked")
+        self.assertEqual(
+            level(calculate_wall(seismic("S304:24", seismic_conventional_construction=True, **thin)), "Seismic vertical reinforcement spacing"),
+            "pass",
+        )
+
+    def test_vertical_seismic_steel_must_be_continuous(self):
+        for edition in ("S304-14", "S304:24"):
+            result = calculate_wall(seismic(edition, vertical_bars_continuous=False))
+            self.assertEqual(level(result, "Seismic vertical reinforcement continuity"), "blocked")
+            self.assertEqual(level(calculate_wall(seismic(edition)), "Seismic vertical reinforcement continuity"), "pass")
+
+    def test_2014_panel_edge_15m_rule(self):
+        # 16.4.5.1 (2014): one 15M equivalent around each masonry panel.
+        # S304:24 17.4.5.1 keeps it only around openings > 1000 mm.
+        self.assertEqual(level(calculate_wall(seismic("S304-14")), "Seismic reinforcement at panel edges"), "pass")
+        small = calculate_wall(seismic("S304-14", bar_size="10M"))
+        self.assertEqual(level(small, "Seismic reinforcement at panel edges"), "blocked")
+        self.assertIsNone(level(calculate_wall(seismic("S304:24", bar_size="10M")), "Seismic reinforcement at panel edges"))
+
+    def test_sfrs_confirmation_gate(self):
+        for edition, title in (("S304-14", "Clause 16 SFRS requirements"), ("S304:24", "Clause 17 SFRS requirements")):
+            self.assertEqual(level(calculate_wall(seismic(edition)), title), "blocked")
+            self.assertEqual(level(calculate_wall(seismic(edition, seismic_sfrs_confirmed=True)), title), "pass")
+
+    def test_running_bond_for_seismic_shear_walls(self):
+        # 16.1.2 (p114) / 17.1.2 (p130).
+        for edition in ("S304-14", "S304:24"):
+            stack = calculate_wall(seismic(edition, bond_pattern="Stack pattern"))
+            self.assertEqual(level(stack, "Running bond for seismic shear wall"), "blocked")
+            self.assertEqual(level(calculate_wall(seismic(edition)), "Running bond for seismic shear wall"), "pass")
+            # Below the threshold the app cannot tell whether the wall is part
+            # of a Clause 16 / 17 SFRS: information only.
+            low_stack = calculate_wall(seismic(edition, high=False, bond_pattern="Stack pattern"))
+            self.assertEqual(level(low_stack, "Running bond for seismic shear wall"), "warning")
+
+    def test_compliant_seismic_wall_clears_the_seismic_checks(self):
+        for edition in ("S304-14", "S304:24"):
+            result = calculate_wall(
+                seismic(edition, horizontal_reinforcement_spacing=1000.0, seismic_sfrs_confirmed=True, **BOND_BEAM_15M)
+            )
+            seismic_titles = [c for c in result.checks if "eismic" in c.title or "SFRS" in c.title]
+            self.assertTrue(seismic_titles)
+            self.assertEqual([c.title for c in seismic_titles if c.level != "pass"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

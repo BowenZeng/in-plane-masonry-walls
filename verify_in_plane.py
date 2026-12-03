@@ -29,6 +29,11 @@ def complete_wall(**changes: object) -> WallInput:
         oop_check_provided=True,
         oop_stability_passed=True,
         oop_utilization=0.05,
+        # Low-seismic site for both editions (A1 gate), URM gate ticked; the
+        # seismic rules themselves are pinned in tests/test_scope_gates.py.
+        ie_fa_sa02=0.2,
+        seismic_category="SC2",
+        urm_not_combined_confirmed=True,
     )
     return replace(base, **changes)
 

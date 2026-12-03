@@ -72,6 +72,22 @@ class StreamlitRegressionTests(unittest.TestCase):
             pm = frame.loc["P-M utilization", edition]
             self.assertAlmostEqual(combined - pm, expected)
 
+    def test_seismic_basis_is_required_and_reaches_its_own_edition(self):
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Seismic applicability not stated", "Status"], "BLOCKED")
+        control(self.app, "selectbox", "Wall type").select("Unreinforced masonry")
+        self.run_app()
+        control(self.app, "number_input", "S304-14: IEFaSa(0.2)").set_value(0.40)
+        control(self.app, "selectbox", "S304:24: Seismic Category").select("SC2")
+        self.run_app()
+        s14 = self.app.dataframe[1].value.set_index("Check")
+        s24 = self.app.dataframe[2].value.set_index("Check")
+        self.assertEqual(s14.loc["Seismic limitation on unreinforced masonry", "Status"], "BLOCKED")
+        self.assertEqual(s24.loc["Seismic limitation on unreinforced masonry", "Status"], "PASS")
+        self.assertNotIn("Seismic applicability not stated", s14.index)
+        self.assertNotIn("Seismic applicability not stated", s24.index)
+
     def test_axial_overload_with_oop_input_does_not_crash(self):
         control(self.app, "checkbox", "Linked OOP wall result supplied").set_value(True)
         control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(10000.0)

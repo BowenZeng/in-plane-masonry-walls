@@ -244,6 +244,43 @@ def main() -> None:
         bond_pattern = st.selectbox("Bond pattern", ["Running bond", "Stack pattern"])
         free_standing = st.checkbox("Free-standing cantilever (no top or side supports)", value=False)
 
+        st.header("Seismic basis")
+        seismic_inputs = st.columns(2)
+        ie_fa_sa02 = seismic_inputs[0].number_input(
+            "S304-14: IEFaSa(0.2)",
+            min_value=0.0,
+            value=None,
+            step=0.05,
+            format="%.3f",
+            placeholder="Required",
+            help="NBCC 2015 seismic hazard index. S304-14 4.5.1 / 16.2.1: no unreinforced masonry where IEFaSa(0.2) >= 0.35. 16.4.5: seismic minimum reinforcement, spacing and continuity where >= 0.35. 12.2.5: ties in grout where >= 0.75. Left blank, the S304-14 result is blocked.",
+        )
+        seismic_category = seismic_inputs[1].selectbox(
+            "S304:24: Seismic Category",
+            ["SC1", "SC2", "SC3", "SC4"],
+            index=None,
+            placeholder="Required",
+            help="NBCC Seismic Category. S304:24 5.5.1 / 17.2.1: no unreinforced masonry in SC3 or SC4. 17.4.5: seismic minimum reinforcement, spacing and continuity in SC3 or SC4. 13.2.5: ties in grout in SC4. Left blank, the S304:24 result is blocked.",
+        )
+        seismic_conventional = st.checkbox(
+            "Conventional construction shear wall (Rd = 1.5)",
+            value=False,
+            disabled=wall_type == "Unreinforced masonry",
+            help="S304-14 16.5.2 / S304:24 17.5.2 permit a larger vertical seismic-reinforcement spacing than 16.4.5.3 / 17.4.5.3 for conventional construction.",
+        )
+        seismic_sfrs_confirmed = st.checkbox(
+            "Clause 16 / 17 SFRS requirements checked separately",
+            value=False,
+            disabled=wall_type == "Unreinforced masonry",
+            help="Needed where the seismic rules apply: Rd, ductility and capacity design (S304-14 16.3 to 16.11; S304:24 17.3 to 17.11). S304-14 16.4.5.1 also requires a 15M-equivalent bar at the top and bottom of each masonry panel.",
+        )
+        urm_not_combined = st.checkbox(
+            "Unreinforced wall does not share load with reinforced shear walls",
+            value=False,
+            disabled=wall_type != "Unreinforced masonry",
+            help="S304-14 4.5.3 / 16.2.2; S304:24 5.5.3 / 17.2.2: unreinforced shear walls shall not be combined with reinforced shear walls where the walls share lateral load as a function of wall rigidity.",
+        )
+
         st.header("Masonry")
         material = st.columns(2)
         unit_strength = material[0].selectbox("Specified unit strength (MPa)", [10.0, 15.0, 20.0, 25.0, 30.0], index=1)
@@ -443,6 +480,11 @@ def main() -> None:
         top_connection_confirmed=bool(top_connection),
         oop_check_provided=bool(oop_provided),
         oop_stability_passed=bool(oop_stability),
+        ie_fa_sa02=None if ie_fa_sa02 is None else float(ie_fa_sa02),
+        seismic_category=seismic_category,
+        seismic_conventional_construction=bool(seismic_conventional and reinforced),
+        seismic_sfrs_confirmed=bool(seismic_sfrs_confirmed and reinforced),
+        urm_not_combined_confirmed=bool(urm_not_combined and not reinforced),
     )
     results: dict[str, WallResult] = {}
     errors: list[str] = []
