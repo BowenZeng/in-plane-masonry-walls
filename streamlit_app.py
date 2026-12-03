@@ -65,8 +65,28 @@ def _summary(results: dict[str, WallResult]) -> pd.DataFrame:
                     engine.demand_utilization(result.wall.factored_shear, result.shear.resistance),
                     "-",
                 ),
+                # C3: values the engine computes that were not shown before.
+                # Vr,max: S304-14 10.10.2.1 / 10.10.2.2 (7.10.2.1 / 7.10.2.2
+                # unreinforced); S304:24 11.10.2.1 (8.10.2.1 / 8.10.2.2).
+                (edition, "Maximum shear resistance Vr,max", result.shear.maximum_resistance, "kN"),
+                # vm: 7.10.2.3 / 10.10.2.3 (S304-14); 8.10.2.3 as printed (S304:24 unreinforced).
+                (edition, "Masonry shear strength vm", result.shear.masonry_shear_strength, "MPa"),
+                # Both S304:24 routes (11.10.2.5 simplified, 11.10.2.6 general), whichever is selected.
+                (edition, "S304:24 simplified-method Vr (11.10.2.5)", result.shear.simplified_resistance, "kN"),
+                (edition, "S304:24 general-method Vr (11.10.2.6)", result.shear.general_resistance, "kN"),
+                (edition, "S304:24 minimum shear reinforcement Av,min (11.10.2.7)", result.shear.minimum_horizontal_area_2024, "mm2"),
+                # B1: Vr of the same wall with no horizontal steel (10.15.1.4 / 11.15.1.4 trigger).
+                (edition, "Vr without horizontal steel", result.shear.resistance_without_horizontal, "kN"),
                 (edition, "Sliding shear resistance", result.sliding_resistance, "kN"),
                 (edition, "Sliding shear utilization", result.sliding_utilization, "-"),
+                # C3: As such that phi_m mu (Pd + phi_s As fy) = Vf (S304-14 10.10.5.1 /
+                # 7.10.5.1) or mu (Pd + phi_s As fy) = Vf (S304:24 11.10.5.1 / 8.10.5);
+                # Pf replaces Pd under net uplift, as in the sliding check.
+                (edition, "Required developed dowel area for sliding", result.sliding.required_dowel_area, "mm2"),
+                # Developed vertical bars, or credited base dowels of an unreinforced wall (B3).
+                (edition, "Developed vertical steel (or dowels) crossing sliding plane", result.sliding.developed_vertical_area, "mm2"),
+                # A6: Auc from the section state (between-course plane only).
+                (edition, "Computed uncracked area Auc", result.sliding.computed_uncracked_area, "mm2"),
                 (edition, "Stack-pattern vertical joint resistance", result.shear.stack_vertical_resistance, "kN"),
                 (edition, "Shear beta", result.shear.beta, "-"),
                 (edition, "Shear theta", result.shear.theta_degrees, "deg"),

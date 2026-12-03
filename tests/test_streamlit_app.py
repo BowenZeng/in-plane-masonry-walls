@@ -280,6 +280,46 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.run_app()
         self.assertEqual(control(self.app, "number_input", "Developed vertical bars at sliding plane").value, 7)
 
+    def test_comparison_table_shows_hidden_shear_and_sliding_values(self):
+        # C3, default wall (5000 x 5000 x 190 fully grouted, 15 MPa Type S, 5-15M,
+        # Pf 200, Mf 1000, Vf 200, no horizontal steel, Pd = 227.682 kN, see B5).
+        # dv = 0.8 x 5000 = 4000 mm; f'm = 7.5 (S304-14) / 9.0 MPa (S304:24), Table 4.
+        # S304-14 10.10.2.1 (p80): Vr,max = 0.4 x 0.6 x sqrt(7.5) x 190 x 4000 = 499.523 kN.
+        # 10.10.2.3 (p81): Mf/(Vf dv) = 1.25 -> 1.0, vm = 0.16 x 1 x sqrt(7.5) = 0.43818 MPa.
+        # Vm = 0.6 (0.43818 x 190 x 4000 + 0.25 x 227682) = 233.962 kN = Vr (no steel).
+        # S304:24 11.10.2.1 (p93): Vr,max = 0.25 x 0.6 x 9 x 190 x 4000 = 1026.000 kN.
+        # 11.10.2.7 (p95): Av,min = 0.35 x 190 x 200 / 400 = 33.25 mm2.
+        # 11.10.2.5 c) (p94): bars at 1200 mm, 200 < 0.002 x 190 x 1200 = 456 mm2,
+        # so d) does not apply: beta = 230 / (1000 + 1.4 x 4000) = 0.0348485, and
+        # Vm = 0.6 x 0.0348485 x 3 x 190 x 4000 = 47.673 kN (simplified).
+        # 11.10.2.6 (p94-95): eps_x = (1000e6/4000 + 200e3 - 0.5 x 200e3) / (2 x 200000
+        # x 600) = 0.00145833 (bars at 2500, 3700, 4900 within 0.5 lw of the tension
+        # face); ze = 1.4 x 4000 = 5600; beta = 0.40 / 3.1875 x 1300 / 6600 = 0.0247178;
+        # Vm = 0.6 x 0.0247178 x 3 x 190 x 4000 = 33.814 kN (general).
+        # Sliding, base joint, mu = 1.0, C = Pd + phi_s As fy:
+        # S304-14 (10.10.5.1): As = (200000 / 0.6 - 227682) / (0.85 x 400) = 310.74 mm2;
+        # S304:24 (11.10.5.1): 200000 / 1.0 < 227682, so 0.
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        expected = {
+            "Maximum shear resistance Vr,max": (499.523, 1026.000),
+            "Masonry shear strength vm": (0.43818, None),
+            "S304:24 simplified-method Vr (11.10.2.5)": (None, 47.673),
+            "S304:24 general-method Vr (11.10.2.6)": (None, 33.814),
+            "S304:24 minimum shear reinforcement Av,min (11.10.2.7)": (None, 33.25),
+            "Vr without horizontal steel": (233.962, 33.814),
+            "Required developed dowel area for sliding": (310.74, 0.0),
+            "Developed vertical steel (or dowels) crossing sliding plane": (1000.0, 1000.0),
+        }
+        for quantity, values in expected.items():
+            for edition, value in zip(("S304-14", "S304:24"), values):
+                shown = frame.loc[quantity, edition]
+                if value is None:
+                    self.assertTrue(shown != shown, (quantity, edition, shown))  # NaN
+                else:
+                    self.assertAlmostEqual(shown, value, delta=0.01, msg=(quantity, edition))
+        # Auc is computed only for the between-course plane.
+        self.assertTrue(frame.loc["Computed uncracked area Auc", "S304-14"] != frame.loc["Computed uncracked area Auc", "S304-14"])
+
     def test_terminated_bars_need_the_cutoff_rules(self):
         # A5: continuing 15M bars need ld + max(d, 12 db) = 411.44 + 4900 =
         # 5311.44 mm (12.4.8.4 / 13.4.8.4); the minimum vertical steel must be
@@ -311,6 +351,38 @@ class StreamlitRegressionTests(unittest.TestCase):
             checks = self.app.dataframe[index].value.set_index("Check")
             self.assertEqual(checks.loc["Continuity of minimum vertical reinforcement", "Status"], "PASS")
             self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "PASS")
+
+
+@unittest.skipIf(AppTest is None, "Install requirements.txt to run UI checks")
+class ExportTests(unittest.TestCase):
+    def test_comparison_csv_carries_the_c3_values(self):
+        # C3: the comparison CSV is built from the same summary rows. Hand values as
+        # in test_comparison_table_shows_hidden_shear_and_sliding_values (default
+        # wall; S304-14 10.10.2.1, 10.10.5.1; S304:24 11.10.2.1, 11.10.2.5-11.10.2.7).
+        import csv
+        import io
+        import sys
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import in_plane_engine as engine
+        import streamlit_app
+
+        results = {
+            edition: engine.calculate_wall(engine.WallInput(edition=edition))
+            for edition in ("S304-14", "S304:24")
+        }
+        summary_csv = streamlit_app._downloads(results)[0].decode("utf-8")
+        rows = {
+            (row["Edition"], row["Quantity"]): row["Value"]
+            for row in csv.DictReader(io.StringIO(summary_csv))
+        }
+        self.assertAlmostEqual(float(rows[("S304-14", "Maximum shear resistance Vr,max")]), 499.523, delta=0.001)
+        self.assertAlmostEqual(float(rows[("S304:24", "Maximum shear resistance Vr,max")]), 1026.0, delta=0.001)
+        self.assertAlmostEqual(float(rows[("S304:24", "S304:24 simplified-method Vr (11.10.2.5)")]), 47.673, delta=0.001)
+        self.assertAlmostEqual(float(rows[("S304:24", "S304:24 general-method Vr (11.10.2.6)")]), 33.814, delta=0.001)
+        self.assertAlmostEqual(float(rows[("S304:24", "S304:24 minimum shear reinforcement Av,min (11.10.2.7)")]), 33.25, delta=0.001)
+        self.assertAlmostEqual(float(rows[("S304-14", "Required developed dowel area for sliding")]), 310.74, delta=0.01)
+        self.assertEqual(rows[("S304-14", "S304:24 general-method Vr (11.10.2.6)")], "")
 
 
 if __name__ == "__main__":
