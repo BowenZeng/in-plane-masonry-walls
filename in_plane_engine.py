@@ -339,8 +339,13 @@ def _interpolate_strength(
     values: dict[float, tuple[float, float]],
 ) -> tuple[float, float]:
     ordered = sorted(values.items())
-    if not ordered[0][0] <= strength <= ordered[-1][0]:
-        raise CalculationError("Nominal unit strength is outside the supported Table 4 range.")
+    if strength < ordered[0][0]:
+        raise CalculationError("Nominal unit strength below 10 MPa is outside Table 4.")
+    if strength >= ordered[-1][0]:
+        # Table 4 (S304-14 PDF p131; S304:24 p147): the top row is "30 or
+        # more". Its footnote lets Clause 5.1.2 / 6.1.2 (tests) give more; the
+        # app uses the table value.
+        return ordered[-1][1]
     for (x0, y0), (x1, y1) in zip(ordered, ordered[1:]):
         if x0 <= strength <= x1:
             fraction = (strength - x0) / (x1 - x0)
@@ -2351,7 +2356,18 @@ def calculate_wall(wall: WallInput) -> WallResult:
         "8.10" if wall.wall_type == "Unreinforced masonry" else "11.10"
     )
     trace = (
-        TraceEntry("f'm,ug", f"{section.fm_ungrouted:.3f}", "MPa", "CSA Table 4 concrete-block value", "Table 4"),
+        TraceEntry(
+            "f'm,ug",
+            f"{section.fm_ungrouted:.3f}",
+            "MPa",
+            "CSA Table 4 concrete-block value"
+            + (
+                f" (unit strength {wall.nominal_unit_strength:g} MPa: row '30 or more')"
+                if wall.nominal_unit_strength > 30.0
+                else ""
+            ),
+            "Table 4",
+        ),
         TraceEntry("f'm,g", f"{section.fm_grouted:.3f}", "MPa", "CSA Table 4 grouted-block value", "Table 4"),
         TraceEntry("f'm,eff", f"{section.weighted_fm:.3f}", "MPa", "sum(f'm,i Ai) / Ae", "Table 4 partial-grout note"),
         TraceEntry("Ae", f"{section.area:.1f}", "mm2", "mortar-bedded area plus grouted void area", f"{flex_clause}.3"),

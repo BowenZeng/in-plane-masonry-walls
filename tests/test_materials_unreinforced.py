@@ -339,5 +339,35 @@ class UncrackedBondArea(unittest.TestCase):
         self.assertEqual(trace(result, "Auc").value, "-")
 
 
+class UnitStrengthAbove30(unittest.TestCase):
+    """B7. Table 4 (S304-14 p131; S304:24 p147): top row "30 or more"."""
+
+    # (ungrouted hollow, solid or grouted hollow) for the "30 or more" row.
+    ROW_30 = {
+        ("S304-14", "Type S"): (17.5, 13.5),
+        ("S304-14", "Type N"): (12.0, 9.0),
+        ("S304:24", "Type S"): (20.5, 16.0),
+        ("S304:24", "Type N"): (14.0, 10.5),
+    }
+
+    def test_stronger_units_use_the_30_or_more_row(self):
+        for (edition, mortar), (ug, g) in self.ROW_30.items():
+            for strength in (30.0, 35.0, 45.0):
+                with self.subTest(edition=edition, mortar=mortar, strength=strength):
+                    result = calculate_wall(WallInput(edition=edition, mortar_type=mortar, nominal_unit_strength=strength))
+                    self.assertEqual(result.section.fm_ungrouted, ug)
+                    self.assertEqual(result.section.fm_grouted, g)
+        traced = calculate_wall(WallInput(nominal_unit_strength=35.0))
+        self.assertIn("30 or more", trace(traced, "f'm,ug").equation)
+
+    def test_interpolation_and_lower_limit_unchanged(self):
+        # 25 MPa, S304-14 Type S: halfway between 20 (13, 10) and 30 (17.5, 13.5).
+        result = calculate_wall(WallInput(nominal_unit_strength=25.0))
+        self.assertAlmostEqual(result.section.fm_ungrouted, 15.25)
+        self.assertAlmostEqual(result.section.fm_grouted, 11.75)
+        with self.assertRaises(CalculationError):
+            calculate_wall(WallInput(nominal_unit_strength=9.9))
+
+
 if __name__ == "__main__":
     unittest.main()

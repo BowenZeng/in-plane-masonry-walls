@@ -287,7 +287,12 @@ def main() -> None:
 
         st.header("Masonry")
         material = st.columns(2)
-        unit_strength = material[0].selectbox("Specified unit strength (MPa)", [10.0, 15.0, 20.0, 25.0, 30.0], index=1)
+        unit_strength = material[0].selectbox(
+            "Specified unit strength (MPa)",
+            [10.0, 15.0, 20.0, 25.0, 30.0],
+            index=1,
+            help="f'm from Table 4 (S304-14 p131 / S304:24 p147); 25 MPa is interpolated linearly, and the engine uses the '30 or more' row for stronger units.",
+        )
         mortar = material[1].selectbox("Mortar", ["Type S", "Type N"])
         unreinforced_condition = st.selectbox(
             "Unreinforced section condition",
