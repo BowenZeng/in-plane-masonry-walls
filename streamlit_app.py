@@ -384,6 +384,12 @@ def main() -> None:
         horizontal_type = st.selectbox(
             "Horizontal reinforcement type",
             ["None", "Bond beam bars", "Joint reinforcement"],
+            help=(
+                "Unreinforced walls: in running bond this steel is not relied upon and gets no limits "
+                "(S304-14 7.1.1 Note / S304:24 8.1.1 Note); in stack pattern it ties the head joints and must be "
+                "continuous and developed at no more than 800 mm (bond beams) or 400 mm (wire) "
+                "(7.10.4 / 8.10.4). Bar fit and wire size follow 12.1.3-12.1.4 / 13.1.3-13.1.4."
+            ),
         )
         horizontal = st.columns(2)
         av = horizontal[0].number_input("Area Av at each level (mm2)", min_value=0.0, value=0.0, step=1.0, disabled=horizontal_type == "None")

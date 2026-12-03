@@ -369,5 +369,173 @@ class UnitStrengthAbove30(unittest.TestCase):
             calculate_wall(WallInput(nominal_unit_strength=9.9))
 
 
+
+class UnreinforcedHorizontalSteel(unittest.TestCase):
+    """B2, C1, C2. 7.1.1 Note (S304-14 p49) / 8.1.1 Note (S304:24 p55): steel
+    not relied upon may be ignored. 7.10.4 (p56-57) / 8.10.4 (p63): stack
+    pattern needs continuous horizontal steel at <= 800 mm (bond beams) or
+    400 mm (wire); Vr = phi_m mu Ch, mu = 0.7 (2014) or Vr = mu Ch, mu = 1.0
+    (2024). The 2 %, 600 mm, lw/2 and anchorage limits are reinforced-wall
+    rules (10.15 / 11.15) and do not apply. 12.1.3 / 12.1.4 apply to any
+    reinforcement in masonry (12.1.6, p97)."""
+
+    REINFORCED_WALL_LIMITS = (
+        "Maximum horizontal reinforcement",
+        "Horizontal reinforcement spacing",
+        "Horizontal reinforcement continuity and anchorage",
+    )
+
+    def stack(self, **changes):
+        # 1200 mm long, 3000 mm high stack-pattern wall; one 15M bond-beam bar
+        # (Ab = 200 mm2) per level; development well over the 300 mm minimum.
+        base = urm(
+            length=1200.0,
+            bond_pattern="Stack pattern",
+            factored_shear=20.0,
+            factored_moment=20.0,
+            horizontal_reinforcement_type="Bond beam bars",
+            horizontal_bar_size="15M",
+            horizontal_reinforcement_area=200.0,
+            horizontal_reinforcement_spacing=800.0,
+            horizontal_anchorage_confirmed=True,
+            horizontal_continuity_confirmed=True,
+            available_horizontal_development=2000.0,
+        )
+        return replace(base, **changes)
+
+    def test_running_bond_wire_at_800_is_information_only(self):
+        wire = urm(
+            horizontal_reinforcement_type="Joint reinforcement",
+            horizontal_reinforcement_area=21.0,
+            horizontal_reinforcement_spacing=800.0,
+        )
+        for confirmed in (True, False):
+            for edition, note in (("S304-14", "7.1.1 Note"), ("S304:24", "8.1.1 Note")):
+                with self.subTest(edition=edition, confirmed=confirmed):
+                    result = calculate_wall(
+                        replace(
+                            wire,
+                            edition=edition,
+                            horizontal_anchorage_confirmed=confirmed,
+                            horizontal_continuity_confirmed=confirmed,
+                        )
+                    )
+                    for title in self.REINFORCED_WALL_LIMITS:
+                        self.assertIsNone(level(result, title), title)
+                    info = check(result, "Horizontal reinforcement in unreinforced wall")
+                    self.assertEqual(info.level, "warning")
+                    self.assertEqual(info.clause, note)
+                    self.assertIn("800 mm", info.detail)
+                    # 3.65 mm wire within 3.0 to min(5, 10/2) = 5 mm (12.1.4 / 13.1.4).
+                    self.assertEqual(level(result, "Joint-reinforcement wire diameter"), "pass")
+                    self.assertIsNone(level(result, "Stack-pattern head-joint reinforcement"))
+                    self.assertEqual(result.shear.steel_resistance, 0.0)
+
+    def test_running_bond_bond_beam_keeps_fit_but_not_development(self):
+        result = calculate_wall(
+            urm(
+                horizontal_reinforcement_type="Bond beam bars",
+                horizontal_bar_size="15M",
+                horizontal_reinforcement_area=200.0,
+                horizontal_reinforcement_spacing=1600.0,
+                available_horizontal_development=100.0,
+            )
+        )
+        # 15M: db = 16.0 mm <= 100 / 2 = 50 mm (12.1.3).
+        self.assertEqual(level(result, "Bond-beam bar fit in masonry space"), "pass")
+        # Not relied upon in running bond: no development gate.
+        self.assertIsNone(level(result, "Bond-beam-bar development"))
+        self.assertEqual(level(result, "Horizontal reinforcement in unreinforced wall"), "warning")
+        for title in self.REINFORCED_WALL_LIMITS:
+            self.assertIsNone(level(result, title), title)
+
+    def test_stack_bond_beams_at_800_pass_and_at_1000_are_blocked(self):
+        for edition, clause in (("S304-14", "7.10.4"), ("S304:24", "8.10.4")):
+            with self.subTest(edition=edition):
+                ok = calculate_wall(replace(self.stack(), edition=edition))
+                head = check(ok, "Stack-pattern head-joint reinforcement")
+                self.assertEqual(head.level, "pass")
+                self.assertEqual(head.clause, clause)
+                self.assertIn("800 mm", head.detail)
+                self.assertIn("200.0 mm2", head.detail)
+                self.assertEqual(level(ok, "Bond-beam-bar development"), "pass")
+                for title in self.REINFORCED_WALL_LIMITS + ("Horizontal reinforcement in unreinforced wall",):
+                    self.assertIsNone(level(ok, title), title)
+                wide = calculate_wall(replace(self.stack(horizontal_reinforcement_spacing=1000.0), edition=edition))
+                self.assertEqual(level(wide, "Stack-pattern head-joint reinforcement"), "blocked")
+
+    def test_stack_bond_beam_development_is_required(self):
+        # 12.4.2.3 / 13.4.2.3: ld is never less than 300 mm, so 100 mm cannot
+        # develop yield on both sides of the head joint (7.10.4 Ch definition).
+        for edition in ("S304-14", "S304:24"):
+            with self.subTest(edition=edition):
+                result = calculate_wall(replace(self.stack(available_horizontal_development=100.0), edition=edition))
+                self.assertEqual(level(result, "Bond-beam-bar development"), "blocked")
+                self.assertEqual(level(result, "Stack-pattern head-joint reinforcement"), "blocked")
+
+    def test_stack_wire_at_400_passes_and_at_500_is_blocked(self):
+        wire = self.stack(
+            horizontal_reinforcement_type="Joint reinforcement",
+            horizontal_reinforcement_area=21.0,
+            horizontal_reinforcement_spacing=400.0,
+        )
+        for edition in ("S304-14", "S304:24"):
+            with self.subTest(edition=edition):
+                self.assertEqual(level(calculate_wall(replace(wire, edition=edition)), "Stack-pattern head-joint reinforcement"), "pass")
+                wide = replace(wire, edition=edition, horizontal_reinforcement_spacing=500.0)
+                self.assertEqual(level(calculate_wall(wide), "Stack-pattern head-joint reinforcement"), "blocked")
+
+    def test_stack_vertical_joint_shear_friction(self):
+        # Four levels of one 15M cross the head joint (3000 mm high, s = 800 mm):
+        # As = 4 x 200 = 800 mm2; Ch = phi_s As fy = 0.85 x 800 x 400 = 272 000 N.
+        # S304-14 7.10.4: Vr = phi_m mu Ch = 0.6 x 0.7 x 272 = 114.24 kN.
+        # S304:24 8.10.4: Vr = mu Ch = 1.0 x 272 = 272 kN.
+        wall = self.stack(stack_joint_area=800.0, stack_vertical_shear=120.0)
+        for edition, expected, status, clause in (
+            ("S304-14", 114.24, "blocked", "7.10.4"),
+            ("S304:24", 272.0, "pass", "8.10.4"),
+        ):
+            with self.subTest(edition=edition):
+                result = calculate_wall(replace(wall, edition=edition))
+                self.assertAlmostEqual(result.shear.stack_vertical_resistance, expected, places=9)
+                joint = check(result, "Stack-pattern vertical joint shear")
+                self.assertEqual(joint.level, status)
+                self.assertEqual(joint.clause, clause)
+                self.assertEqual(trace(result, "Vr,vertical joint").clause, clause)
+
+    def test_reinforced_stack_pattern_keeps_its_own_clauses(self):
+        wall = WallInput(
+            bond_pattern="Stack pattern",
+            horizontal_reinforcement_type="Bond beam bars",
+            horizontal_bar_size="15M",
+            horizontal_reinforcement_area=200.0,
+            horizontal_reinforcement_spacing=800.0,
+            horizontal_anchorage_confirmed=True,
+            horizontal_continuity_confirmed=True,
+            stack_joint_area=800.0,
+            stack_vertical_shear=50.0,
+        )
+        for edition, clause in (("S304-14", "10.10.4"), ("S304:24", "11.10.4")):
+            with self.subTest(edition=edition):
+                result = calculate_wall(replace(wall, edition=edition))
+                self.assertEqual(check(result, "Stack-pattern head-joint reinforcement").clause, clause)
+                self.assertEqual(check(result, "Stack-pattern vertical joint shear").clause, clause)
+
+    def test_diagonal_shear_clause_labels(self):
+        cases = (
+            (urm(), "S304-14", "7.10.2"),
+            (urm(), "S304:24", "8.10.2"),
+            (WallInput(), "S304-14", "10.10.2"),
+            (WallInput(), "S304:24", "11.10.2"),
+            (WallInput(wall_type="Partially grouted reinforced masonry"), "S304-14", "10.10.2"),
+        )
+        for wall, edition, clause in cases:
+            with self.subTest(wall=wall.wall_type, edition=edition):
+                result = calculate_wall(replace(wall, edition=edition))
+                self.assertEqual(check(result, "Diagonal shear").clause, clause)
+                self.assertEqual(trace(result, "Vr").clause, clause)
+                self.assertEqual(trace(result, "gamma_g").clause, clause)
+
+
 if __name__ == "__main__":
     unittest.main()

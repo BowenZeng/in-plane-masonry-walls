@@ -146,6 +146,20 @@ class StreamlitRegressionTests(unittest.TestCase):
             trace = self.app.dataframe[index].value.set_index("Variable")
             self.assertIn("computed", trace.loc["Auc", "Basis"])
 
+    def test_unreinforced_running_bond_wire_is_information_only(self):
+        # B2/C2: 7.1.1 Note / 8.1.1 Note; no 10.15 / 11.15 limits on an unreinforced wall.
+        control(self.app, "selectbox", "Wall type").select("Unreinforced masonry")
+        self.run_app()
+        control(self.app, "selectbox", "Horizontal reinforcement type").select("Joint reinforcement")
+        self.run_app()
+        control(self.app, "number_input", "Area Av at each level (mm2)").set_value(21.0)
+        control(self.app, "number_input", "Vertical spacing s (mm)").set_value(800.0)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Horizontal reinforcement in unreinforced wall", "Status"], "WARNING")
+            self.assertNotIn("Horizontal reinforcement spacing", checks.index)
+
     def test_axial_overload_with_oop_input_does_not_crash(self):
         control(self.app, "checkbox", "Linked OOP wall result supplied").set_value(True)
         control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(10000.0)
