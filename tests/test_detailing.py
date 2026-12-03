@@ -168,6 +168,21 @@ class EpoxyCoatedBondBeamBars(unittest.TestCase):
             )
             self.assertAlmostEqual(result.detailing.horizontal_development_required, 436.92, places=1)
 
+    def test_close_spacing_gets_1_5(self):
+        # Cell 150: clear cover (150 - 16)/2 = 67 >= 3 db = 48, so the spacing
+        # decides. s = 100: clear spacing 100 - 16 = 84 < 6 db = 96 -> k2 = 1.5;
+        # s = 200: 184 >= 96 -> k2 = 1.2. dcs: S304-14 min(75, 95, 66.7) and
+        # S304:24 min(95, 66.7), both > 2.5 db = 40, so 40 governs.
+        # ld = 1.15 x 1.5 x 0.8 x 400 x 200 / (40 x 4.47214) = 617.16 mm;
+        # 1.2: 88320 / 178.885 = 493.72 mm.
+        for edition in EDITIONS:
+            close = calculate_wall(
+                bond_beam(edition, least_clear_cell_dimension=150.0, horizontal_reinforcement_spacing=100.0, epoxy_coated_horizontal_bars=True)
+            )
+            wide = calculate_wall(bond_beam(edition, least_clear_cell_dimension=150.0, epoxy_coated_horizontal_bars=True))
+            self.assertAlmostEqual(close.detailing.horizontal_development_required, 617.16, places=1)
+            self.assertAlmostEqual(wide.detailing.horizontal_development_required, 493.72, places=1)
+
     def test_top_bar_product_capped_at_1_7(self):
         # k1 = 1.3 (more than 300 mm of fresh grout below), k2 = 1.5: k1 k2 = 1.95 -> 1.7.
         # ld = 1.15 x 1.7 x 0.8 x 400 x 200 / 178.885 = 125120 / 178.885 = 699.45 mm.
