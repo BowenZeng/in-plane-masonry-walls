@@ -201,6 +201,8 @@ class StreamlitRegressionTests(unittest.TestCase):
         control(self.app, "selectbox", "Horizontal reinforcement type").select("Bond beam bars")
         self.run_app()
         control(self.app, "number_input", "Area Av at each level (mm2)").set_value(200.0)
+        # The UI default bond-beam bar is 10M; the hand value above is for 15M.
+        control(self.app, "selectbox", "Bond-beam bar size").select("15M")
         control(self.app, "checkbox", "Bond-beam bars are epoxy coated").set_value(True)
         self.run_app()
         for index in (1, 2):
