@@ -164,6 +164,15 @@ class WallInput:
     provided_lap_length: float = 1200.0
     vertical_bars_continuous: bool = True
     available_termination_extension: float = 5000.0
+    # A5: used only when vertical bars are terminated within the height.
+    # 10.15.1.2 (a)/(b) / 11.15.1.2 a)/b): the minimum vertical steel continues.
+    minimum_vertical_continuous_confirmed: bool = False
+    # 12.4.8.4 / 13.4.8.4: embedment of the continuing bars beyond the point
+    # where the terminated bars are no longer needed for flexure, mm.
+    continuing_bar_embedment: float | None = None
+    # 12.4.8.5 b) / 13.4.8.5 b): beta_b = area cut off / total tension area at
+    # the cut-off section (1.0 is the most restrictive value).
+    cutoff_area_ratio: float = 1.0
     joint_wire_diameter: float = 3.65
     # A10: joint wire spliced with a Class B lap (10.15.3 / 11.15.3).
     # Deformed (knurled) wire; smooth wire doubles ld (12.4.2.2 / 13.4.2.2).
@@ -310,6 +319,10 @@ class DetailingResult:
     # where the standard gives no f'gr for the mortar (Type N).
     joint_wire_development: float | None = None
     joint_wire_lap_required: float | None = None
+    # A5: 12.4.8.4 / 13.4.8.4 embedment ld + max(d, 12 db) of the continuing
+    # bars; None when the vertical bars are continuous or the wall is
+    # unreinforced.
+    continuing_embedment_required: float | None = None
 
 
 @dataclass(frozen=True)
@@ -431,6 +444,12 @@ def _validate(wall: WallInput) -> None:
         not math.isfinite(wall.dead_load_compression) or wall.dead_load_compression < 0.0
     ):
         raise CalculationError("Factored dead-load compression override must be non-negative and finite.")
+    if wall.continuing_bar_embedment is not None and (
+        not math.isfinite(wall.continuing_bar_embedment) or wall.continuing_bar_embedment < 0.0
+    ):
+        raise CalculationError("Embedment of continuing bars must be non-negative and finite.")
+    if not (math.isfinite(wall.cutoff_area_ratio) and 0.0 < wall.cutoff_area_ratio <= 1.0):
+        raise CalculationError("The cut-off area ratio beta_b must be greater than 0 and no greater than 1.")
     if wall.edition not in _FM_TABLE:
         raise CalculationError(f"Unsupported edition: {wall.edition}.")
     if wall.mortar_type not in ("Type S", "Type N"):
@@ -1068,6 +1087,15 @@ def _detailing_result(
     elif wall.horizontal_reinforcement_type == "Bond beam bars" and wall.horizontal_reinforcement_area > 0.0:
         horizontal_diameter = BAR_PROPERTIES[wall.horizontal_bar_size][1]
     extreme_depth = max(section.bar_positions) if section.bar_positions else 0.0
+    # A5: 12.4.8.4 (S304-14 PDF p102) / 13.4.8.4 (S304:24 p116): continuing
+    # bars embedded ld plus the greater of d and 12 db. ld is the tension ld
+    # of the checked bars (continuing bars taken as the same size and fy);
+    # d is the depth to the extreme tension bar, as in 12.4.8.3.
+    continuing_embedment = (
+        tension_ld + max(extreme_depth, 12.0 * vertical_diameter)
+        if not wall.vertical_bars_continuous and wall.wall_type != "Unreinforced masonry"
+        else None
+    )
     return DetailingResult(
         vertical_development_required=vertical_ld,
         horizontal_development_required=horizontal_ld,
@@ -1083,6 +1111,7 @@ def _detailing_result(
         compression_lap_confined=confined,
         joint_wire_development=_joint_wire_lap(wall)[0],
         joint_wire_lap_required=_joint_wire_lap(wall)[1],
+        continuing_embedment_required=continuing_embedment,
     )
 
 
@@ -2206,6 +2235,115 @@ def _urm_dowel_check(
     )
 
 
+def _bar_cutoff_checks(
+    wall: WallInput,
+    section: SectionProperties,
+    shear: ShearResult,
+    detailing: DetailingResult,
+) -> list[Check]:
+    """A5: rules for vertical bars terminated within the wall height.
+
+    Only for reinforced walls whose vertical bars are not continuous.
+    - 10.15.1.2 (a)/(b) (S304-14 PDF p84) / 11.15.1.2 a)/b) (S304:24 p99):
+      where vertical steel resists flexural tension, the 10.15.1.1 / 11.15.1.1
+      minimum is continuous between lateral supports (non-loadbearing walls)
+      or over the wall height (loadbearing walls). The app does not model the
+      bars above the cut-off, so this is a confirmation.
+    - 12.4.8.4 (S304-14 p102) / 13.4.8.4 (S304:24 p116): continuing bars are
+      embedded ld + max(d, 12 db) beyond the point where the terminated bars
+      are no longer needed for flexure (see _detailing_result).
+    - 12.4.8.5 / 13.4.8.5 (same pages): flexural steel is not terminated in a
+      tension zone unless a) the shear at the cut-off <= 2/3 of that
+      permitted, including the shear steel provided, or b) stirrup area in
+      excess of that required for shear and tension is provided over 3/4 d
+      from the cut-off, at least bw s/(3 fy) (S304-14; bw = overall web width
+      = t for a wall, 2.3 p30) or t s/(3 fy) (S304:24), with s <= d/(8 beta_b)
+      (beta_b: S304-14 2.3 p34; S304:24 3.2 p40). Neither edition has a
+      condition c). Taken: the cut-off is in a tension zone (in-plane load
+      reverses); the entered Vf and this section's Vr apply at the cut-off;
+      the horizontal steel is uniform over the height and acts as the
+      stirrups.
+    """
+
+    if wall.wall_type == "Unreinforced masonry" or wall.vertical_bars_continuous:
+        return []
+    s14 = wall.edition == "S304-14"
+    checks: list[Check] = []
+
+    def add(ok: bool, title: str, detail: str, clause: str) -> None:
+        checks.append(Check("pass" if ok else "blocked", title, detail, clause))
+
+    add(
+        wall.minimum_vertical_continuous_confirmed,
+        "Continuity of minimum vertical reinforcement",
+        "Vertical bars are terminated within the wall height. The minimum vertical reinforcement of "
+        f"{'10.15.1.1' if s14 else '11.15.1.1'} must be continuous over the height of a loadbearing wall, or between "
+        "lateral supports of a non-loadbearing wall; only steel above that minimum may be terminated. "
+        f"Confirmed = {wall.minimum_vertical_continuous_confirmed}.",
+        "10.15.1.2 (a)/(b)" if s14 else "11.15.1.2 a)/b)",
+    )
+
+    depth = max(section.bar_positions) if section.bar_positions else 0.0
+    diameter = detailing.vertical_bar_diameter
+    ld = detailing.vertical_tension_development or 0.0
+    required = detailing.continuing_embedment_required or 0.0
+    provided = wall.continuing_bar_embedment
+    add(
+        provided is not None and provided >= required - 1.0e-8,
+        "Embedment of continuing vertical bars",
+        ("Provided = not entered" if provided is None else f"Provided = {provided:.0f} mm")
+        + f"; required = ld + max(d, 12 db) = {ld:.0f} + max({depth:.0f}, {12.0 * diameter:.0f}) = {required:.0f} mm "
+        "beyond the point where the terminated bars are no longer needed for flexure (continuing bars taken as the "
+        "checked bar size and fy).",
+        "12.4.8.4" if s14 else "13.4.8.4",
+    )
+
+    vf = wall.factored_shear
+    vr = shear.resistance
+    condition_a = vf <= 2.0 / 3.0 * vr + 1.0e-9
+    # Horizontal steel counted as stirrups: the area credited in shear (B1:
+    # steel that is not required and exceeds the 10.15.1.4 / 11.15.1.4
+    # spacing is not credited).
+    area = _horizontal_area_credited(wall, section)
+    if (
+        shear.horizontal_steel_required is False
+        and wall.horizontal_reinforcement_spacing > _horizontal_spacing_limit(wall) + 1.0e-8
+    ):
+        area = 0.0
+    spacing = wall.horizontal_reinforcement_spacing
+    needed = shear.required_horizontal_area
+    minimum_excess = wall.thickness * spacing / (3.0 * wall.horizontal_fy)
+    spacing_limit = depth / (8.0 * wall.cutoff_area_ratio)
+    width = "bw" if s14 else "t"
+    if needed is None:
+        excess_ok = False
+        b_text = "b) not met: the shear steel required cannot be computed (Vf exceeds the shear cap)"
+    else:
+        excess = area - needed
+        excess_ok = area > 0.0 and excess >= minimum_excess - 1.0e-9
+        b_text = (
+            f"b) excess horizontal steel = {area:.1f} - {needed:.1f} = {excess:.1f} mm2 per s "
+            f"({'>=' if excess_ok else 'not >='} {width} s/(3 fy) = {wall.thickness:.0f} x {spacing:.0f}/(3 x "
+            f"{wall.horizontal_fy:.0f}) = {minimum_excess:.1f} mm2)"
+        )
+    spacing_ok = spacing <= spacing_limit + 1.0e-8
+    condition_b = excess_ok and spacing_ok
+    b_text += (
+        f"; s = {spacing:.0f} mm {'<=' if spacing_ok else '>'} d/(8 beta_b) = {depth:.0f}/(8 x "
+        f"{wall.cutoff_area_ratio:.2f}) = {spacing_limit:.0f} mm"
+    )
+    add(
+        condition_a or condition_b,
+        "Bar cut-off in a tension zone",
+        f"a) Vf = {vf:.1f} kN {'<=' if condition_a else '>'} 2/3 Vr = {2.0 / 3.0 * vr:.1f} kN (Vr = {vr:.1f} kN, "
+        f"including the shear steel credited); {b_text}. One of a) or b) is needed. Taken: the cut-off is in a "
+        "tension zone (in-plane load reverses); the entered Vf and this section's Vr apply at the cut-off; the "
+        f"horizontal steel is uniform over 3/4 d = {0.75 * depth:.0f} mm above the cut-off.",
+        "12.4.8.5" if s14 else "13.4.8.5",
+    )
+    return checks
+
+
 def _checks(
     wall: WallInput,
     section: SectionProperties,
@@ -2400,6 +2538,9 @@ def _checks(
             ),
             "12.4.8.3" if wall.edition == "S304-14" else "13.4.8.3",
         )
+        # A5: 10.15.1.2 / 11.15.1.2, 12.4.8.4 / 13.4.8.4 and 12.4.8.5 /
+        # 13.4.8.5 for terminated bars.
+        checks.extend(_bar_cutoff_checks(wall, section, shear, detailing))
         if wall.compression_reinforcement_tied:
             _, longitudinal_diameter = BAR_PROPERTIES[wall.bar_size]
             tie_limit = min(
@@ -3055,6 +3196,17 @@ def calculate_wall(wall: WallInput) -> WallResult:
             ),
             ("12.5.4.2" if wall.edition == "S304-14" else "13.5.4.2")
             + ("" if detailing.compression_lap_required is None else (" / 12.5.5" if wall.edition == "S304-14" else " / 13.5.5")),
+        ),
+        TraceEntry(
+            "continuing-bar embedment",
+            "-" if detailing.continuing_embedment_required is None else f"{detailing.continuing_embedment_required:.3f}",
+            "mm",
+            (
+                "not used: vertical bars continuous or wall unreinforced"
+                if detailing.continuing_embedment_required is None
+                else "ld + max(d, 12 db) beyond the point where the terminated bars are no longer needed for flexure"
+            ),
+            "12.4.8.4" if wall.edition == "S304-14" else "13.4.8.4",
         ),
         TraceEntry(
             "bond-beam ld",

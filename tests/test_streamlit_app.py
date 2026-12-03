@@ -251,6 +251,38 @@ class StreamlitRegressionTests(unittest.TestCase):
         for edition in ("S304-14", "S304:24"):
             self.assertEqual(frame.loc["Required joint-wire lap (Class B)", edition], 780.0)
 
+    def test_terminated_bars_need_the_cutoff_rules(self):
+        # A5: continuing 15M bars need ld + max(d, 12 db) = 411.44 + 4900 =
+        # 5311.44 mm (12.4.8.4 / 13.4.8.4); the minimum vertical steel must be
+        # confirmed continuous (10.15.1.2 / 11.15.1.2); with no horizontal steel
+        # Vf = 200 kN > 2/3 Vr (S304-14: 2/3 x 233.96 = 155.97 kN), so the
+        # cut-off fails 12.4.8.5 / 13.4.8.5.
+        control(self.app, "checkbox", "Vertical bars continuous over wall height").set_value(False)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        for edition in ("S304-14", "S304:24"):
+            self.assertAlmostEqual(frame.loc["Required continuing-bar embedment", edition], 5311.44, delta=0.01)
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Continuity of minimum vertical reinforcement", "Status"], "BLOCKED")
+            self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "BLOCKED")
+            self.assertEqual(checks.loc["Bar cut-off in a tension zone", "Status"], "BLOCKED")
+        control(
+            self.app,
+            "number_input",
+            "Embedment of continuing bars past the point where the cut-off bars are no longer needed (mm)",
+        ).set_value(5400.0)
+        control(
+            self.app,
+            "checkbox",
+            "Minimum vertical reinforcement continues over the wall height (loadbearing) or between lateral supports (non-loadbearing)",
+        ).set_value(True)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Continuity of minimum vertical reinforcement", "Status"], "PASS")
+            self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "PASS")
+
 
 if __name__ == "__main__":
     unittest.main()

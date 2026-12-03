@@ -74,6 +74,8 @@ def _summary(results: dict[str, WallResult]) -> pd.DataFrame:
                 (edition, "Required vertical development", result.detailing.vertical_development_required, "mm"),
                 # A10: Class B lap of joint wire (10.15.3 / 11.15.3, 12.5.4.2 / 13.5.4.2).
                 (edition, "Required joint-wire lap (Class B)", result.detailing.joint_wire_lap_required, "mm"),
+                # A5: ld + max(d, 12 db) for bars continuing past a cut-off (12.4.8.4 / 13.4.8.4).
+                (edition, "Required continuing-bar embedment", result.detailing.continuing_embedment_required, "mm"),
                 (edition, "Combined in-plane plus OOP utilization", result.stability.combined_utilization, "-"),
             ]
         )
@@ -520,6 +522,30 @@ def main() -> None:
             )
             bars_continuous = st.checkbox("Vertical bars continuous over wall height", value=True)
             termination_extension = st.number_input("Available extension past flexural cutoff (mm)", min_value=0.0, value=5000.0, step=100.0, disabled=bars_continuous)
+            minimum_vertical_continuous = st.checkbox(
+                "Minimum vertical reinforcement continues over the wall height (loadbearing) or between lateral supports (non-loadbearing)",
+                value=False,
+                disabled=bars_continuous,
+                help="S304-14 10.15.1.2 (a)/(b) / S304:24 11.15.1.2 a)/b): where vertical reinforcement resists flexural tension, the minimum of 10.15.1.1 / 11.15.1.1 shall be continuous over the height of a loadbearing wall, or between lateral supports of a non-loadbearing wall. Only steel above that minimum may be terminated (Note to the clause). Used only when the bars are not continuous.",
+            )
+            continuing_embedment = st.number_input(
+                "Embedment of continuing bars past the point where the cut-off bars are no longer needed (mm)",
+                min_value=0.0,
+                value=None,
+                step=100.0,
+                placeholder="Required",
+                disabled=bars_continuous,
+                help="S304-14 12.4.8.4 / S304:24 13.4.8.4: continuing bars need an embedment of ld + max(d, 12 db) beyond the point where the terminated bars are no longer required to resist flexure (d = depth to the extreme tension bar; continuing bars are taken as the vertical bar size and fy). Blank blocks the result when the bars are not continuous.",
+            )
+            cutoff_area_ratio = st.number_input(
+                "Cut-off area ratio beta_b",
+                min_value=0.01,
+                max_value=1.0,
+                value=1.0,
+                step=0.05,
+                disabled=bars_continuous,
+                help="S304-14 12.4.8.5 / S304:24 13.4.8.5: bars are not cut off in a tension zone unless (a) Vf <= 2/3 Vr, or (b) horizontal steel in excess of that required for shear is at least t s/(3 fy) with s <= d/(8 beta_b). beta_b = area of cut-off reinforcement / total tension reinforcement at the section (S304-14 2.3; S304:24 3.2); 1.0 is the most restrictive value.",
+            )
             mortar_joint = st.number_input("Mortar-joint thickness (mm)", min_value=1.0, value=10.0, step=1.0)
             no_toothed_joints = st.checkbox(
                 "No toothed joints in this shear wall",
@@ -623,6 +649,9 @@ def main() -> None:
         provided_lap_length=float(lap_length),
         vertical_bars_continuous=bool(bars_continuous),
         available_termination_extension=float(termination_extension),
+        minimum_vertical_continuous_confirmed=bool(minimum_vertical_continuous),
+        continuing_bar_embedment=None if continuing_embedment is None else float(continuing_embedment),
+        cutoff_area_ratio=float(cutoff_area_ratio),
         joint_wire_diameter=float(joint_wire_diameter),
         joint_wire_deformed=bool(joint_wire_deformed),
         provided_wire_lap=float(wire_lap),
