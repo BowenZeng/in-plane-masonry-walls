@@ -258,6 +258,26 @@ class CompressionDevelopmentAndLap(unittest.TestCase):
         self.assertAlmostEqual(result.detailing.vertical_development_required, 411.44, places=1)
         self.assertEqual(level(result, "Vertical-bar compression development"), "pass")
 
+    def test_200_mm_floor_on_compression_development(self):
+        # 10M (db 11.3), fy 300, f'gr 20: ldb = max(0.24 x 11.3 x 300 / 4.47214
+        # = 181.93, 0.044 x 11.3 x 300 = 149.16) = 181.93 < 200 -> ld = 200 mm
+        # (12.4.3.1 / 13.4.3.1). Tension: 27600 / (28.25 x 4.47214) = 218.46 -> 300.
+        for edition in EDITIONS:
+            result = calculate_wall(tied(edition, bar_size="10M", fy=300.0))
+            self.assertAlmostEqual(result.detailing.vertical_compression_development, 200.0, places=6)
+            self.assertAlmostEqual(result.detailing.vertical_development_required, 300.0, places=6)
+
+    def test_ties_just_short_of_0_0015_t_s(self):
+        # 4.8 mm ties at 150: two legs 2 x pi x 4.8^2 / 4 = 36.19 mm2 < 0.0015 x
+        # 190 x 150 = 42.75 mm2 -> no 0.83: compression lap stays 467.2 mm.
+        for edition in EDITIONS:
+            result = calculate_wall(
+                tied(edition, tie_diameter=4.8, splice_present=True, splice_class="A", class_a_splice_confirmed=True, provided_lap_length=450.0)
+            )
+            self.assertFalse(result.detailing.compression_lap_confined)
+            self.assertAlmostEqual(result.detailing.compression_lap_required, 467.2, places=6)
+            self.assertIn("36.2 mm2 < 0.0015 t s = 42.8 mm2", detail(result, "Compression lap splice"))
+
     def test_class_a_lap_fails_compression_lap(self):
         # 15M Class A, f'gr 20: tension lap = max(300, 1.0 x 411.44) = 411.44 mm.
         # Compression lap = max(0.073 x 400 x 16 = 467.2, 300) = 467.2 mm.
