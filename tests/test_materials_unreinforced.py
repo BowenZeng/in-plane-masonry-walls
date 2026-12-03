@@ -537,5 +537,47 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
                 self.assertEqual(trace(result, "gamma_g").clause, clause)
 
 
+
+class S304_24UnreinforcedShearNote(unittest.TestCase):
+    """C4. S304:24 8.10.2.3 (PDF p62) as printed in April 2024:
+    vm = 0.16(2 - Mf/(Vf dv)), with no sqrt(f'm). S304-14 7.10.2.3 (p56):
+    vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm). The equation is not changed; the
+    result states which print it follows."""
+
+    NOTE = (
+        "Cl. 8.10.2.3 as printed in the April 2024 edition: vm without sqrt(f'm); "
+        "June 2025 errata not applied"
+    )
+
+    def test_s304_24_unreinforced_states_the_april_2024_print(self):
+        # Hollow 15 MPa Type S: Mf/(Vf dv) = 150e6 / (150e3 x 4000) = 0.25.
+        result = calculate_wall(urm(edition="S304:24"))
+        # vm = 0.16 (2 - 0.25) = 0.28 MPa (no sqrt(f'm)).
+        self.assertAlmostEqual(result.shear.masonry_shear_strength, 0.28, places=12)
+        vm_row = trace(result, "vm")
+        self.assertEqual(vm_row.value, "0.2800")
+        self.assertIn(self.NOTE, vm_row.equation)
+        self.assertEqual(vm_row.clause, "8.10.2.3")
+        self.assertIn(self.NOTE, check(result, "Diagonal shear").detail)
+        # Equation unchanged: hollow Ae = 2 x 36.2 x 5000 = 362 000 mm2,
+        # Ag = 950 000 mm2, gamma_g = min(0.381, 0.5) = 0.381;
+        # Vm = 0.6 (0.28 x 190 x 4000 + 0.25 x 100 000) gamma_g.
+        gamma = 362_000.0 / 950_000.0
+        self.assertAlmostEqual(result.shear.masonry_resistance, 0.6 * (0.28 * 190 * 4000 + 25_000) * gamma / 1000, places=9)
+
+    def test_s304_14_and_reinforced_walls_carry_no_note(self):
+        s14 = calculate_wall(urm(edition="S304-14"))
+        # Hollow 15 MPa Type S, Table 4 (p131): f'm = 10.0 MPa;
+        # vm = 0.16 x 1.75 x sqrt(10) = 0.885438 MPa.
+        self.assertAlmostEqual(s14.shear.masonry_shear_strength, 0.28 * math.sqrt(10.0), places=12)
+        self.assertEqual(trace(s14, "vm").clause, "7.10.2.3")
+        for result in (s14, calculate_wall(WallInput(edition="S304-14")), calculate_wall(WallInput(edition="S304:24"))):
+            self.assertNotIn("errata", check(result, "Diagonal shear").detail)
+            self.assertNotIn("errata", trace(result, "vm").equation)
+        reinforced_24 = calculate_wall(WallInput(edition="S304:24"))
+        self.assertIsNone(reinforced_24.shear.masonry_shear_strength)
+        self.assertEqual(trace(reinforced_24, "vm").value, "-")
+
+
 if __name__ == "__main__":
     unittest.main()

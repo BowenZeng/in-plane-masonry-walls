@@ -253,6 +253,9 @@ class ShearResult:
     ze: float | None
     method: str
     stack_vertical_resistance: float | None = None
+    # vm of 7.10.2.3 / 10.10.2.1 (S304-14) or 8.10.2.3 (S304:24, unreinforced),
+    # MPa; None for the S304:24 reinforced-wall (11.10.2) routes.
+    masonry_shear_strength: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1477,6 +1480,15 @@ def moment_at_axial_load(
     return max(candidates) if candidates else None
 
 
+# C4: S304:24 8.10.2.3 (PDF p62) as printed in the April 2024 edition reads
+# vm = 0.16(2 - Mf/(Vf dv)) with no sqrt(f'm). The June 2025 errata is not
+# applied here; whether to apply it is the user's decision.
+S304_24_URM_VM_NOTE = (
+    "Cl. 8.10.2.3 as printed in the April 2024 edition: vm without sqrt(f'm); "
+    "June 2025 errata not applied"
+)
+
+
 def _shear_result(
     wall: WallInput,
     section: SectionProperties,
@@ -1505,6 +1517,7 @@ def _shear_result(
     general_resistance: float | None = None
     epsilon_x: float | None = None
     ze: float | None = None
+    vm: float | None = None
     if wall.edition == "S304:24" and reinforced:
         minimum_av_2024 = 0.35 * wall.thickness * spacing / horizontal_fy
 
@@ -1614,8 +1627,9 @@ def _shear_result(
         )
     else:
         if wall.edition == "S304:24":
-            vm = 0.16 * (2.0 - ratio)  # Clause 8.10.2.3 omits sqrt(f'm).
-            method = "S304:24 unreinforced shear route"
+            # C4: 8.10.2.3 (p62) as printed; see S304_24_URM_VM_NOTE.
+            vm = 0.16 * (2.0 - ratio)
+            method = "S304:24 unreinforced shear route (" + S304_24_URM_VM_NOTE + ")"
         else:
             vm = 0.16 * (2.0 - ratio) * math.sqrt(fm)
             method = "S304-14 in-plane shear route"
@@ -1676,6 +1690,7 @@ def _shear_result(
         ze=ze,
         method=method,
         stack_vertical_resistance=stack_resistance,
+        masonry_shear_strength=vm,
     )
 
 
@@ -1874,7 +1889,12 @@ def _checks(
     add(
         wall.factored_shear <= shear.resistance + 1.0e-8,
         "Diagonal shear",
-        f"Vf = {wall.factored_shear:.2f} kN; Vr = {shear.resistance:.2f} kN.",
+        f"Vf = {wall.factored_shear:.2f} kN; Vr = {shear.resistance:.2f} kN."
+        + (
+            " " + S304_24_URM_VM_NOTE + "."
+            if wall.edition == "S304:24" and wall.wall_type == "Unreinforced masonry"
+            else ""
+        ),
         diagonal_clause,
     )
     add(
@@ -2388,6 +2408,22 @@ def calculate_wall(wall: WallInput) -> WallResult:
         TraceEntry("Mr(Pf)", "-" if moment_resistance is None else f"{moment_resistance:.3f}", "kN-m", "elastic/cracked section envelope" if wall.wall_type == "Unreinforced masonry" else "strain-compatible P-M curve; reduced arm for squat walls", f"{flex_clause}.2"),
         TraceEntry("dv", f"{shear.effective_depth:.1f}", "mm", "0.8 lw", diagonal_clause),
         TraceEntry("M/(Vdv)", f"{shear.moment_shear_ratio:.4f}", "-", "limited to 0.25 through 1.0", diagonal_clause),
+        TraceEntry(
+            "vm",
+            "-" if shear.masonry_shear_strength is None else f"{shear.masonry_shear_strength:.4f}",
+            "MPa",
+            (
+                "0.16(2 - Mf/(Vf dv)); " + S304_24_URM_VM_NOTE
+                if wall.edition == "S304:24" and wall.wall_type == "Unreinforced masonry"
+                else (
+                    "0.16(2 - Mf/(Vf dv)) sqrt(f'm)"
+                    if wall.edition == "S304-14"
+                    else "not used: S304:24 11.10.2 beta route"
+                )
+            ),
+            # vm: 7.10.2.3 (p56) / 10.10.2.3 (p81) / 8.10.2.3 (p62).
+            diagonal_clause if shear.masonry_shear_strength is None else diagonal_clause + ".3",
+        ),
         TraceEntry("Vm", f"{shear.masonry_resistance:.3f}", "kN", shear.method, diagonal_clause),
         TraceEntry("Vs", f"{shear.steel_resistance:.3f}", "kN", shear.method, diagonal_clause),
         TraceEntry("Vr", f"{shear.resistance:.3f}", "kN", "min(Vm + Vs, Vr,max)", diagonal_clause),
