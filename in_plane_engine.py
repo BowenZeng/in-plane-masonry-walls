@@ -1532,6 +1532,35 @@ def moment_at_axial_load(
     return max(candidates) if candidates else None
 
 
+def _effective_shear_depth(wall: WallInput) -> tuple[float, str, str]:
+    """dv for in-plane shear: (value in mm, basis, clause).
+
+    S304-14 10.10.2.1 (PDF p80): dv "need not be taken as less than 0.8 lw for
+    walls with flexural reinforcement distributed along the length". A
+    reinforced wall with only the two end bars does not have distributed
+    flexural steel, so that floor does not apply and dv is the effective depth
+    of 2.3 (p30): the greater of 0.9d and 0.72hb, with d = lw - end-bar
+    distance (to the tension bar) and hb = lw. Walls with distributed bars,
+    and unreinforced walls (7.10.2.1 p55-56), keep 0.8 lw.
+    S304:24 3.2 (p34): dv "need not be taken as less than 0.8 lw for walls",
+    with no qualifier, so 0.8 lw for every wall.
+    """
+
+    if wall.edition == "S304-14" and wall.wall_type != "Unreinforced masonry" and wall.bar_count == 2:
+        d = wall.length - wall.end_bar_distance
+        dv = max(0.9 * d, 0.72 * wall.length)
+        basis = (
+            f"two end bars only (flexural steel not distributed, so no 0.8 lw floor): greater of 0.9d = "
+            f"{0.9 * d:.1f} and 0.72 lw = {0.72 * wall.length:.1f}, d = lw - end-bar distance = {d:.1f}"
+        )
+        return dv, basis, "2.3 dv / 10.10.2.1"
+    if wall.edition == "S304-14":
+        clause = "7.10.2.1" if wall.wall_type == "Unreinforced masonry" else "10.10.2.1"
+        basis = "0.8 lw (" + ("unreinforced wall" if wall.wall_type == "Unreinforced masonry" else "flexural reinforcement distributed along the length") + ")"
+        return 0.8 * wall.length, basis, clause
+    return 0.8 * wall.length, "0.8 lw (walls)", "3.2 dv"
+
+
 # C4: S304:24 8.10.2.3 (PDF p62) as printed in the April 2024 edition reads
 # vm = 0.16(2 - Mf/(Vf dv)) with no sqrt(f'm). The June 2025 errata is not
 # applied here; whether to apply it is the user's decision.
@@ -1549,7 +1578,7 @@ def _shear_result(
 ) -> ShearResult:
     """Diagonal shear. horizontal_area overrides the credited Av (B1 uses 0)."""
 
-    dv = 0.8 * wall.length
+    dv = _effective_shear_depth(wall)[0]
     if wall.factored_shear > 0.0:
         ratio = wall.factored_moment * 1_000_000.0 / (
             wall.factored_shear * 1000.0 * dv
@@ -2547,7 +2576,7 @@ def calculate_wall(wall: WallInput) -> WallResult:
         TraceEntry("gamma_g", f"{section.gamma_g:.4f}", "-", "1.0 fully grouted or full solid block; otherwise (hollow, partially grouted, semi-solid) min(Ae/Ag, 0.5)", diagonal_clause),
         TraceEntry("Pr,max", f"{cap:.3f}", "kN", "0.80 [sum(0.85 phi_m f'm,i Ai) + eligible compression-steel net force]", f"{flex_clause}.4"),
         TraceEntry("Mr(Pf)", "-" if moment_resistance is None else f"{moment_resistance:.3f}", "kN-m", "elastic/cracked section envelope" if wall.wall_type == "Unreinforced masonry" else "strain-compatible P-M curve; reduced arm for squat walls", f"{flex_clause}.2"),
-        TraceEntry("dv", f"{shear.effective_depth:.1f}", "mm", "0.8 lw", diagonal_clause),
+        TraceEntry("dv", f"{shear.effective_depth:.1f}", "mm", _effective_shear_depth(wall)[1], _effective_shear_depth(wall)[2]),
         TraceEntry("M/(Vdv)", f"{shear.moment_shear_ratio:.4f}", "-", "limited to 0.25 through 1.0", diagonal_clause),
         TraceEntry(
             "vm",

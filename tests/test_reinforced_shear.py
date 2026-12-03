@@ -397,5 +397,80 @@ class PdUnderNetUplift(unittest.TestCase):
         self.assertAlmostEqual(0.6 * beta_0 * base * 0.5 / 1000.0, 149.937, places=3)
 
 
+class S304_14ShearDepthForTwoBarWalls(unittest.TestCase):
+    """S304-14 10.10.2.1 where-list (p80): dv "need not be taken as less than
+    0.8 lw for walls with flexural reinforcement distributed along the
+    length". With only the two end bars that floor does not apply, and dv is
+    the effective depth of 2.3 (p30): the greater of 0.9d and 0.72hb (hb = lw,
+    d to the tension bar = lw - end distance). S304:24 3.2 (p34) has no
+    qualifier: 0.8 lw for every wall.
+    """
+
+    def setUp(self):
+        # 800 mm pier (3(t + 10) = 600, so a wall, not a column), 2-15M at 200 mm
+        # from the ends, f'm = 7.5 MPa, Pd = 30 kN, Vf = 40 kN, Mf = 20 kN-m.
+        self.pier = WallInput(
+            length=800.0,
+            height=2400.0,
+            bar_count=2,
+            end_bar_distance=200.0,
+            factored_axial=50.0,
+            factored_moment=20.0,
+            factored_shear=40.0,
+            dead_load_compression=30.0,
+            horizontal_reinforcement_type="None",
+            horizontal_reinforcement_area=0.0,
+        )
+
+    def test_short_pier_uses_0_72_lw(self):
+        # d = 600; 0.9d = 540; 0.72 lw = 576 -> dv = 576 mm (was 0.8 lw = 640).
+        # Mf/(Vf dv) = 20e6 / (40e3 x 576) = 0.86806; vm = 0.16 (2 - 0.86806)
+        # sqrt(7.5) = 0.495991 MPa; Vm = 0.6 (vm x 190 x 576 + 0.25 x 30000)
+        # = 37.07 kN; Vr,max = 0.4 x 0.6 sqrt(7.5) x 190 x 576 = 71.93 kN.
+        dv = max(0.9 * 600.0, 0.72 * 800.0)
+        ratio = 20e6 / (40e3 * dv)
+        vm = 0.16 * (2.0 - ratio) * math.sqrt(7.5)
+        vm_kn = 0.6 * (vm * 190.0 * dv + 0.25 * 30_000.0) / 1000.0
+        cap = 0.4 * 0.6 * math.sqrt(7.5) * 190.0 * dv / 1000.0
+        self.assertEqual(dv, 576.0)
+        self.assertAlmostEqual(vm_kn, 37.07, places=2)
+        result = calculate_wall(self.pier)
+        self.assertEqual(result.shear.effective_depth, 576.0)
+        self.assertAlmostEqual(result.shear.moment_shear_ratio, ratio, places=12)
+        self.assertAlmostEqual(result.shear.masonry_resistance, vm_kn, places=6)
+        self.assertAlmostEqual(result.shear.maximum_resistance, cap, places=6)
+        row = trace(result, "dv")
+        self.assertEqual(row.clause, "2.3 dv / 10.10.2.1")
+        self.assertIn("two end bars", row.equation)
+
+    def test_pier_where_0_9d_governs(self):
+        # End distance 100: d = 700, 0.9d = 630 > 0.72 lw = 576 -> dv = 630.
+        result = calculate_wall(replace(self.pier, end_bar_distance=100.0))
+        self.assertAlmostEqual(result.shear.effective_depth, 0.9 * 700.0, places=9)
+
+    def test_long_two_bar_wall_takes_0_9d_as_written(self):
+        # lw = 3000, end distance 100: 0.9 x 2900 = 2610 > 0.72 x 3000 = 2160
+        # -> dv = 2610 (2.3 has no upper limit).
+        result = calculate_wall(replace(self.pier, length=3000.0, height=3000.0, end_bar_distance=100.0))
+        self.assertAlmostEqual(result.shear.effective_depth, 2610.0, places=9)
+
+    def test_distributed_bars_keep_0_8_lw(self):
+        result = calculate_wall(replace(self.pier, bar_count=3))
+        self.assertEqual(result.shear.effective_depth, 0.8 * 800.0)
+        self.assertEqual(trace(result, "dv").clause, "10.10.2.1")
+
+    def test_s304_24_keeps_0_8_lw_for_two_bars(self):
+        result = calculate_wall(replace(self.pier, edition="S304:24"))
+        self.assertEqual(result.shear.effective_depth, 0.8 * 800.0)
+        self.assertEqual(trace(result, "dv").clause, "3.2 dv")
+
+    def test_unreinforced_wall_keeps_0_8_lw(self):
+        urm = WallInput(wall_type="Unreinforced masonry", bar_count=0, length=800.0, height=2400.0,
+                        factored_axial=50.0, factored_moment=5.0, factored_shear=10.0)
+        result = calculate_wall(urm)
+        self.assertEqual(result.shear.effective_depth, 640.0)
+        self.assertEqual(trace(result, "dv").clause, "7.10.2.1")
+
+
 if __name__ == "__main__":
     unittest.main()
