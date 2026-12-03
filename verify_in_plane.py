@@ -65,7 +65,9 @@ def main() -> None:
         Case("joint-reinforcement", complete_wall(horizontal_reinforcement_type="Joint reinforcement", horizontal_reinforcement_area=21.0, horizontal_reinforcement_spacing=200.0, factored_shear=150.0)),
         Case("bad-development", complete_wall(available_vertical_development=100.0), True),
         Case("bad-vertical-spacing", complete_wall(length=10_000.0, height=10_000.0, bar_count=2), True),
-        Case("unanchored-horizontal-steel", complete_wall(horizontal_anchorage_confirmed=False), True),
+        # Vf = 250 kN exceeds Vr without horizontal steel in both editions (S304-14
+        # 233.96 kN), so the steel is required and its anchorage gate blocks (B1).
+        Case("unanchored-horizontal-steel", complete_wall(horizontal_anchorage_confirmed=False, factored_shear=250.0), True),
         Case("missing-oop-interface", complete_wall(oop_check_provided=False), True),
         Case("missing-base-connection", complete_wall(base_connection_confirmed=False), True),
     )

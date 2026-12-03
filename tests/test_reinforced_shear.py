@@ -1,0 +1,250 @@
+"""Group 3 of the 2026-12-03 audit: reinforced shear and sliding.
+
+Every expected value is worked by hand from the clause text (page numbers are
+PDF pages of the supplied S304-14 and S304:24 April 2024 prints), not by
+calling engine helpers.
+"""
+
+from dataclasses import replace
+import math
+import pathlib
+import sys
+import unittest
+
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from in_plane_engine import WallInput, calculate_wall  # noqa: E402
+
+
+def level(result, title):
+    return next((c.level for c in result.checks if c.title == title), None)
+
+
+def detail(result, title):
+    return next(c.detail for c in result.checks if c.title == title)
+
+
+def trace(result, variable):
+    return next(t for t in result.trace if t.variable == variable)
+
+
+class HorizontalSteelRequiredForShear(unittest.TestCase):
+    """B1: 10.15.1.4 (S304-14 p84) and 11.15.1.4 (S304:24 p99) apply "where
+    horizontal reinforcement is required to resist in-plane shear forces";
+    12.4.11.2 (p103) / 13.4.11.2 (p118) to "transverse reinforcement provided
+    for shear". Bar fit 12.1.3 / 13.1.3, wire size 12.1.4 / 13.1.4 (all
+    reinforcement, 12.1.6 p97 / 13.1.6 p112) and the 2 % limit 10.15.2 /
+    11.15.2 apply whether or not the steel is required.
+
+    Audit wall: lw = hw = 4000, t = 190, fully grouted, 15 MPa units, Type S,
+    4-15M at 100 mm from the ends, Pf = 200 kN, Pd = 227.7 kN, Mf = 400 kN-m.
+    """
+
+    def setUp(self):
+        self.wall = WallInput(
+            length=4000.0,
+            height=4000.0,
+            bar_count=4,
+            factored_axial=200.0,
+            factored_moment=400.0,
+            factored_shear=100.0,
+            dead_load_compression=227.7,
+            horizontal_reinforcement_type="Bond beam bars",
+            horizontal_bar_size="15M",
+            horizontal_reinforcement_area=200.0,
+            horizontal_reinforcement_spacing=2400.0,
+            horizontal_anchorage_confirmed=False,
+            horizontal_continuity_confirmed=False,
+        )
+        # S304-14 10.10.2.1 (p80), 10.10.2.3 (p81): f'm = 7.5 MPa (Table 4
+        # p131, 15 MPa, Type S, grouted); dv = 0.8 lw = 3200 mm (4 distributed
+        # bars); Mf/(Vf dv) = 400e6 / (100e3 x 3200) = 1.25 -> 1.0;
+        # vm = 0.16 (2 - 1) sqrt(7.5) = 0.438178 MPa.
+        vm = 0.16 * (2.0 - 1.0) * math.sqrt(7.5)
+        self.vm_14 = 0.6 * (vm * 190.0 * 3200.0 + 0.25 * 227_700.0) / 1000.0  # 194.002 kN
+        self.vrmax_14 = 0.4 * 0.6 * math.sqrt(7.5) * 190.0 * 3200.0 / 1000.0  # 399.618 kN
+
+    def test_hand_value_of_vr_without_horizontal_steel(self):
+        self.assertAlmostEqual(self.vm_14, 194.002, places=3)
+        result = calculate_wall(self.wall)
+        self.assertFalse(result.shear.horizontal_steel_required)
+        self.assertAlmostEqual(result.shear.resistance_without_horizontal, self.vm_14, places=6)
+        self.assertEqual(trace(result, "Vr without Av").clause, "10.15.1.4")
+        self.assertIn("not required", trace(result, "Vr without Av").equation)
+
+    def test_rules_of_unneeded_steel_are_information_and_steel_is_not_credited(self):
+        # Vf = 100 kN <= 194.0 kN: bond beams at 2400 mm (> min(2400, 0.5 x 4000)
+        # = 2000 mm), not anchored and not continuous. The audit (B1) found
+        # three blocks here; none of the three rules applies.
+        result = calculate_wall(self.wall)
+        for title in (
+            "Horizontal shear-reinforcement spacing",
+            "Horizontal shear-reinforcement anchorage",
+            "Horizontal reinforcement continuity",
+        ):
+            self.assertEqual(level(result, title), "warning", title)
+            self.assertIn("Not required for in-plane shear", detail(result, title))
+        self.assertEqual(result.shear.steel_resistance, 0.0)
+        self.assertAlmostEqual(result.shear.resistance, self.vm_14, places=6)
+        self.assertEqual(level(result, "Diagonal shear"), "pass")
+        # The 2 % maximum and the bar fit still apply (and pass here).
+        self.assertEqual(level(result, "Maximum horizontal reinforcement"), "pass")
+        self.assertEqual(level(result, "Bond-beam bar fit in masonry space"), "pass")
+
+    def test_same_rules_block_when_the_steel_is_required(self):
+        # Vf = 200 kN, Mf = 800 kN-m: Mf/(Vf dv) = 800e6 / (200e3 x 3200) =
+        # 1.25 -> 1.0, so Vr without steel is again 194.0 kN < Vf.
+        result = calculate_wall(replace(self.wall, factored_shear=200.0, factored_moment=800.0))
+        self.assertTrue(result.shear.horizontal_steel_required)
+        self.assertAlmostEqual(result.shear.resistance_without_horizontal, self.vm_14, places=6)
+        for title in (
+            "Horizontal shear-reinforcement spacing",
+            "Horizontal shear-reinforcement anchorage",
+            "Horizontal reinforcement continuity",
+        ):
+            self.assertEqual(level(result, title), "blocked", title)
+        self.assertIn("Required for in-plane shear", detail(result, "Horizontal shear-reinforcement spacing"))
+
+    def test_boundary_vf_equal_to_vr_without_steel_is_not_required(self):
+        result = calculate_wall(replace(self.wall, factored_shear=self.vm_14))
+        # Mf/(Vf dv) = 400e6 / (194002 x 3200) = 0.644: vm changes with Vf,
+        # so recompute: vm = 0.16 (2 - 0.644) sqrt(7.5).
+        ratio = 400e6 / (self.vm_14 * 1000.0 * 3200.0)
+        vm = 0.16 * (2.0 - ratio) * math.sqrt(7.5)
+        vr0 = 0.6 * (vm * 190.0 * 3200.0 + 0.25 * 227_700.0) / 1000.0
+        self.assertAlmostEqual(result.shear.resistance_without_horizontal, vr0, places=6)
+        self.assertFalse(result.shear.horizontal_steel_required)
+
+    def test_unneeded_steel_that_meets_every_rule_is_credited(self):
+        # Bond beams 15M at 1200 mm (<= 2000), anchored, continuous, developed
+        # (ld = 411 mm <= 600 mm). Vs = 0.60 phi_s Av fy dv / s
+        # = 0.60 x 0.85 x 200 x 400 x 3200 / 1200 = 108.8 kN (10.10.2.1 p80).
+        result = calculate_wall(
+            replace(
+                self.wall,
+                horizontal_reinforcement_spacing=1200.0,
+                horizontal_anchorage_confirmed=True,
+                horizontal_continuity_confirmed=True,
+            )
+        )
+        vs = 0.60 * 0.85 * 200.0 * 400.0 * 3200.0 / 1200.0 / 1000.0
+        self.assertAlmostEqual(result.shear.steel_resistance, vs, places=6)
+        self.assertAlmostEqual(result.shear.resistance, min(self.vm_14 + vs, self.vrmax_14), places=6)
+        for title in (
+            "Horizontal shear-reinforcement spacing",
+            "Horizontal shear-reinforcement anchorage",
+            "Horizontal reinforcement continuity",
+            "Bond-beam-bar development",
+        ):
+            self.assertEqual(level(result, title), "pass", title)
+
+    def test_unneeded_steel_at_too_wide_spacing_is_not_credited(self):
+        # Anchored, continuous and developed, but s = 2400 > 2000 mm.
+        result = calculate_wall(
+            replace(self.wall, horizontal_anchorage_confirmed=True, horizontal_continuity_confirmed=True)
+        )
+        self.assertEqual(level(result, "Horizontal shear-reinforcement spacing"), "warning")
+        self.assertEqual(result.shear.steel_resistance, 0.0)
+        self.assertAlmostEqual(result.shear.resistance, self.vm_14, places=6)
+
+    def test_unneeded_bond_beam_development_is_information(self):
+        result = calculate_wall(
+            replace(
+                self.wall,
+                horizontal_reinforcement_spacing=1200.0,
+                horizontal_anchorage_confirmed=True,
+                horizontal_continuity_confirmed=True,
+                available_horizontal_development=100.0,
+            )
+        )
+        self.assertEqual(level(result, "Bond-beam-bar development"), "warning")
+        self.assertEqual(result.shear.steel_resistance, 0.0)
+
+    def test_wire_size_and_two_percent_still_block_when_not_required(self):
+        # Joint wire 5.5 mm in a 10 mm joint: 12.1.4 limit min(10/2, 5) = 5.0 mm.
+        wire = replace(
+            self.wall,
+            horizontal_reinforcement_type="Joint reinforcement",
+            horizontal_reinforcement_area=21.0,
+            horizontal_reinforcement_spacing=800.0,
+            joint_wire_diameter=5.5,
+            mortar_joint_thickness=10.0,
+        )
+        result = calculate_wall(wire)
+        self.assertFalse(result.shear.horizontal_steel_required)
+        self.assertEqual(level(result, "Joint-reinforcement wire diameter"), "blocked")
+        self.assertEqual(level(result, "Horizontal shear-reinforcement spacing"), "warning")
+        # 2 %: Av / (t min(s, 4t)) = 1000 / (190 x 200) = 2.63 % > 2 % (10.15.2 p85).
+        heavy = calculate_wall(replace(self.wall, horizontal_reinforcement_area=1000.0, horizontal_reinforcement_spacing=200.0))
+        self.assertFalse(heavy.shear.horizontal_steel_required)
+        self.assertEqual(level(heavy, "Maximum horizontal reinforcement"), "blocked")
+
+    def test_s304_24_needs_the_steel_on_the_same_wall(self):
+        # S304:24: f'm = 9.0 MPa (Table 4 p147). Fully grouted, Av = 0 <
+        # Av,min, so 11.10.2.5 c) (p94): zs = dv = 3200 mm because one 15M
+        # (200 mm2) < 0.002 x 190 x 1266.7 = 481 mm2 (11.10.2.6.2 p95);
+        # beta = 230 / (1000 + 1.4 x 3200) = 0.041971; Vm = phi_m beta sqrt(f'm)
+        # t dv = 0.6 x 0.041971 x 3 x 190 x 3200 = 45.93 kN (11.10.2.2 p93).
+        # General: As = 2 bars = 400 mm2 (bars at 2633 and 3900 mm);
+        # eps_x = (400e6/3200 + 100e3 + 0.5 x (-200e3)) / (2 x 200000 x 400)
+        # = 0.00078125; ze = 1.4 x 3200 = 4480; beta = 0.40/(1 + 1.171875) x
+        # 1300/5480 = 0.043691; Vm = 47.82 kN. Lower route: 45.93 kN < Vf = 100.
+        beta = 230.0 / (1000.0 + 1.4 * 3200.0)
+        vm_simplified = 0.6 * beta * 3.0 * 190.0 * 3200.0 / 1000.0
+        eps = (400e6 / 3200.0 + 100e3 - 0.5 * 200e3) / (2.0 * 200_000.0 * 400.0)
+        beta_general = 0.40 / (1.0 + 1500.0 * eps) * 1300.0 / (1000.0 + 4480.0)
+        vm_general = 0.6 * beta_general * 3.0 * 190.0 * 3200.0 / 1000.0
+        self.assertAlmostEqual(vm_simplified, 45.933, places=3)
+        result = calculate_wall(replace(self.wall, edition="S304:24"))
+        self.assertAlmostEqual(result.shear.resistance_without_horizontal, min(vm_simplified, vm_general), places=6)
+        self.assertTrue(result.shear.horizontal_steel_required)
+        for title in (
+            "Horizontal shear-reinforcement spacing",
+            "Horizontal shear-reinforcement anchorage",
+            "Horizontal reinforcement continuity",
+        ):
+            self.assertEqual(level(result, title), "blocked", title)
+        self.assertEqual(trace(result, "Vr without Av").clause, "11.15.1.4")
+
+    def test_stack_pattern_always_needs_the_steel(self):
+        # 10.10.4 (p81): continuous horizontal steel ties the head joints for
+        # in-plane shear, so 10.15.1.4 applies even though Vf <= Vr without it.
+        result = calculate_wall(replace(self.wall, bond_pattern="Stack pattern"))
+        self.assertTrue(result.shear.horizontal_steel_required)
+        self.assertEqual(level(result, "Horizontal shear-reinforcement spacing"), "blocked")
+        self.assertIn("stack pattern", detail(result, "Horizontal shear-reinforcement spacing"))
+
+    def test_unreinforced_walls_are_not_routed_into_the_rule(self):
+        urm = WallInput(wall_type="Unreinforced masonry", bar_count=0, factored_shear=20.0, factored_moment=50.0)
+        result = calculate_wall(urm)
+        self.assertIsNone(result.shear.horizontal_steel_required)
+        self.assertIsNone(result.shear.resistance_without_horizontal)
+
+    def test_seismic_minimum_still_counts_steel_not_required_for_shear(self):
+        # lw = 2000: 10.15.1.4 bond-beam limit min(2400, 1000) = 1000 mm, but
+        # the seismic minimum 16.4.5.4 (p117) allows 1200 mm. Bond beams 15M at
+        # 1100 mm: not required for shear (warning, Vs = 0), still counted in
+        # rho_h = 200 / (190 x 1100) = 0.096 % >= 0.067 % (16.4.5.1).
+        wall = replace(
+            self.wall,
+            length=2000.0,
+            height=3000.0,
+            bar_count=3,
+            factored_moment=50.0,
+            factored_shear=30.0,
+            horizontal_reinforcement_spacing=1100.0,
+            horizontal_anchorage_confirmed=True,
+            horizontal_continuity_confirmed=True,
+            ie_fa_sa02=0.4,
+        )
+        result = calculate_wall(wall)
+        self.assertFalse(result.shear.horizontal_steel_required)
+        self.assertEqual(level(result, "Horizontal shear-reinforcement spacing"), "warning")
+        self.assertEqual(result.shear.steel_resistance, 0.0)
+        self.assertEqual(level(result, "Seismic minimum horizontal reinforcement"), "pass")
+        self.assertIn(f"{100.0 * 200.0 / (190.0 * 1100.0):.3f}%", detail(result, "Seismic minimum horizontal reinforcement"))
+
+
+if __name__ == "__main__":
+    unittest.main()

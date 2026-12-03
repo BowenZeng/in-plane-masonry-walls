@@ -264,9 +264,12 @@ class InPlaneEngineTests(unittest.TestCase):
         self.assertGreater(anchored.shear.steel_resistance, 0.0)
 
     def test_bond_beam_development_is_checked(self) -> None:
+        # Vf = 250 kN > Vr without horizontal steel = 233.96 kN, so the steel is
+        # required for in-plane shear and its development blocks (B1, 10.15.1.4).
         result = calculate_wall(
             replace(
                 self.example,
+                factored_shear=250.0,
                 horizontal_reinforcement_type="Bond beam bars",
                 horizontal_reinforcement_area=200.0,
                 horizontal_bar_size="15M",
@@ -279,9 +282,12 @@ class InPlaneEngineTests(unittest.TestCase):
         self.assertEqual(check.level, "blocked")
 
     def test_joint_reinforcement_uses_600_mm_and_wire_diameter_limits(self) -> None:
+        # Vf = 250 kN > Vr without horizontal steel = 233.96 kN: steel required
+        # (B1), so the 600 mm spacing of 10.15.1.4(b) blocks.
         result = calculate_wall(
             replace(
                 self.example,
+                factored_shear=250.0,
                 horizontal_reinforcement_type="Joint reinforcement",
                 horizontal_reinforcement_area=21.0,
                 horizontal_reinforcement_spacing=800.0,

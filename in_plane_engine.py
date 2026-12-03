@@ -256,6 +256,11 @@ class ShearResult:
     # vm of 7.10.2.3 / 10.10.2.1 (S304-14) or 8.10.2.3 (S304:24, unreinforced),
     # MPa; None for the S304:24 reinforced-wall (11.10.2) routes.
     masonry_shear_strength: float | None = None
+    # B1: whether horizontal reinforcement is "required to resist in-plane
+    # shear" (10.15.1.4 / 11.15.1.4), and Vr (kN) of the same wall with no
+    # horizontal steel. None for unreinforced walls.
+    horizontal_steel_required: bool | None = None
+    resistance_without_horizontal: float | None = None
 
 
 @dataclass(frozen=True)
@@ -904,6 +909,46 @@ def _horizontal_area_credited(wall: WallInput, section: SectionProperties) -> fl
     return wall.horizontal_reinforcement_area
 
 
+def _horizontal_spacing_limit(wall: WallInput) -> float:
+    """10.15.1.4(b) (S304-14 PDF p84): bond beams <= lesser of 2400 mm and
+    0.5 lw; joint reinforcement <= 600 mm. 11.15.1.4 b) (S304:24 p99) adds
+    0.5 hw for bond beams."""
+
+    if wall.horizontal_reinforcement_type == "Bond beam bars":
+        limit = min(2400.0, 0.5 * wall.length)
+        if wall.edition == "S304:24":
+            limit = min(limit, 0.5 * wall.height)
+        return limit
+    if wall.horizontal_reinforcement_type == "Joint reinforcement":
+        return 600.0
+    return math.inf
+
+
+def _horizontal_steel_required(
+    wall: WallInput,
+    section: SectionProperties,
+    pd_kN: float,
+) -> tuple[bool, float]:
+    """B1: is horizontal reinforcement required to resist in-plane shear?
+
+    10.15.1.4 (S304-14 PDF p84) / 11.15.1.4 (S304:24 p99) apply "where
+    horizontal reinforcement is required to resist in-plane shear forces", and
+    12.4.11.2 (p103) / 13.4.11.2 (p118) to "transverse reinforcement provided
+    for shear". It is required when Vf exceeds Vr of the same wall with no
+    horizontal steel (S304:24: beta and ze then follow 11.10.2.5 c) and
+    11.10.2.6.2 for Av < Av,min). A stack-pattern wall always needs it: 10.10.4
+    (p81) / 11.10.4 (p96) tie the head joints for in-plane shear with
+    continuous horizontal steel. Returns (required, Vr without steel in kN).
+    """
+
+    without = _shear_result(wall, section, pd_kN, horizontal_area=0.0)
+    required = (
+        wall.bond_pattern == "Stack pattern"
+        or wall.factored_shear > without.resistance + 1.0e-8
+    )
+    return required, without.resistance
+
+
 def _seismic_provisions_apply(wall: WallInput) -> bool | None:
     """Return whether the hazard-triggered seismic rules apply; None if not stated.
 
@@ -1493,7 +1538,10 @@ def _shear_result(
     wall: WallInput,
     section: SectionProperties,
     pd_kN: float,
+    horizontal_area: float | None = None,
 ) -> ShearResult:
+    """Diagonal shear. horizontal_area overrides the credited Av (B1 uses 0)."""
+
     dv = 0.8 * wall.length
     if wall.factored_shear > 0.0:
         ratio = wall.factored_moment * 1_000_000.0 / (
@@ -1505,10 +1553,25 @@ def _shear_result(
     fm = section.weighted_fm
     gamma = section.gamma_g
     pd = pd_kN * 1000.0
-    av = _horizontal_area_credited(wall, section)
     spacing = wall.horizontal_reinforcement_spacing
     horizontal_fy = wall.horizontal_fy
     reinforced = wall.wall_type != "Unreinforced masonry"
+    steel_required: bool | None = None
+    resistance_without_steel: float | None = None
+    if horizontal_area is not None:
+        av = horizontal_area
+    else:
+        av = _horizontal_area_credited(wall, section)
+        if reinforced:
+            # B1: steel that is not required for in-plane shear is credited
+            # only if it also meets the 10.15.1.4 / 11.15.1.4 spacing; the
+            # other conditions are already in _horizontal_area_credited.
+            steel_required, resistance_without_steel = _horizontal_steel_required(wall, section, pd_kN)
+            if (
+                not steel_required
+                and wall.horizontal_reinforcement_spacing > _horizontal_spacing_limit(wall) + 1.0e-8
+            ):
+                av = 0.0
 
     beta: float | None = None
     theta: float | None = None
@@ -1691,6 +1754,8 @@ def _shear_result(
         method=method,
         stack_vertical_resistance=stack_resistance,
         masonry_shear_strength=vm,
+        horizontal_steel_required=steel_required,
+        resistance_without_horizontal=resistance_without_steel,
     )
 
 
@@ -2009,15 +2074,45 @@ def _checks(
                 "12.2" if wall.edition == "S304-14" else "13.2",
             )
 
-        if wall.horizontal_reinforcement_type == "Bond beam bars":
-            maximum_spacing = min(2400.0, 0.5 * wall.length)
-            if wall.edition == "S304:24":
-                maximum_spacing = min(maximum_spacing, 0.5 * wall.height)
-        elif wall.horizontal_reinforcement_type == "Joint reinforcement":
-            maximum_spacing = 600.0
-        else:
-            maximum_spacing = math.inf
+        maximum_spacing = _horizontal_spacing_limit(wall)
         if wall.horizontal_reinforcement_type != "None":
+            s14 = wall.edition == "S304-14"
+            # B1: 10.15.1.4 (S304-14 p84) / 11.15.1.4 (S304:24 p99) apply where
+            # horizontal steel is required to resist in-plane shear; 12.4.11.2
+            # (p103) / 13.4.11.2 (p118) to steel provided for shear; development
+            # (12.4.2.3 / 13.4.2.3) only where the steel's yield is relied on.
+            # When Vf <= Vr without horizontal steel, a failed rule is
+            # information ("warning") and the steel is not credited. Bar fit
+            # (12.1.3 / 13.1.3), wire size (12.1.4 / 13.1.4) and the 2 % maximum
+            # (10.15.2 / 11.15.2) apply to all reinforcement in the wall
+            # (12.1.6 p97 / 13.1.6 p112) and stay blocking.
+            steel_required = shear.horizontal_steel_required is not False
+            if wall.bond_pattern == "Stack pattern":
+                required_basis = (
+                    f"Required for in-plane shear: stack pattern ({'10.10.4' if s14 else '11.10.4'} ties the head joints with continuous horizontal steel)."
+                )
+            elif shear.resistance_without_horizontal is not None:
+                relation = ">" if steel_required else "<="
+                required_basis = (
+                    f"{'Required' if steel_required else 'Not required'} for in-plane shear: Vf = {wall.factored_shear:.2f} kN "
+                    f"{relation} Vr without horizontal steel = {shear.resistance_without_horizontal:.2f} kN."
+                )
+            else:
+                required_basis = ""
+            not_required_note = (
+                f" Not required for in-plane shear (Vf = {wall.factored_shear:.2f} kN <= Vr without horizontal steel = "
+                f"{(shear.resistance_without_horizontal or 0.0):.2f} kN), so {'10.15.1.4 and 12.4.11.2' if s14 else '11.15.1.4 and 13.4.11.2'} "
+                "do not apply: the horizontal steel is not credited in Vr."
+            )
+
+            def add_shear_steel_rule(ok: bool, title: str, detail: str, clause: str) -> None:
+                if ok:
+                    checks.append(Check("pass", title, detail, clause))
+                elif steel_required:
+                    checks.append(Check("blocked", title, detail, clause))
+                else:
+                    checks.append(Check("warning", title, detail + not_required_note, clause))
+
             add(
                 wall.horizontal_reinforcement_area > 0.0,
                 "Horizontal reinforcement area supplied",
@@ -2031,25 +2126,26 @@ def _checks(
                 horizontal_ratio <= 0.02 + 1.0e-12,
                 "Maximum horizontal reinforcement",
                 f"Horizontal steel ratio = {100.0 * horizontal_ratio:.3f}%; limit = 2.000%.",
-                "10.15.2" if wall.edition == "S304-14" else "11.15.2",
+                "10.15.2" if s14 else "11.15.2",
             )
-            add(
+            add_shear_steel_rule(
                 wall.horizontal_reinforcement_spacing <= maximum_spacing + 1.0e-8,
                 "Horizontal shear-reinforcement spacing",
-                f"Type = {wall.horizontal_reinforcement_type}; s = {wall.horizontal_reinforcement_spacing:.1f} mm; limit = {maximum_spacing:.1f} mm.",
-                "10.15.1.4" if wall.edition == "S304-14" else "11.15.1.4",
+                f"Type = {wall.horizontal_reinforcement_type}; s = {wall.horizontal_reinforcement_spacing:.1f} mm; limit = {maximum_spacing:.1f} mm."
+                + (" " + required_basis if required_basis else ""),
+                "10.15.1.4" if s14 else "11.15.1.4",
             )
-            add(
+            add_shear_steel_rule(
                 wall.horizontal_anchorage_confirmed,
                 "Horizontal shear-reinforcement anchorage",
                 "Anchorage at both wall ends is confirmed." if wall.horizontal_anchorage_confirmed else "Horizontal steel is not credited until anchorage at both wall ends is confirmed.",
-                "12.4.11" if wall.edition == "S304-14" else "13.4.11",
+                "12.4.11" if s14 else "13.4.11",
             )
-            add(
+            add_shear_steel_rule(
                 wall.horizontal_continuity_confirmed,
                 "Horizontal reinforcement continuity",
                 "Continuity along the wall and at the top connection is confirmed." if wall.horizontal_continuity_confirmed else "Continuity along the wall and at the top connection has not been confirmed.",
-                "10.15.1.4" if wall.edition == "S304-14" else "11.15.1.4",
+                "10.15.1.4" if s14 else "11.15.1.4",
             )
             if wall.horizontal_reinforcement_type == "Bond beam bars" and detailing.horizontal_development_required is not None:
                 add(
@@ -2057,7 +2153,7 @@ def _checks(
                     and detailing.horizontal_bar_diameter <= detailing.vertical_clearance_limit + 1.0e-8,
                     "Bond-beam bar fit in masonry space",
                     f"Bar diameter = {detailing.horizontal_bar_diameter:.1f} mm; limit = {detailing.vertical_clearance_limit:.1f} mm.",
-                    "12.1.3" if wall.edition == "S304-14" else "13.1.3",
+                    "12.1.3" if s14 else "13.1.3",
                 )
                 add(
                     wall.horizontal_reinforcement_area >= BAR_AREAS[wall.horizontal_bar_size] - 1.0e-8,
@@ -2065,11 +2161,11 @@ def _checks(
                     f"Provided Av = {wall.horizontal_reinforcement_area:.1f} mm2; one {wall.horizontal_bar_size} bar requires {BAR_AREAS[wall.horizontal_bar_size]:.1f} mm2.",
                     "Reinforcement layout",
                 )
-                add(
+                add_shear_steel_rule(
                     wall.available_horizontal_development >= detailing.horizontal_development_required - 1.0e-8,
                     "Bond-beam-bar development",
                     f"Available = {wall.available_horizontal_development:.0f} mm; required = {detailing.horizontal_development_required:.0f} mm.",
-                    "12.4.2.3" if wall.edition == "S304-14" else "13.4.2.3",
+                    "12.4.2.3" if s14 else "13.4.2.3",
                 )
             if wall.horizontal_reinforcement_type == "Joint reinforcement":
                 joint_limit = min(5.0, wall.mortar_joint_thickness / 2.0)
@@ -2427,6 +2523,22 @@ def calculate_wall(wall: WallInput) -> WallResult:
         TraceEntry("Vm", f"{shear.masonry_resistance:.3f}", "kN", shear.method, diagonal_clause),
         TraceEntry("Vs", f"{shear.steel_resistance:.3f}", "kN", shear.method, diagonal_clause),
         TraceEntry("Vr", f"{shear.resistance:.3f}", "kN", "min(Vm + Vs, Vr,max)", diagonal_clause),
+        TraceEntry(
+            "Vr without Av",
+            "-" if shear.resistance_without_horizontal is None else f"{shear.resistance_without_horizontal:.3f}",
+            "kN",
+            (
+                "not used: unreinforced wall"
+                if shear.horizontal_steel_required is None
+                else (
+                    "same wall with no horizontal steel; horizontal steel "
+                    + ("required" if shear.horizontal_steel_required else "not required")
+                    + " to resist in-plane shear"
+                    + (" (stack pattern)" if wall.bond_pattern == "Stack pattern" else " (Vf > Vr without Av)" if shear.horizontal_steel_required else " (Vf <= Vr without Av)")
+                )
+            ),
+            ("10.15.1.4" if wall.edition == "S304-14" else "11.15.1.4") if shear.horizontal_steel_required is not None else diagonal_clause,
+        ),
         TraceEntry("self-weight", f"{self_weight:.3f}", "kN", "unit material plus grout volume", "wall-level dead load"),
         TraceEntry("Pd", f"{pd:.3f}", "kN", "0.9(D above + included wall self-weight), unless overridden", diagonal_clause),
         TraceEntry("beta", "-" if shear.beta is None else f"{shear.beta:.6f}", "-", shear.method, diagonal_clause),
