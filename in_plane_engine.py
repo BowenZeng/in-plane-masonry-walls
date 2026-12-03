@@ -182,6 +182,9 @@ class WallInput:
     # Materials and unreinforced walls (audit 2026-12-03, group 2).
     # A4: a flashing goes through the wall at the checked section.
     flashing_at_section: bool = False
+    # B3: vertical dowels (size bar_size, strength fy) crossing the support
+    # joint of an unreinforced wall; used only in base sliding, never in flexure.
+    urm_dowel_count: int = 0
 
     def __post_init__(self) -> None:
         # Accept the pre-2026-12-03 label "Solid units" as the full solid
@@ -438,6 +441,8 @@ def _validate(wall: WallInput) -> None:
         raise CalculationError("Vertical-bar count must be a non-negative integer.")
     if wall.developed_vertical_bar_count is not None and type(wall.developed_vertical_bar_count) is not int:
         raise CalculationError("Developed vertical-bar count must be an integer.")
+    if type(wall.urm_dowel_count) is not int or wall.urm_dowel_count < 0:
+        raise CalculationError("The number of unreinforced-wall base dowels must be a non-negative integer.")
     for name, value in {
         "tie diameter": wall.tie_diameter,
         "tie spacing": wall.tie_spacing,
@@ -765,7 +770,7 @@ def _development_length(
     *,
     horizontal: bool,
 ) -> float | None:
-    if not horizontal and not section.bar_positions:
+    if not horizontal and not section.bar_positions and not _urm_dowels_entered(wall):
         return None
     if horizontal and wall.horizontal_reinforcement_type != "Bond beam bars":
         return None
@@ -784,7 +789,9 @@ def _development_length(
     # The clear-space bound is conservative for the centred-bar model. Ktr = 0:
     # Av alone does not establish Atr or n across a bond-splitting plane.
     dcs = min(wall.least_clear_cell_dimension / 2.0, wall.thickness / 2.0, 2.0 * spacing / 3.0)
-    if not horizontal:
+    if not horizontal and section.bar_positions:
+        # Unreinforced-wall dowels (B3) have no entered end distance or spacing;
+        # one dowel per grouted cell is assumed, so the cell term governs.
         dcs = min(dcs, wall.end_bar_distance)
     denominator = min(dcs, 2.5 * diameter)
     k1 = 1.3 if horizontal and wall.horizontal_top_bar else 1.0
@@ -832,6 +839,35 @@ def _detailing_result(
         vertical_bar_diameter=vertical_diameter,
         horizontal_bar_diameter=horizontal_diameter,
     )
+
+
+def _urm_dowels_entered(wall: WallInput) -> bool:
+    return wall.wall_type == "Unreinforced masonry" and wall.urm_dowel_count > 0
+
+
+def _urm_dowel_area_credited(wall: WallInput, section: SectionProperties) -> float:
+    """Dowel area in C for unreinforced base sliding (B3).
+
+    7.10.5.1 (S304-14 PDF p57) / 8.10.5 (S304:24 p63) with C in the symbols
+    (p29 / p33): C = Pd plus the factored tensile force at yield of vertical
+    dowels detailed to develop yield on both sides of the sliding plane. Only
+    the support-joint equation (Vr = phi_m mu C / mu C) uses C. A dowel is
+    credited only if the available development on each side >= ld (12.4.2.3
+    p99 / 13.4.2.3 p113) and it fits the grouted cell (12.1.3 p97 / 13.1.3
+    p112).
+    """
+
+    if not _urm_dowels_entered(wall) or wall.sliding_plane != "Base/support joint":
+        return 0.0
+    ld = _development_length(wall, section, horizontal=False)
+    diameter = BAR_PROPERTIES[wall.bar_size][1]
+    if (
+        ld is None
+        or wall.available_vertical_development < ld - 1.0e-9
+        or diameter > wall.least_clear_cell_dimension / 2.0 + 1.0e-9
+    ):
+        return 0.0
+    return wall.urm_dowel_count * BAR_AREAS[wall.bar_size]
 
 
 def _horizontal_area_credited(wall: WallInput, section: SectionProperties) -> float:
@@ -1647,6 +1683,9 @@ def _sliding_result(
     ld = _development_length(wall, section, horizontal=False) or 0.0
     if wall.available_vertical_development < ld:
         developed_area = 0.0
+    if wall.wall_type == "Unreinforced masonry":
+        # B3: base dowels of an unreinforced wall (support joint only).
+        developed_area = _urm_dowel_area_credited(wall, section)
     pd = pd_kN * 1000.0
     # Under net uplift, equilibrium leaves only steel force minus uplift to
     # clamp the joint; dead load cannot be counted a second time.
@@ -1701,6 +1740,49 @@ def _sliding_result(
         developed_vertical_area=developed_area,
         method=method,
         uncracked_area_basis=uncracked_basis,
+    )
+
+
+def _urm_dowel_check(
+    wall: WallInput,
+    sliding: SlidingResult,
+    detailing: DetailingResult,
+    pd: float,
+) -> Check:
+    s14 = wall.edition == "S304-14"
+    clause = "7.10.5.1 / 12.4.2.3" if s14 else "8.10.5 / 13.4.2.3"
+    area = wall.urm_dowel_count * BAR_AREAS[wall.bar_size]
+    dowels = f"{wall.urm_dowel_count} x {wall.bar_size} dowels (As = {area:.0f} mm2, fy = {wall.fy:.0f} MPa)"
+    if wall.sliding_plane != "Base/support joint":
+        return Check(
+            "warning",
+            "Unreinforced-wall base dowels",
+            f"{dowels} cross the support joint only; they are not credited for sliding between courses.",
+            clause,
+        )
+    ld = detailing.vertical_development_required
+    if sliding.developed_vertical_area > 0.0:
+        steel = PHI_S * area * wall.fy / 1000.0
+        return Check(
+            "pass",
+            "Unreinforced-wall base dowels",
+            f"{dowels}; ld = {ld:.0f} mm <= available {wall.available_vertical_development:.0f} mm on each side. "
+            f"C = Pd + phi_s As fy = {pd:.2f} + {steel:.2f} = {pd + steel:.2f} kN. Dowels are not used in flexure.",
+            clause,
+        )
+    diameter = BAR_PROPERTIES[wall.bar_size][1]
+    if diameter > wall.least_clear_cell_dimension / 2.0 + 1.0e-9:
+        reason = (
+            f"bar diameter {diameter:.1f} mm exceeds half the least clear cell dimension "
+            f"({wall.least_clear_cell_dimension / 2.0:.1f} mm, {'12.1.3' if s14 else '13.1.3'})"
+        )
+    else:
+        reason = f"available development {wall.available_vertical_development:.0f} mm < ld = {ld:.0f} mm"
+    return Check(
+        "warning",
+        "Unreinforced-wall base dowels",
+        f"{dowels} are not credited: {reason}. C = Pd only.",
+        clause,
     )
 
 
@@ -1767,6 +1849,8 @@ def _checks(
         if wall.wall_type != "Unreinforced masonry"
         else ("7.10.5.1" if wall.edition == "S304-14" else "8.10.5"),
     )
+    if _urm_dowels_entered(wall):
+        checks.append(_urm_dowel_check(wall, sliding, detailing, pd))
 
     if wall.wall_type != "Unreinforced masonry":
         assert section.bar_spacing is not None

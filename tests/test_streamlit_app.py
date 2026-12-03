@@ -128,6 +128,16 @@ class StreamlitRegressionTests(unittest.TestCase):
             trace = self.app.dataframe[index].value.set_index("Variable")
             self.assertEqual(float(trace.loc["ft", "Value"]), 0.0)
 
+    def test_unreinforced_base_dowels_reach_sliding(self):
+        # B3: 7.10.5.1 / 8.10.5 (C = Pd + phi_s As fy of developed dowels).
+        control(self.app, "selectbox", "Wall type").select("Unreinforced masonry")
+        self.run_app()
+        control(self.app, "number_input", "Unreinforced wall: base dowels crossing the support joint").set_value(2)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Unreinforced-wall base dowels", "Status"], "PASS")
+
     def test_axial_overload_with_oop_input_does_not_crash(self):
         control(self.app, "checkbox", "Linked OOP wall result supplied").set_value(True)
         control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(10000.0)

@@ -339,13 +339,24 @@ def main() -> None:
 
         st.header("Vertical reinforcement")
         reinforced = wall_type != "Unreinforced masonry"
+        urm_dowels = int(
+            st.number_input(
+                "Unreinforced wall: base dowels crossing the support joint",
+                min_value=0,
+                value=0,
+                step=1,
+                disabled=reinforced,
+                help="S304-14 7.10.5.1 / S304:24 8.10.5: at the support joint C = Pd plus the factored yield force (phi_s As fy) of vertical dowels detailed to develop yield on both sides of the sliding plane. Dowel size and fy are the vertical bar inputs; a dowel is credited only where the available vertical development (Development expander) is at least ld and the bar fits the cell (12.1.3 / 13.1.3). Dowels are not used in flexure.",
+            )
+        )
+        dowel_inputs = not reinforced and urm_dowels > 0
         steel = st.columns(2)
-        bar_size = steel[0].selectbox("Vertical bar", list(BAR_AREAS), index=1, disabled=not reinforced)
+        bar_size = steel[0].selectbox("Vertical bar", list(BAR_AREAS), index=1, disabled=not reinforced and not dowel_inputs, help="For an unreinforced wall with base dowels: the dowel size.")
         bar_count = int(steel[1].number_input("Number of bars", min_value=2, value=5, step=1, disabled=not reinforced))
         end_distance = st.number_input(
             "End bar to wall end (mm)", min_value=1.0, value=100.0, step=10.0, disabled=not reinforced
         )
-        fy = st.number_input("Steel yield strength fy (MPa)", min_value=200.0, max_value=400.0, value=400.0, step=10.0, disabled=not reinforced)
+        fy = st.number_input("Steel yield strength fy (MPa)", min_value=200.0, max_value=400.0, value=400.0, step=10.0, disabled=not reinforced and not dowel_inputs)
         compression_tied = st.checkbox("Credit tied compression reinforcement", value=False, disabled=not reinforced)
         ties = st.columns(2)
         tie_diameter = ties[0].number_input("Tie diameter (mm)", min_value=3.0, value=3.65, step=0.05, disabled=not compression_tied)
@@ -553,6 +564,7 @@ def main() -> None:
         lap_bars_same_cell_confirmed=bool(lap_same_cell and splice_present and reinforced),
         ties_in_mortar_joints=bool(ties_in_joints and compression_tied and reinforced),
         flashing_at_section=bool(flashing_checked or flashing_joint),
+        urm_dowel_count=urm_dowels if not reinforced else 0,
     )
     results: dict[str, WallResult] = {}
     errors: list[str] = []

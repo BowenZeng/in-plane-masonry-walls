@@ -203,5 +203,63 @@ class FlashingAtSection(unittest.TestCase):
         )
 
 
+class UnreinforcedBaseDowels(unittest.TestCase):
+    """B3. 7.10.5.1 (S304-14 p57) / 8.10.5 (S304:24 p63), C in the symbols
+    (p29 / p33): C = Pd + factored yield force of developed dowels. ld from
+    12.4.2.3 (p99) / 13.4.2.3 (p113), not less than 300 mm."""
+
+    def base(self, **changes):
+        return hollow_3000(dead_load_compression=40.0, factored_shear=40.0, factored_moment=20.0, factored_axial=40.0, **changes)
+
+    def test_developed_dowel_is_added_to_c(self):
+        none = calculate_wall(self.base())
+        # 7.10.5.1: Vr = 0.6 x 1.0 x 40 = 24.0 kN < Vf = 40: fails.
+        self.assertAlmostEqual(none.sliding.resistance, 24.0, places=9)
+        self.assertEqual(level(none, "Sliding shear"), "blocked")
+        # Required dowel area: (40000 / 0.6 - 40000) / (0.85 x 400) = 78.43 mm2.
+        self.assertAlmostEqual(none.sliding.required_dowel_area, (40_000 / 0.6 - 40_000) / 340.0, places=9)
+        one = calculate_wall(self.base(urm_dowel_count=1, bar_size="10M"))
+        # 10M: ld = 1.15 x 0.8 x 400 x 100 / (min(50, 2.5 x 11.3) x sqrt(20))
+        # = 36800 / 126.34 = 291 mm -> 300 mm minimum; available 1200 mm.
+        self.assertAlmostEqual(one.detailing.vertical_development_required, 300.0)
+        # C = 40000 + 0.85 x 100 x 400 = 74000 N; Vr = 0.6 x 1.0 x 74000 = 44.4 kN.
+        self.assertAlmostEqual(one.sliding.developed_vertical_area, 100.0)
+        self.assertAlmostEqual(one.sliding.resistance, 44.4, places=9)
+        self.assertEqual(level(one, "Sliding shear"), "pass")
+        self.assertEqual(level(one, "Unreinforced-wall base dowels"), "pass")
+        # S304:24 8.10.5: Vr = mu C = 74.0 kN.
+        one24 = calculate_wall(self.base(edition="S304:24", urm_dowel_count=1, bar_size="10M"))
+        self.assertAlmostEqual(one24.sliding.resistance, 74.0, places=9)
+        # Two 15M: C = 40000 + 0.85 x 400 x 400 = 176000 N; Vr = 105.6 kN.
+        two = calculate_wall(self.base(urm_dowel_count=2, bar_size="15M"))
+        self.assertAlmostEqual(two.sliding.resistance, 105.6, places=9)
+
+    def test_short_or_oversized_dowels_are_not_credited(self):
+        short = calculate_wall(self.base(urm_dowel_count=1, bar_size="10M", available_vertical_development=250.0))
+        self.assertEqual(short.sliding.developed_vertical_area, 0.0)
+        self.assertAlmostEqual(short.sliding.resistance, 24.0, places=9)
+        self.assertEqual(level(short, "Unreinforced-wall base dowels"), "warning")
+        # 12.1.3: 25.2 mm > 40 / 2 = 20 mm.
+        big = calculate_wall(self.base(urm_dowel_count=1, bar_size="25M", least_clear_cell_dimension=40.0))
+        self.assertEqual(big.sliding.developed_vertical_area, 0.0)
+        self.assertIn("12.1.3", check(big, "Unreinforced-wall base dowels").detail)
+
+    def test_dowels_only_at_the_support_joint_and_never_in_flexure(self):
+        between = calculate_wall(self.base(urm_dowel_count=2, bar_size="15M", sliding_plane="Between masonry courses", uncracked_area_fraction=0.0))
+        # 7.10.5.1 between courses: 0.16 phi sqrt(f'm) Auc + phi mu Pd, no C.
+        self.assertAlmostEqual(between.sliding.resistance, 24.0, places=9)
+        self.assertEqual(level(between, "Unreinforced-wall base dowels"), "warning")
+        plain = calculate_wall(self.base())
+        doweled = calculate_wall(self.base(urm_dowel_count=2, bar_size="15M"))
+        self.assertEqual(plain.moment_resistance, doweled.moment_resistance)
+        self.assertEqual(plain.axial_cap, doweled.axial_cap)
+        self.assertEqual(doweled.section.bar_positions, ())
+
+    def test_dowel_count_is_validated(self):
+        for value in (-1, 1.5, True):
+            with self.subTest(value=value), self.assertRaises(CalculationError):
+                calculate_wall(self.base(urm_dowel_count=value))
+
+
 if __name__ == "__main__":
     unittest.main()
