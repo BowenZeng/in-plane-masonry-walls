@@ -224,6 +224,17 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(checks.loc["Class A tension lap splice", "Status"], "PASS")
             self.assertEqual(checks.loc["Compression lap splice", "Status"], "BLOCKED")
 
+    def test_joint_wire_fy_above_485_is_blocked(self):
+        # A9: S304-14 5.5 / S304:24 6.5 (CSA G30.3, 485 MPa).
+        control(self.app, "selectbox", "Horizontal reinforcement type").select("Joint reinforcement")
+        self.run_app()
+        control(self.app, "number_input", "Area Av at each level (mm2)").set_value(21.0)
+        control(self.app, "number_input", "Horizontal steel fy (MPa)").set_value(600.0)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Joint-reinforcement yield strength", "Status"], "BLOCKED")
+
 
 if __name__ == "__main__":
     unittest.main()

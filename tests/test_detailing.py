@@ -306,5 +306,45 @@ class CompressionDevelopmentAndLap(unittest.TestCase):
         self.assertIn("= 93 mm apart", detail(result, "Lapped bars in the same cell"))
 
 
+def wire(edition="S304-14", **changes):
+    """Two 3.65 mm wires (Av = 2 x 10.46 = 20.9 mm2) every 200 mm, confirmed
+    continuous and anchored."""
+
+    base = WallInput(
+        edition=edition,
+        horizontal_reinforcement_type="Joint reinforcement",
+        horizontal_reinforcement_area=21.0,
+        horizontal_reinforcement_spacing=200.0,
+        horizontal_fy=485.0,
+        horizontal_anchorage_confirmed=True,
+        horizontal_continuity_confirmed=True,
+    )
+    return replace(base, **changes)
+
+
+class JointWireYieldStrength(unittest.TestCase):
+    """A9: S304-14 5.5 (p47) / S304:24 6.5 (p53): fy of reinforcing wire as
+    specified in CSA G30.3; the Note gives 485 MPa. Above it: blocked."""
+
+    def test_limit_is_485_mpa_in_both_editions(self):
+        for edition in EDITIONS:
+            for fy, expected in ((400.0, "pass"), (485.0, "pass"), (485.5, "blocked"), (600.0, "blocked")):
+                result = calculate_wall(wire(edition, horizontal_fy=fy))
+                self.assertEqual(level(result, "Joint-reinforcement yield strength"), expected, (edition, fy))
+            self.assertEqual(
+                next(c.clause for c in result.checks if c.title == "Joint-reinforcement yield strength"),
+                "5.5" if edition == "S304-14" else "6.5",
+            )
+
+    def test_unreinforced_walls_and_bond_beams(self):
+        # Material rule for any reinforcing wire (unreinforced running bond and stack pattern).
+        for pattern in ("Running bond", "Stack pattern"):
+            result = calculate_wall(wire(wall_type="Unreinforced masonry", bar_count=0, bond_pattern=pattern, horizontal_fy=600.0))
+            self.assertEqual(level(result, "Joint-reinforcement yield strength"), "blocked", pattern)
+        # Bond-beam bars are not wire: no wire check (their fy <= 400 is an input error).
+        bars = calculate_wall(WallInput(horizontal_reinforcement_type="Bond beam bars", horizontal_reinforcement_area=200.0))
+        self.assertIsNone(level(bars, "Joint-reinforcement yield strength"))
+
+
 if __name__ == "__main__":
     unittest.main()

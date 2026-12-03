@@ -2068,6 +2068,25 @@ def _bond_route_clause(wall: WallInput) -> str:
     return "10.10.5 Note 1 / 7.10.5.1" if wall.edition == "S304-14" else "11.10.5 Note 1 / 8.10.5"
 
 
+# A9: S304-14 5.5 (PDF p47) / S304:24 6.5 (p53): "The yield strength, fy, in
+# reinforcing wire shall be as specified in CSA G30.3." Note: the minimum yield
+# strength specified in CSA G30.3 is 485 MPa. A larger design value is blocked;
+# a smaller one is conservative and accepted. (Bars: fy <= 400 MPa, _validate.)
+WIRE_FY_G30_3 = 485.0
+
+
+def _wire_fy_check(wall: WallInput) -> Check:
+    ok = wall.horizontal_fy <= WIRE_FY_G30_3 + 1.0e-9
+    return Check(
+        "pass" if ok else "blocked",
+        "Joint-reinforcement yield strength",
+        f"Wire fy = {wall.horizontal_fy:.0f} MPa; reinforcing wire fy shall be as specified in CSA G30.3, which gives "
+        f"a minimum yield strength of {WIRE_FY_G30_3:.0f} MPa (Note to {'5.5' if wall.edition == 'S304-14' else '6.5'})."
+        + ("" if ok else f" A design value above {WIRE_FY_G30_3:.0f} MPa is not permitted."),
+        "5.5" if wall.edition == "S304-14" else "6.5",
+    )
+
+
 def _urm_dowel_check(
     wall: WallInput,
     sliding: SlidingResult,
@@ -2451,6 +2470,7 @@ def _checks(
                     f"Diameter = {wall.joint_wire_diameter:.2f} mm; permitted range = 3.0 to {joint_limit:.2f} mm.",
                     "12.1.4" if wall.edition == "S304-14" else "13.1.4",
                 )
+                checks.append(_wire_fy_check(wall))
         elif shear.required_horizontal_area is not None and shear.required_horizontal_area > 1.0e-8:
             add(
                 False,
@@ -2506,6 +2526,9 @@ def _checks(
                 f"Diameter = {wall.joint_wire_diameter:.2f} mm; permitted range = 3.0 to {joint_limit:.2f} mm.",
                 "12.1.4" if wall.edition == "S304-14" else "13.1.4",
             )
+            # A9: a material rule for all reinforcing wire (kept blocking for
+            # unreinforced walls, like the 12.1.4 / 13.1.4 size rule above).
+            checks.append(_wire_fy_check(wall))
 
     if wall.bond_pattern == "Stack pattern":
         # C1: 7.10.4 (S304-14 p56-57) / 8.10.4 (S304:24 p63) for unreinforced

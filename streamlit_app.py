@@ -401,7 +401,14 @@ def main() -> None:
         horizontal = st.columns(2)
         av = horizontal[0].number_input("Area Av at each level (mm2)", min_value=0.0, value=0.0, step=1.0, disabled=horizontal_type == "None")
         shear_spacing = horizontal[1].number_input("Vertical spacing s (mm)", min_value=1.0, value=200.0, step=50.0, disabled=horizontal_type == "None")
-        horizontal_fy = st.number_input("Horizontal steel fy (MPa)", min_value=200.0, value=400.0, step=10.0, disabled=horizontal_type == "None")
+        horizontal_fy = st.number_input(
+            "Horizontal steel fy (MPa)",
+            min_value=200.0,
+            value=400.0,
+            step=10.0,
+            disabled=horizontal_type == "None",
+            help="S304-14 5.5 / S304:24 6.5: bond-beam bars fy <= 400 MPa; reinforcing wire fy as specified in CSA G30.3, whose minimum yield strength is 485 MPa (Note). Joint-wire values above 485 MPa are blocked.",
+        )
         horizontal_bar_size = st.selectbox("Bond-beam bar size", list(BAR_AREAS), disabled=horizontal_type != "Bond beam bars")
         joint_wire_diameter = st.number_input("Joint-wire diameter (mm)", min_value=3.0, value=3.65, step=0.05, disabled=horizontal_type != "Joint reinforcement")
         horizontal_anchored = st.checkbox(
