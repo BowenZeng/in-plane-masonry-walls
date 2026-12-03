@@ -116,5 +116,84 @@ class DcsFromOutsideSurface(unittest.TestCase):
             self.assertAlmostEqual(result.detailing.vertical_development_required, expected, places=1)
 
 
+def bond_beam(edition="S304-14", **changes):
+    base = WallInput(
+        edition=edition,
+        horizontal_reinforcement_type="Bond beam bars",
+        horizontal_bar_size="15M",
+        horizontal_reinforcement_area=200.0,
+        horizontal_reinforcement_spacing=200.0,
+        horizontal_anchorage_confirmed=True,
+        horizontal_continuity_confirmed=True,
+    )
+    return replace(base, **changes)
+
+
+class EpoxyCoatedBondBeamBars(unittest.TestCase):
+    """A7: coating factor k2 for bond-beam bars (S304-14 12.4.2.5(b) p100;
+    S304:24 13.4.2.5 b) p114): 1.5 with clear cover < 3 db or clear spacing
+    < 6 db, 1.2 for other epoxy-coated bars; k1 k2 need not exceed 1.7.
+    Clear cover to the cell face = (cell - db)/2, clear spacing = s - db."""
+
+    def test_15m_gets_1_5(self):
+        # 15M, cell 100: clear cover (100 - 16)/2 = 42 < 3 db = 48 -> k2 = 1.5.
+        # dcs + Ktr = 2.5 db = 40 (both editions). k3 = 0.8.
+        # ld = 1.15 x 1.5 x 0.8 x 400 x 200 / (40 x 4.47214) = 110400 / 178.885 = 617.16 mm.
+        # Uncoated: 73600 / 178.885 = 411.44 mm.
+        for edition in EDITIONS:
+            coated = calculate_wall(bond_beam(edition, epoxy_coated_horizontal_bars=True))
+            plain = calculate_wall(bond_beam(edition))
+            self.assertAlmostEqual(coated.detailing.horizontal_development_required, 617.16, places=1)
+            self.assertAlmostEqual(plain.detailing.horizontal_development_required, 411.44, places=1)
+            self.assertIn("k2 = 1.5 (epoxy coated)", trace(coated, "bond-beam ld").equation)
+
+    def test_10m_gets_1_2(self):
+        # 10M (Ab 100, db 11.3): clear cover (100 - 11.3)/2 = 44.35 >= 3 db = 33.9;
+        # clear spacing 200 - 11.3 = 188.7 >= 6 db = 67.8 -> k2 = 1.2.
+        # dcs + Ktr = 2.5 db = 28.25. ld = 1.15 x 1.2 x 0.8 x 400 x 100 / (28.25 x 4.47214)
+        # = 44160 / 126.338 = 349.54 mm (uncoated: 36800 / 126.338 = 291.28 -> 300 mm).
+        for edition in EDITIONS:
+            coated = calculate_wall(bond_beam(edition, horizontal_bar_size="10M", horizontal_reinforcement_area=100.0, epoxy_coated_horizontal_bars=True))
+            plain = calculate_wall(bond_beam(edition, horizontal_bar_size="10M", horizontal_reinforcement_area=100.0))
+            self.assertAlmostEqual(coated.detailing.horizontal_development_required, 349.54, places=1)
+            self.assertAlmostEqual(plain.detailing.horizontal_development_required, 300.0, places=6)
+
+    def test_small_cover_10m_gets_1_5(self):
+        # Cell 70: clear cover (70 - 11.3)/2 = 29.35 < 33.9 -> k2 = 1.5;
+        # S304-14 dcs = min(35, 95, 133.3) = 35 > 28.25, so 28.25 governs in both.
+        # ld = 1.15 x 1.5 x 0.8 x 40000 / 126.338 = 55200 / 126.338 = 436.92 mm.
+        for edition in EDITIONS:
+            result = calculate_wall(
+                bond_beam(edition, horizontal_bar_size="10M", horizontal_reinforcement_area=100.0, least_clear_cell_dimension=70.0, epoxy_coated_horizontal_bars=True)
+            )
+            self.assertAlmostEqual(result.detailing.horizontal_development_required, 436.92, places=1)
+
+    def test_top_bar_product_capped_at_1_7(self):
+        # k1 = 1.3 (more than 300 mm of fresh grout below), k2 = 1.5: k1 k2 = 1.95 -> 1.7.
+        # ld = 1.15 x 1.7 x 0.8 x 400 x 200 / 178.885 = 125120 / 178.885 = 699.45 mm.
+        result = calculate_wall(bond_beam(horizontal_top_bar=True, epoxy_coated_horizontal_bars=True))
+        self.assertAlmostEqual(result.detailing.horizontal_development_required, 699.45, places=1)
+
+    def test_coating_flags_are_independent(self):
+        # The vertical-bar flag does not change bond-beam ld and vice versa.
+        vertical_only = calculate_wall(bond_beam(epoxy_coated_vertical_bars=True))
+        horizontal_only = calculate_wall(bond_beam(epoxy_coated_horizontal_bars=True))
+        self.assertAlmostEqual(vertical_only.detailing.horizontal_development_required, 411.44, places=1)
+        self.assertAlmostEqual(horizontal_only.detailing.vertical_development_required, 411.44, places=1)
+        # Vertical 15M, s = 1200: cover 42 < 48 -> k2 = 1.5 -> 617.16 mm.
+        self.assertAlmostEqual(vertical_only.detailing.vertical_development_required, 617.16, places=1)
+
+    def test_development_check_uses_the_coated_length(self):
+        # 600 mm available: 411.4 passes, 617.2 fails. Vf = 250 kN > Vr without
+        # horizontal steel (S304-14 233.96 kN), so the steel is required (B1) and
+        # the shortfall blocks and removes the steel credit.
+        plain = calculate_wall(bond_beam(factored_shear=250.0))
+        coated = calculate_wall(bond_beam(factored_shear=250.0, epoxy_coated_horizontal_bars=True))
+        self.assertEqual(level(plain, "Bond-beam-bar development"), "pass")
+        self.assertEqual(level(coated, "Bond-beam-bar development"), "blocked")
+        self.assertGreater(plain.shear.steel_resistance, 0.0)
+        self.assertEqual(coated.shear.steel_resistance, 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

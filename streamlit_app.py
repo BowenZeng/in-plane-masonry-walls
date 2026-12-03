@@ -471,6 +471,12 @@ def main() -> None:
             in_situ_grout = st.number_input("In-situ grout strength f'gr (MPa)", min_value=1.0, value=20.0, step=1.0)
             clear_cell = st.number_input("Least clear reinforced-cell dimension (mm)", min_value=1.0, value=100.0, step=5.0)
             epoxy = st.checkbox("Vertical bars are epoxy coated", value=False)
+            epoxy_horizontal = st.checkbox(
+                "Bond-beam bars are epoxy coated",
+                value=False,
+                disabled=horizontal_type != "Bond beam bars",
+                help="S304-14 12.4.2.5(b) / S304:24 13.4.2.5 b): coating factor k2 = 1.5 for epoxy-coated bars with clear cover less than 3 db or clear spacing less than 6 db, otherwise 1.2 (uncoated 1.0); k1 k2 need not exceed 1.7. Clear cover is taken to the face of the bond-beam channel ((least clear cell dimension - db) / 2).",
+            )
             vertical_development = st.number_input("Available vertical development (mm)", min_value=1.0, value=1200.0, step=50.0)
             horizontal_development = st.number_input("Available horizontal development (mm)", min_value=1.0, value=600.0, step=50.0)
             splice_present = st.checkbox("Vertical tension lap splice present", value=False)
@@ -579,6 +585,7 @@ def main() -> None:
         in_situ_grout_strength=float(in_situ_grout),
         least_clear_cell_dimension=float(clear_cell),
         epoxy_coated_vertical_bars=bool(epoxy),
+        epoxy_coated_horizontal_bars=bool(epoxy_horizontal and horizontal_type == "Bond beam bars"),
         available_vertical_development=float(vertical_development),
         available_horizontal_development=float(horizontal_development),
         splice_present=bool(splice_present and reinforced),

@@ -195,6 +195,18 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(checks.loc["Horizontal shear-reinforcement anchorage", "Status"], "PASS")
             self.assertEqual(checks.loc["Anchorage means for bond-beam bars larger than 15M", "Status"], "WARNING")
 
+    def test_epoxy_bond_beam_bars_reach_engine(self):
+        # A7: k2 = 1.5 for a 15M bond-beam bar in a 100 mm cell (12.4.2.5(b) /
+        # 13.4.2.5 b)): ld = 617 mm instead of 411 mm.
+        control(self.app, "selectbox", "Horizontal reinforcement type").select("Bond beam bars")
+        self.run_app()
+        control(self.app, "number_input", "Area Av at each level (mm2)").set_value(200.0)
+        control(self.app, "checkbox", "Bond-beam bars are epoxy coated").set_value(True)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertIn("required = 617 mm", checks.loc["Bond-beam-bar development", "Result"])
+
 
 if __name__ == "__main__":
     unittest.main()

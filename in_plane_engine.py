@@ -154,6 +154,8 @@ class WallInput:
     in_situ_grout_strength: float = 20.0
     least_clear_cell_dimension: float = 100.0
     epoxy_coated_vertical_bars: bool = False
+    # A7: coating factor k2 of 12.4.2.5(b) / 13.4.2.5 b) for bond-beam bars.
+    epoxy_coated_horizontal_bars: bool = False
     available_vertical_development: float = 1200.0
     available_horizontal_development: float = 600.0
     splice_present: bool = False
@@ -827,6 +829,54 @@ def _dcs(
     return value, basis
 
 
+def _development_factors(
+    wall: WallInput,
+    section: SectionProperties,
+    *,
+    horizontal: bool,
+) -> tuple[float, float, float]:
+    """k1, k2, k3 of 12.4.2.5 (S304-14 PDF p100) / 13.4.2.5 (S304:24 p114).
+
+    k1 = 1.3 for horizontal bars with more than 300 mm of fresh grout cast
+    below, else 1.0. k2 (coating) = 1.5 for epoxy-coated reinforcement with
+    clear cover < 3 db or clear spacing between the bars being developed
+    < 6 db, 1.2 for other epoxy-coated reinforcement, 1.0 uncoated; it applies
+    to vertical bars and (A7) to bond-beam bars alike. Clear cover is taken to
+    the face of the grouted cell or bond-beam channel, (least clear cell
+    dimension - db)/2 (the conservative reading, as for vertical bars), and
+    the clear spacing is s - db with one bar per cell or bond-beam level.
+    k3 = 0.8 for 20M and smaller bars, 1.0 for 25M. The product k1 k2 need not
+    exceed 1.7 (applied in _development_length).
+    """
+
+    if horizontal:
+        size = wall.horizontal_bar_size
+        spacing = wall.horizontal_reinforcement_spacing
+        epoxy = wall.epoxy_coated_horizontal_bars
+    else:
+        size = wall.bar_size
+        spacing = section.bar_spacing or wall.length
+        epoxy = wall.epoxy_coated_vertical_bars
+    diameter = BAR_PROPERTIES[size][1]
+    k1 = 1.3 if horizontal and wall.horizontal_top_bar else 1.0
+    if epoxy:
+        clear_cover = max((wall.least_clear_cell_dimension - diameter) / 2.0, 0.0)
+        k2 = 1.5 if clear_cover < 3.0 * diameter or spacing - diameter < 6.0 * diameter else 1.2
+    else:
+        k2 = 1.0
+    k3 = 0.8 if size != "25M" else 1.0
+    return k1, k2, k3
+
+
+def _ld_basis(wall: WallInput, section: SectionProperties, *, horizontal: bool) -> str:
+    k1, k2, k3 = _development_factors(wall, section, horizontal=horizontal)
+    epoxy = wall.epoxy_coated_horizontal_bars if horizontal else wall.epoxy_coated_vertical_bars
+    return (
+        f"1.15 k1 k2 k3 fy Ab / ((dcs + Ktr) sqrt(f'gr)) >= 300 mm; k1 = {k1:.1f}, "
+        f"k2 = {k2:.1f} ({'epoxy coated' if epoxy else 'uncoated'}), k3 = {k3:.1f}, k1 k2 = {min(k1 * k2, 1.7):.2f} (<= 1.7)"
+    )
+
+
 def _development_length(
     wall: WallInput,
     section: SectionProperties,
@@ -839,25 +889,13 @@ def _development_length(
         return None
     if horizontal and wall.horizontal_reinforcement_area <= 0.0:
         return None
-    size = wall.bar_size
-    area, diameter = BAR_PROPERTIES[size]
-    fy = wall.fy
-    spacing = section.bar_spacing or wall.length
-    if horizontal:
-        area, diameter = BAR_PROPERTIES[wall.horizontal_bar_size]
-        fy = wall.horizontal_fy
-        spacing = wall.horizontal_reinforcement_spacing
+    area, diameter = BAR_PROPERTIES[wall.horizontal_bar_size if horizontal else wall.bar_size]
+    fy = wall.horizontal_fy if horizontal else wall.fy
     if area <= 0.0 or diameter <= 0.0:
         return None
     dcs = _dcs(wall, section, horizontal=horizontal)[0]
     denominator = min(dcs, 2.5 * diameter)
-    k1 = 1.3 if horizontal and wall.horizontal_top_bar else 1.0
-    if wall.epoxy_coated_vertical_bars and not horizontal:
-        clear_cover = max((wall.least_clear_cell_dimension - diameter) / 2.0, 0.0)
-        k2 = 1.5 if clear_cover < 3.0 * diameter or spacing - diameter < 6.0 * diameter else 1.2
-    else:
-        k2 = 1.0
-    k3 = 0.8 if (wall.horizontal_bar_size if horizontal else wall.bar_size) != "25M" else 1.0
+    k1, k2, k3 = _development_factors(wall, section, horizontal=horizontal)
     return max(
         1.15
         * min(k1 * k2, 1.7)
@@ -2737,7 +2775,31 @@ def calculate_wall(wall: WallInput) -> WallResult:
             ),
             "2.3 dcs / 12.4.2.3" if wall.edition == "S304-14" else "3.2 dcs / 13.4.2.3",
         ),
-        TraceEntry("vertical ld", f"{detailing.vertical_development_required:.3f}", "mm", "CSA straight deformed-bar development", "12.4.2.3" if wall.edition == "S304-14" else "13.4.2.3"),
+        TraceEntry(
+            "vertical ld",
+            f"{detailing.vertical_development_required:.3f}",
+            "mm",
+            "CSA straight deformed-bar development"
+            + (
+                "; " + _ld_basis(wall, physical_section, horizontal=False)
+                if section.bar_positions or _urm_dowels_entered(wall)
+                else ""
+            ),
+            "12.4.2.3 / 12.4.2.5" if wall.edition == "S304-14" else "13.4.2.3 / 13.4.2.5",
+        ),
+        TraceEntry(
+            "bond-beam ld",
+            "-" if detailing.horizontal_development_required is None else f"{detailing.horizontal_development_required:.3f}",
+            "mm",
+            (
+                "not used: no bond-beam bars"
+                if detailing.horizontal_development_required is None
+                else _ld_basis(wall, physical_section, horizontal=True)
+                + "; dcs "
+                + _dcs(wall, physical_section, horizontal=True)[1]
+            ),
+            "12.4.2.3 / 12.4.2.5" if wall.edition == "S304-14" else "13.4.2.3 / 13.4.2.5",
+        ),
         TraceEntry(
             "seismic basis",
             _seismic_basis(wall),
