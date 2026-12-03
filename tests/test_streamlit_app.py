@@ -168,6 +168,16 @@ class StreamlitRegressionTests(unittest.TestCase):
             checks = self.app.dataframe[index].value.set_index("Check")
             self.assertEqual(checks.loc["Maximum compression resistance", "Status"], "BLOCKED")
 
+    def test_uplift_shows_zero_pd_in_diagonal_shear(self):
+        # Pd is the axial compressive load on the section (S304-14 10.10.2.1;
+        # S304:24 3.2): 0 in diagonal shear under net uplift.
+        control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(-50.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        for edition in ("S304-14", "S304:24"):
+            self.assertEqual(frame.loc["Pd used in diagonal shear", edition], 0.0)
+            self.assertGreater(frame.loc["Shear dead-load compression Pd", edition], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

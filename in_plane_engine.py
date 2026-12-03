@@ -266,6 +266,8 @@ class ShearResult:
     # doubled by 11.10.2.6.3 e). None when not evaluated.
     compression_face_stress: float | None = None
     epsilon_x_doubled: bool | None = None
+    # Pd used in diagonal shear, kN: 0 under net uplift (Pf < 0).
+    diagonal_shear_pd: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1557,7 +1559,14 @@ def _shear_result(
         ratio = 1.0
     fm = section.weighted_fm
     gamma = section.gamma_g
-    pd = pd_kN * 1000.0
+    # Pd under net uplift: Pd is the "axial compressive load on the section
+    # under consideration, based on 0.9 times dead load" (S304-14 10.10.2.1
+    # where-list, PDF p80; S304:24 3.2 symbol Pd, p37). With a net factored
+    # tension (Pf < 0) there is no compressive load on the section, so Pd = 0
+    # in diagonal shear: S304-14 10.10.2.1 and the S304:24 partially grouted
+    # beta of 11.10.2.6.1 (p94). Sliding keeps C = Pf + steel (_sliding_result).
+    pd_used_kN = 0.0 if wall.factored_axial < 0.0 else pd_kN
+    pd = pd_used_kN * 1000.0
     spacing = wall.horizontal_reinforcement_spacing
     horizontal_fy = wall.horizontal_fy
     reinforced = wall.wall_type != "Unreinforced masonry"
@@ -1785,6 +1794,7 @@ def _shear_result(
         resistance_without_horizontal=resistance_without_steel,
         compression_face_stress=face_stress,
         epsilon_x_doubled=epsilon_x_doubled,
+        diagonal_shear_pd=pd_used_kN,
     )
 
 
@@ -2349,7 +2359,13 @@ def _checks(
             "pass",
             "Factored dead-load compression",
             f"Pd = {pd:.2f} kN; calculated wall self-weight = {self_weight:.2f} kN."
-            + (" A direct Pd override is used." if wall.dead_load_compression is not None else " Pd = 0.9(D above + included wall self-weight)."),
+            + (" A direct Pd override is used." if wall.dead_load_compression is not None else " Pd = 0.9(D above + included wall self-weight).")
+            + (
+                " Net uplift (Pf < 0): there is no axial compressive load on the section, so diagonal shear uses Pd = 0 "
+                "and sliding uses C = Pf + phi_s As fy."
+                if wall.factored_axial < 0.0
+                else ""
+            ),
             "7.10 / 10.10" if wall.edition == "S304-14" else "8.10 / 11.10",
         )
     )
@@ -2570,6 +2586,19 @@ def calculate_wall(wall: WallInput) -> WallResult:
         ),
         TraceEntry("self-weight", f"{self_weight:.3f}", "kN", "unit material plus grout volume", "wall-level dead load"),
         TraceEntry("Pd", f"{pd:.3f}", "kN", "0.9(D above + included wall self-weight), unless overridden", diagonal_clause),
+        TraceEntry(
+            "Pd (diagonal shear)",
+            "-" if shear.diagonal_shear_pd is None else f"{shear.diagonal_shear_pd:.3f}",
+            "kN",
+            (
+                "0: net uplift (Pf < 0), no axial compressive load on the section; sliding uses C = Pf + steel"
+                if wall.factored_axial < 0.0
+                else "Pd above (axial compressive load on the section)"
+            ),
+            ("10.10.2.1" if wall.wall_type != "Unreinforced masonry" else "7.10.2.1")
+            if wall.edition == "S304-14"
+            else ("3.2 Pd / 11.10.2.6.1" if wall.wall_type != "Unreinforced masonry" else "3.2 Pd / 8.10.2.1"),
+        ),
         TraceEntry("beta", "-" if shear.beta is None else f"{shear.beta:.6f}", "-", shear.method, diagonal_clause),
         TraceEntry("theta", "-" if shear.theta_degrees is None else f"{shear.theta_degrees:.3f}", "deg", shear.method, diagonal_clause),
         TraceEntry(

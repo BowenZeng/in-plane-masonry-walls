@@ -51,6 +51,8 @@ def _summary(results: dict[str, WallResult]) -> pd.DataFrame:
                 (edition, "Effective area Ae", result.section.area, "mm2"),
                 (edition, "Calculated wall self-weight", result.self_weight, "kN"),
                 (edition, "Shear dead-load compression Pd", result.pd, "kN"),
+                # Pd = 0 in diagonal shear under net uplift (S304-14 10.10.2.1; S304:24 3.2 Pd).
+                (edition, "Pd used in diagonal shear", result.shear.diagonal_shear_pd, "kN"),
                 (edition, "Maximum axial resistance Pr,max", result.axial_cap, "kN"),
                 (edition, "Maximum axial-tension resistance", result.tension_cap, "kN"),
                 (edition, "Moment resistance Mr(Pf)", result.moment_resistance, "kN-m"),
@@ -413,7 +415,12 @@ def main() -> None:
 
         st.header("Factored actions at checked section")
         actions = st.columns(2)
-        pf = actions[0].number_input("Axial load Pf (kN; compression +)", value=200.0, step=10.0)
+        pf = actions[0].number_input(
+            "Axial load Pf (kN; compression +)",
+            value=200.0,
+            step=10.0,
+            help="Under net uplift (Pf < 0) diagonal shear takes Pd = 0, because Pd is the axial compressive load on the section (S304-14 10.10.2.1; S304:24 3.2), and sliding takes C = Pf + phi_s As fy.",
+        )
         mf = actions[1].number_input("In-plane moment Mf (kN-m)", min_value=0.0, value=1000.0, step=50.0, help="Magnitude at the checked section, including applicable secondary effects from the wall analysis.")
         vf = actions[0].number_input("In-plane shear Vf (kN)", min_value=0.0, value=200.0, step=10.0, help="Concurrent shear magnitude at the same section and load combination as Pf and Mf.")
         dead_above = actions[1].number_input("Unfactored dead load above wall D (kN)", min_value=0.0, value=150.0, step=10.0)

@@ -118,16 +118,19 @@ def reference(wall):
     moment_nmm = wall.factored_moment * 1e6
     ratio = min(1, max(0.25, moment_nmm / (shear_n * dv))) if shear_n else 1.0
     av = wall.horizontal_reinforcement_area
+    # Pd is the axial compressive load on the section (S304-14 10.10.2.1 p80;
+    # S304:24 3.2 p37): none under net uplift, so 0 in diagonal shear.
+    pd_shear = 0.0 if wall.factored_axial < 0 else pd
     if wall.edition == "S304-14" or not reinforced:
         vm = 0.16 * (2 - ratio) * (math.sqrt(fm) if wall.edition == "S304-14" else 1)
-        masonry = 0.6 * (vm * thickness * dv + 0.25 * pd * 1000) * gamma
+        masonry = 0.6 * (vm * thickness * dv + 0.25 * pd_shear * 1000) * gamma
         steel = 0.6 * 0.85 * av * 400 * dv / 200 if reinforced else 0
         maximum = 0.4 * 0.6 * math.sqrt(fm) * thickness * dv * gamma
         vr = min(masonry + steel, maximum) / 1000
     else:
         maximum = 0.25 * 0.6 * fm * thickness * dv * gamma
         if partial:
-            beta = 0.16 * (2 - ratio) + 0.25 * pd * 1000 / (math.sqrt(fm) * thickness * dv)
+            beta = 0.16 * (2 - ratio) + 0.25 * pd_shear * 1000 / (math.sqrt(fm) * thickness * dv)
             routes = [(beta, 59), (beta, 59)]
         else:
             minimum = 0.35 * thickness * 200 / 400

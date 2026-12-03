@@ -331,5 +331,71 @@ class EpsilonXDoublingUnderTension(unittest.TestCase):
         self.assertIsNone(result.shear.compression_face_stress)
 
 
+class PdUnderNetUplift(unittest.TestCase):
+    """Pd is the "axial compressive load on the section under consideration,
+    based on 0.9 times dead load" (S304-14 10.10.2.1 where-list, p80; S304:24
+    3.2 symbol, p37). Under net uplift (Pf < 0) there is none, so diagonal
+    shear uses Pd = 0 in both editions; sliding keeps C = Pf + phi_s As fy.
+
+    Textbook Ex 7.4(a) wall: 5000 x 5000 x 190, 15 MPa, Type S, 5-15M,
+    Pd = 227.7 kN, Vf = 200 kN, Mf = 600 kN-m.
+    """
+
+    def setUp(self):
+        self.wall = WallInput(
+            factored_moment=600.0,
+            factored_shear=200.0,
+            dead_load_compression=227.7,
+            horizontal_reinforcement_type="None",
+            horizontal_reinforcement_area=0.0,
+        )
+
+    def test_s304_14_fully_grouted(self):
+        # dv = 4000; Mf/(Vf dv) = 600e6 / (200e3 x 4000) = 0.75;
+        # vm = 0.16 (2 - 0.75) sqrt(7.5) = 0.547723 MPa (10.10.2.3 p81).
+        vm = 0.16 * (2.0 - 0.75) * math.sqrt(7.5)
+        with_pd = 0.6 * (vm * 190.0 * 4000.0 + 0.25 * 227_700.0) / 1000.0  # 283.92 kN
+        without_pd = 0.6 * (vm * 190.0 * 4000.0) / 1000.0  # 249.76 kN
+        self.assertAlmostEqual(with_pd, 283.92, places=2)
+        self.assertAlmostEqual(without_pd, 249.76, places=2)
+        compression = calculate_wall(replace(self.wall, factored_axial=50.0))
+        uplift = calculate_wall(replace(self.wall, factored_axial=-50.0))
+        self.assertAlmostEqual(compression.shear.masonry_resistance, with_pd, places=6)
+        self.assertAlmostEqual(compression.shear.diagonal_shear_pd, 227.7, places=9)
+        self.assertAlmostEqual(uplift.shear.masonry_resistance, without_pd, places=6)
+        self.assertEqual(uplift.shear.diagonal_shear_pd, 0.0)
+        self.assertAlmostEqual(uplift.pd, 227.7, places=9)  # the 0.9D value itself is unchanged
+        self.assertIn("Pd = 0", detail(uplift, "Factored dead-load compression"))
+        self.assertTrue(trace(uplift, "Pd (diagonal shear)").equation.startswith("0: net uplift"))
+        # Sliding (10.10.5.1 p82): C = Pf + phi_s As fy = -50e3 + 0.85 x 1000 x 400
+        # = 290 kN; Vr = phi_m mu C = 0.6 x 1.0 x 290 = 174.0 kN.
+        self.assertAlmostEqual(uplift.sliding.resistance, 0.6 * (-50.0 + 0.85 * 1000.0 * 400.0 / 1000.0), places=9)
+
+    def test_zero_axial_load_keeps_pd(self):
+        # Pf = 0 is not net tension: Pd = 0.9D stays in diagonal shear.
+        result = calculate_wall(replace(self.wall, factored_axial=0.0))
+        self.assertAlmostEqual(result.shear.diagonal_shear_pd, 227.7, places=9)
+
+    def test_s304_24_partially_grouted_beta(self):
+        # Discrete section: 5 grouted cells 200 mm wide (1000 mm x 190) at
+        # f'm 9.0 and 4000 mm of face shells (2 x 36.2 = 72.4 mm) at 12.0 MPa
+        # (Table 4 p147): Ae = 190000 + 289600 = 479600 mm2, f'm,eff =
+        # (190000 x 9 + 289600 x 12) / 479600 = 10.8115 MPa, gamma_g = min(
+        # 479600 / 950000, 0.5) = 0.5. 11.10.2.6.1 (p94): beta = 0.16 (2 -
+        # 0.75) + 0.25 Pd / (sqrt(f'm) t dv); Vm = phi_m beta sqrt(f'm) t dv
+        # gamma_g (11.10.2.2 p93).
+        wall = replace(self.wall, edition="S304:24", wall_type="Partially grouted reinforced masonry")
+        fm = (190_000.0 * 9.0 + 289_600.0 * 12.0) / 479_600.0
+        base = math.sqrt(fm) * 190.0 * 4000.0
+        beta_pd = 0.16 * 1.25 + 0.25 * 227_700.0 / base
+        beta_0 = 0.16 * 1.25
+        compression = calculate_wall(replace(wall, factored_axial=50.0))
+        uplift = calculate_wall(replace(wall, factored_axial=-50.0))
+        self.assertAlmostEqual(compression.shear.beta, beta_pd, places=9)
+        self.assertAlmostEqual(uplift.shear.beta, beta_0, places=12)
+        self.assertAlmostEqual(uplift.shear.masonry_resistance, 0.6 * beta_0 * base * 0.5 / 1000.0, places=6)  # 149.94 kN
+        self.assertAlmostEqual(0.6 * beta_0 * base * 0.5 / 1000.0, 149.937, places=3)
+
+
 if __name__ == "__main__":
     unittest.main()
