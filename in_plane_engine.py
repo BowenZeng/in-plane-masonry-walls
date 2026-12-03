@@ -146,7 +146,9 @@ class WallInput:
     unit_solid_fraction: float = 0.56
     sliding_friction: float = 1.0
     sliding_plane: str = "Base/support joint"
-    uncracked_area_fraction: float = 0.5
+    # A6: Auc/Ae for between-course sliding. None = computed from the section
+    # state at Pf and Mf; an entered value larger than that gives a warning.
+    uncracked_area_fraction: float | None = None
     vertical_bars_developed_at_base: bool = True
     developed_vertical_bar_count: int | None = None
     in_situ_grout_strength: float = 20.0
@@ -263,6 +265,7 @@ class SlidingResult:
     developed_vertical_area: float
     method: str
     uncracked_area_basis: str = ""
+    computed_uncracked_area: float | None = None
 
 
 @dataclass(frozen=True)
@@ -491,7 +494,11 @@ def _validate(wall: WallInput) -> None:
             "A semi-solid concrete block unit has a net area of at least 75% but less than 100% of the gross area "
             "(S304-14 2.2, S304:24 3.1): enter its net-area fraction from 0.75 to below 1.0."
         )
-    if not 0.0 <= wall.uncracked_area_fraction <= 1.0:
+    if wall.uncracked_area_fraction is not None and (
+        isinstance(wall.uncracked_area_fraction, bool)
+        or not isinstance(wall.uncracked_area_fraction, (int, float))
+        or not 0.0 <= wall.uncracked_area_fraction <= 1.0
+    ):
         raise CalculationError("Uncracked area fraction must lie between zero and one.")
     if wall.horizontal_reinforcement_type == "None" and wall.horizontal_reinforcement_area > 0.0:
         raise CalculationError("Choose a horizontal reinforcement type when Av is non-zero.")
@@ -1693,12 +1700,21 @@ def _sliding_result(
     clamping = max(0.0, normal_force + PHI_S * developed_area * wall.fy)
     edition_factor = PHI_M if wall.edition == "S304-14" else 1.0
     reinforced_route = edition_factor * wall.sliding_friction * clamping
-    uncracked_area = wall.uncracked_area_fraction * section.area if normal_force >= 0.0 else 0.0
-    uncracked_basis = (
-        f"entered Auc/Ae = {wall.uncracked_area_fraction:.3f}"
-        if normal_force >= 0.0
-        else "0: net axial tension on the joint"
-    )
+    computed_area: float | None = None
+    if wall.sliding_plane == "Between masonry courses":
+        computed_area, computed_basis = _computed_uncracked_area(wall, section)
+    if normal_force < 0.0:
+        uncracked_area, uncracked_basis = 0.0, "0: net axial tension on the joint"
+    elif wall.uncracked_area_fraction is None:
+        if computed_area is None:
+            uncracked_area, uncracked_basis = 0.0, "not used at the support joint"
+        else:
+            uncracked_area, uncracked_basis = computed_area, "computed: " + computed_basis
+    else:
+        uncracked_area = wall.uncracked_area_fraction * section.area
+        uncracked_basis = f"entered Auc/Ae = {wall.uncracked_area_fraction:.3f}" + (
+            "" if computed_area is None else f" (computed {computed_area:.0f} mm2: {computed_basis})"
+        )
     if wall.flashing_at_section:
         # Engineering judgment (A4): a flashing through the wall is a bond break,
         # so no uncracked shear-bond area is credited across it between courses
@@ -1740,7 +1756,17 @@ def _sliding_result(
         developed_vertical_area=developed_area,
         method=method,
         uncracked_area_basis=uncracked_basis,
+        computed_uncracked_area=computed_area,
     )
+
+
+def _bond_route_clause(wall: WallInput) -> str:
+    """Between-course shear-bond route: 7.10.5.1 / 8.10.5, reached from a
+    reinforced wall through 10.10.5 Note 1 (p81) / 11.10.5 Note 1 (p96)."""
+
+    if wall.wall_type == "Unreinforced masonry":
+        return "7.10.5.1" if wall.edition == "S304-14" else "8.10.5"
+    return "10.10.5 Note 1 / 7.10.5.1" if wall.edition == "S304-14" else "11.10.5 Note 1 / 8.10.5"
 
 
 def _urm_dowel_check(
@@ -1851,6 +1877,23 @@ def _checks(
     )
     if _urm_dowels_entered(wall):
         checks.append(_urm_dowel_check(wall, sliding, detailing, pd))
+    if (
+        sliding.bond_route is not None
+        and wall.uncracked_area_fraction is not None
+        and sliding.computed_uncracked_area is not None
+        and sliding.uncracked_area > sliding.computed_uncracked_area + 1.0e-6
+    ):
+        # A6: the entered Auc is larger than the app's section-state value.
+        checks.append(
+            Check(
+                "warning",
+                "Uncracked shear-bond area Auc",
+                f"Entered Auc = {sliding.uncracked_area:.0f} mm2 ({wall.uncracked_area_fraction:.3f} Ae) exceeds the computed "
+                f"{sliding.computed_uncracked_area:.0f} mm2. The entered value is used; confirm it by your own analysis of "
+                "in-plane and out-of-plane cracking.",
+                _bond_route_clause(wall),
+            )
+        )
 
     if wall.wall_type != "Unreinforced masonry":
         assert section.bar_spacing is not None
@@ -2177,6 +2220,12 @@ def _moment_resistance_at_demand(wall: WallInput, section: SectionProperties) ->
         return _unreinforced_point(wall, section, axial).m
     if axial == -tension_cap:
         return 0.0
+    return section_point_at_c(wall, _solve_neutral_axis(wall, section, axial), section).m
+
+
+def _solve_neutral_axis(wall: WallInput, section: SectionProperties, axial: float) -> float:
+    """Neutral-axis depth c of the strain-compatible section at axial load P."""
+
     lower = 1.0e-9
     upper = wall.length / min(beta_one(s.fm) for s in section.segments)
     while section_point_at_c(wall, upper, section).p < axial:
@@ -2187,7 +2236,48 @@ def _moment_resistance_at_demand(wall: WallInput, section: SectionProperties) ->
             lower = middle
         else:
             upper = middle
-    return section_point_at_c(wall, (lower + upper) / 2.0, section).m
+    return (lower + upper) / 2.0
+
+
+def _computed_uncracked_area(wall: WallInput, section: SectionProperties) -> tuple[float, str]:
+    """Auc of the between-course shear-bond route (A6), from the section state.
+
+    Auc = the uncracked portion of Ae (symbols, S304-14 PDF p29 / S304:24
+    p33; 7.10.5.1 p57 / 8.10.5 p63). The standard gives no method; the app
+    uses the section state at the entered Pf and Mf:
+    * unreinforced, uncracked (linear elastic tension <= phi_m ft, 7.2.4 p50 /
+      8.2.4 p56): Auc = Ae;
+    * unreinforced, cracked (linear elastic, no tension): compressed length
+      3(lw/2 - e), e = Mf/Pf, clipped to [0, lw]; Pf <= 0 gives 0. At
+      e = lw/3 this is lw/2 (textbook Ex 7.11, Auc = 2 tf lw/2);
+    * reinforced: Ae within the neutral-axis depth c of the strain-compatible
+      section at Pf (the state at Mr(Pf)).
+    """
+
+    if wall.factored_axial < 0.0:
+        return 0.0, "0: net axial tension on the joint"
+    p = wall.factored_axial * 1000.0
+    m = wall.factored_moment * 1_000_000.0
+    if wall.wall_type == "Unreinforced masonry":
+        if not wall.unreinforced_precracked and m <= (PHI_M * section.ft + p / section.area) * section.section_modulus + 1.0e-6:
+            return section.area, "uncracked under Pf and Mf (linear elastic tension <= phi_m ft): Auc = Ae"
+        if p <= 0.0:
+            return 0.0, "0: cracked section with Pf = 0"
+        e = m / p
+        compressed = min(max(3.0 * (wall.length / 2.0 - e), 0.0), wall.length)
+        thickness = section.segments[0].effective_thickness
+        return compressed * thickness, (
+            f"cracked, linear elastic with no tension: e = Mf/Pf = {e:.0f} mm, compressed length "
+            f"3(lw/2 - e) = {compressed:.0f} mm (0 to lw), Auc = {compressed:.0f} x {thickness:.1f}"
+        )
+    if wall.factored_axial > _axial_cap(wall, section) + 1.0e-9:
+        return 0.0, "0: Pf exceeds Pr,max, no section solution"
+    c = _solve_neutral_axis(wall, section, wall.factored_axial)
+    area = sum(
+        s.effective_thickness * max(0.0, min(s.x1, c) - s.x0)
+        for s in section.segments
+    )
+    return area, f"compression zone of the strain-compatible section at Pf: c = {c:.0f} mm, Auc = Ae within c"
 
 
 def calculate_wall(wall: WallInput) -> WallResult:
@@ -2290,7 +2380,7 @@ def calculate_wall(wall: WallInput) -> WallResult:
                 if sliding.bond_route is not None
                 else "not used at the support joint"
             ),
-            "7.10.5.1" if wall.edition == "S304-14" else "8.10.5",
+            _bond_route_clause(wall),
         ),
         TraceEntry("Vr,vertical joint", "-" if shear.stack_vertical_resistance is None else f"{shear.stack_vertical_resistance:.3f}", "kN", "stack-pattern vertical joint resistance; checked separately from horizontal Vf", shear_clause + ".4"),
         TraceEntry("vertical ld", f"{detailing.vertical_development_required:.3f}", "mm", "CSA straight deformed-bar development", "12.4.2.3" if wall.edition == "S304-14" else "13.4.2.3"),

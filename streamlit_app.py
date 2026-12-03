@@ -427,7 +427,16 @@ def main() -> None:
             help="From the flashing material (Notes to S304-14 7.10.5.1 and 10.10.5; S304:24 8.10.5 and 11.10.5). The flashing also sets ft = 0 at this section (5.2.1(a) / 6.2.1(a)).",
         )
         sliding_plane = st.selectbox("Sliding plane", ["Base/support joint", "Between masonry courses"])
-        uncracked_fraction = st.number_input("Uncracked effective-area fraction Auc/Ae", min_value=0.0, max_value=1.0, value=0.5, step=0.05, disabled=sliding_plane != "Between masonry courses")
+        uncracked_fraction = st.number_input(
+            "Uncracked effective-area fraction Auc/Ae",
+            min_value=0.0,
+            max_value=1.0,
+            value=None,
+            step=0.05,
+            placeholder="Computed",
+            disabled=sliding_plane != "Between masonry courses",
+            help="Auc is the uncracked part of Ae that provides shear bond (S304-14 7.10.5.1; S304:24 8.10.5). Leave blank to use the computed value: unreinforced walls Ae when uncracked under Pf and Mf, otherwise 3(lw/2 - e) x effective thickness with e = Mf/Pf; reinforced walls the compression zone c at Pf. An entered value larger than the computed one is used but flagged for review.",
+        )
 
         with st.expander("Development, splices, and constructability"):
             in_situ_grout = st.number_input("In-situ grout strength f'gr (MPa)", min_value=1.0, value=20.0, step=1.0)
@@ -535,7 +544,7 @@ def main() -> None:
         unit_solid_fraction=float(semi_solid_fraction) if semi_solid_wall else float(solid_fraction),
         sliding_friction=sliding_friction,
         sliding_plane=sliding_plane,
-        uncracked_area_fraction=float(uncracked_fraction),
+        uncracked_area_fraction=None if uncracked_fraction is None else float(uncracked_fraction),
         vertical_bars_developed_at_base=bool(developed and reinforced),
         developed_vertical_bar_count=developed_count if reinforced and developed else 0,
         in_situ_grout_strength=float(in_situ_grout),

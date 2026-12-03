@@ -138,6 +138,14 @@ class StreamlitRegressionTests(unittest.TestCase):
             checks = self.app.dataframe[index].value.set_index("Check")
             self.assertEqual(checks.loc["Unreinforced-wall base dowels", "Status"], "PASS")
 
+    def test_uncracked_area_defaults_to_computed_value(self):
+        # A6: Auc from the section state unless the designer enters a value.
+        control(self.app, "selectbox", "Sliding plane").select("Between masonry courses")
+        self.run_app()
+        for index in (4, 5):
+            trace = self.app.dataframe[index].value.set_index("Variable")
+            self.assertIn("computed", trace.loc["Auc", "Basis"])
+
     def test_axial_overload_with_oop_input_does_not_crash(self):
         control(self.app, "checkbox", "Linked OOP wall result supplied").set_value(True)
         control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(10000.0)

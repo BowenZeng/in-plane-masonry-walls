@@ -261,5 +261,83 @@ class UnreinforcedBaseDowels(unittest.TestCase):
                 calculate_wall(self.base(urm_dowel_count=value))
 
 
+class UncrackedBondArea(unittest.TestCase):
+    """A6. Auc = uncracked portion of Ae (symbols S304-14 p29 / S304:24 p33;
+    7.10.5.1 p57 / 8.10.5 p63; 10.10.5 Note 1 p81 / 11.10.5 Note 1 p96).
+    Unreinforced: linear elastic, no tension; textbook Ex 7.11 (p97): at
+    e = lw/3 the crack depth is lw/2, so Auc = 2 tf lw / 2."""
+
+    def between(self, **changes):
+        return hollow_3000(sliding_plane="Between masonry courses", dead_load_compression=31.6, **changes)
+
+    def test_unreinforced_cracked_at_e_lw_over_3_gives_half_ae(self):
+        for edition in ("S304-14", "S304:24"):
+            # e = 50 / 50 = 1.0 m = lw/3: compressed length 3(1500 - 1000) = 1500
+            # mm; Auc = 1500 x 72.4 = 108 600 mm2 = 0.5 Ae.
+            result = calculate_wall(self.between(edition=edition, factored_axial=50.0, factored_moment=50.0, unreinforced_precracked=True))
+            self.assertAlmostEqual(result.sliding.uncracked_area, 108_600.0, places=6)
+        # S304-14: 0.16 x 0.6 x sqrt(10) x 108600 + 0.6 x 31600 = 51.93 kN
+        # (the textbook's 48.4 kN uses sqrt(8)).
+        self.assertAlmostEqual(result.sliding.resistance, (0.16 * 0.6 * math.sqrt(12.0) * 108_600 + 31_600) / 1000, places=6)
+
+    def test_unreinforced_uncracked_section_gives_full_ae(self):
+        # 7.2.4: (0.6 x 0.40 + 50000/217200) S = 26.064 + 25.0 = 51.064 kN-m
+        # >= Mf = 50 kN-m: uncracked, Auc = Ae = 217 200 mm2.
+        result = calculate_wall(self.between(factored_axial=50.0, factored_moment=50.0))
+        self.assertAlmostEqual(result.sliding.uncracked_area, 217_200.0, places=6)
+        # Mf = 60 > 51.064: cracked; e = 1200 mm, length 3(1500 - 1200) = 900 mm,
+        # Auc = 900 x 72.4 = 65 160 mm2.
+        cracked = calculate_wall(self.between(factored_axial=50.0, factored_moment=60.0))
+        self.assertAlmostEqual(cracked.sliding.uncracked_area, 65_160.0, places=6)
+        # e = 100 / 20 = 5 m > lw/2: nothing in compression by this model.
+        none = calculate_wall(self.between(factored_axial=20.0, factored_moment=100.0))
+        self.assertEqual(none.sliding.uncracked_area, 0.0)
+        self.assertAlmostEqual(none.sliding.resistance, 0.6 * 31.6, places=9)
+
+    def test_reinforced_uses_the_compression_zone_at_pf(self):
+        # Fully grouted 5000 x 5000 x 190, 5-15M at 100, 1300, ... 4900 mm,
+        # S304-14 f'm = 7.5 MPa (Table 4), beta1 = 0.8. At c = 1000 mm:
+        # masonry 0.85 x 0.6 x 7.5 x 190 x 800 = 581 400 N; bar at 1300:
+        # 0.003 x 300 / 1000 x 200000 = 180 MPa -> 0.85 x 200 x 180 = 30 600 N;
+        # bars at 2500, 3700, 4900 yield: 3 x 0.85 x 200 x 400 = 204 000 N;
+        # bar at 100 in compression, untied, not counted.
+        # P = 581 400 - 30 600 - 204 000 = 346 800 N, so Pf = 346.8 kN gives
+        # c = 1000 mm and Auc = 1000 x 190 = 190 000 mm2.
+        wall = WallInput(
+            sliding_plane="Between masonry courses",
+            factored_axial=346.8,
+            factored_moment=500.0,
+            factored_shear=150.0,
+            dead_load_compression=200.0,
+            vertical_bars_developed_at_base=False,
+        )
+        result = calculate_wall(wall)
+        self.assertAlmostEqual(result.sliding.uncracked_area, 190_000.0, delta=0.5)
+        # 7.10.5.1 by 10.10.5 Note 1: 0.16 x 0.6 x sqrt(7.5) x 190000 + 0.6 x 200000.
+        self.assertAlmostEqual(result.sliding.bond_route, (0.16 * 0.6 * math.sqrt(7.5) * 190_000 + 0.6 * 200_000) / 1000, delta=0.001)
+        # S304:24, f'm = 9 MPa: P(c = 1000) = 0.85 x 0.6 x 9 x 190 x 800 - 30600
+        # - 204000 = 463 080 N.
+        result24 = calculate_wall(replace(wall, edition="S304:24", factored_axial=463.08))
+        self.assertAlmostEqual(result24.sliding.uncracked_area, 190_000.0, delta=0.5)
+        self.assertAlmostEqual(result24.sliding.bond_route, (0.16 * 0.6 * math.sqrt(9.0) * 190_000 + 200_000) / 1000, delta=0.001)
+
+    def test_entered_value_larger_than_computed_is_used_with_a_warning(self):
+        title = "Uncracked shear-bond area Auc"
+        larger = calculate_wall(self.between(factored_axial=50.0, factored_moment=50.0, unreinforced_precracked=True, uncracked_area_fraction=0.8))
+        self.assertAlmostEqual(larger.sliding.uncracked_area, 0.8 * 217_200.0, places=6)
+        self.assertEqual(level(larger, title), "warning")
+        smaller = calculate_wall(self.between(factored_axial=50.0, factored_moment=50.0, unreinforced_precracked=True, uncracked_area_fraction=0.3))
+        self.assertAlmostEqual(smaller.sliding.uncracked_area, 0.3 * 217_200.0, places=6)
+        self.assertIsNone(level(smaller, title))
+        computed = calculate_wall(self.between(factored_axial=50.0, factored_moment=50.0, unreinforced_precracked=True))
+        self.assertIsNone(level(computed, title))
+        self.assertIn("computed", trace(computed, "Auc").equation)
+
+    def test_support_joint_ignores_auc(self):
+        result = calculate_wall(hollow_3000())
+        self.assertIsNone(result.sliding.bond_route)
+        self.assertEqual(trace(result, "Auc").value, "-")
+
+
 if __name__ == "__main__":
     unittest.main()
