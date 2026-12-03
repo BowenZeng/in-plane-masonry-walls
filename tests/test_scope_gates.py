@@ -147,6 +147,33 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             at_1400 = calculate_wall(seismic(edition, horizontal_reinforcement_spacing=1400.0, **BOND_BEAM_15M))
             self.assertEqual(level(at_1400, "Seismic horizontal reinforcement spacing and continuity"), "blocked")
 
+    def test_minimum_ratio_boundaries(self):
+        for edition in ("S304-14", "S304:24"):
+            # Vertical, 10M bars: rho_v = n x 100 / (190 x 5000).
+            # n = 6 -> 0.0632 % < 0.067 %; n = 7 -> 0.0737 % >= 0.067 %.
+            six = calculate_wall(seismic(edition, bar_size="10M", bar_count=6))
+            seven = calculate_wall(seismic(edition, bar_size="10M", bar_count=7))
+            self.assertEqual(level(six, "Seismic minimum vertical reinforcement"), "blocked")
+            self.assertIn("0.063%", detail(six, "Seismic minimum vertical reinforcement"))
+            self.assertEqual(level(seven, "Seismic minimum vertical reinforcement"), "pass")
+            # Horizontal, one 10M bond-beam bar: rho_h = 100 / (190 s).
+            # s = 800 -> 0.0658 % < 0.067 %; s = 780 -> 0.0675 % >= 0.067 %.
+            ten_m = dict(BOND_BEAM_15M, horizontal_bar_size="10M", horizontal_reinforcement_area=100.0)
+            at_800 = calculate_wall(seismic(edition, horizontal_reinforcement_spacing=800.0, **ten_m))
+            at_780 = calculate_wall(seismic(edition, horizontal_reinforcement_spacing=780.0, **ten_m))
+            self.assertEqual(level(at_800, "Seismic minimum horizontal reinforcement"), "blocked")
+            self.assertIn("0.066%", detail(at_800, "Seismic minimum horizontal reinforcement"))
+            self.assertEqual(level(at_780, "Seismic minimum horizontal reinforcement"), "pass")
+
+    def test_vertical_spacing_cap_of_1200(self):
+        # t = 240: 6(t + 10) = 1500 > 1200, so the 1200 mm cap governs.
+        # L = 4300, 4 bars: s = 4100 / 3 = 1366.7 mm > 1200 mm.
+        thick = dict(thickness=240.0, face_shell_thickness=38.6, length=4300.0, bar_count=4)
+        for edition in ("S304-14", "S304:24"):
+            result = calculate_wall(seismic(edition, **thick))
+            self.assertEqual(level(result, "Seismic vertical reinforcement spacing"), "blocked")
+            self.assertIn("= 1200 mm", detail(result, "Seismic vertical reinforcement spacing"))
+
     def test_horizontal_steel_counts_only_when_continuous(self):
         for edition in ("S304-14", "S304:24"):
             wall = seismic(edition, horizontal_reinforcement_spacing=1000.0, **BOND_BEAM_15M)
@@ -198,6 +225,26 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             level(calculate_wall(seismic("S304:24", seismic_conventional_construction=True, **thin)), "Seismic vertical reinforcement spacing"),
             "pass",
         )
+
+    def test_conventional_construction_spacing_applies_below_threshold(self):
+        # 16.5.2(a) / 17.5.2 a) apply to Rd = 1.5 walls at any hazard level.
+        # t = 140: less than min(12 x 150, 2400) = 1800 mm.
+        thin = dict(thickness=140.0, face_shell_thickness=26.0, seismic_conventional_construction=True)
+        for edition in ("S304-14", "S304:24"):
+            four_bars = calculate_wall(seismic(edition, high=False, bar_count=4, **thin))  # s = 1600
+            self.assertEqual(level(four_bars, "Seismic vertical reinforcement spacing"), "pass")
+            clause = next(c.clause for c in four_bars.checks if c.title == "Seismic vertical reinforcement spacing")
+            self.assertEqual(clause, "16.5.2" if edition == "S304-14" else "17.5.2")
+            three_bars = calculate_wall(seismic(edition, high=False, bar_count=3, **thin))  # s = 2400
+            self.assertEqual(level(three_bars, "Seismic vertical reinforcement spacing"), "blocked")
+            # L = 3900, 3 bars: s = 3700 / 2 = 1850 mm, not less than 1800 mm.
+            short = calculate_wall(seismic(edition, high=False, bar_count=3, length=3900.0, **thin))
+            self.assertEqual(level(short, "Seismic vertical reinforcement spacing"), "blocked")
+            cut = calculate_wall(seismic(edition, high=False, bar_count=4, vertical_bars_continuous=False, **thin))
+            self.assertEqual(level(cut, "Seismic vertical reinforcement continuity"), "blocked")
+            # Without the Rd = 1.5 declaration nothing seismic is checked below the threshold.
+            plain = calculate_wall(seismic(edition, high=False, bar_count=3, thickness=140.0, face_shell_thickness=26.0))
+            self.assertIsNone(level(plain, "Seismic vertical reinforcement spacing"))
 
     def test_vertical_seismic_steel_must_be_continuous(self):
         for edition in ("S304-14", "S304:24"):
@@ -345,6 +392,10 @@ class ConstructionConfirmations(unittest.TestCase):
         small = calculate_wall(replace(base, tie_diameter=4.0, ties_in_mortar_joints=True))
         self.assertEqual(level(small, "Tie location (mortar joint or grout)"), "pass")
         self.assertGreater(small.axial_cap, untied.axial_cap)
+        # 5.5 mm tie in a 12 mm joint: limit = min(12 / 2, 5) = 5 mm -> not credited.
+        thick_joint = calculate_wall(replace(base, tie_diameter=5.5, ties_in_mortar_joints=True, mortar_joint_thickness=12.0))
+        self.assertEqual(level(thick_joint, "Tie location (mortar joint or grout)"), "blocked")
+        self.assertIn("5.00 mm", detail(thick_joint, "Tie location (mortar joint or grout)"))
         # 4 mm tie in a 6 mm joint: limit = min(3, 5) = 3 mm -> not credited.
         thin_joint = calculate_wall(replace(base, tie_diameter=4.0, ties_in_mortar_joints=True, mortar_joint_thickness=6.0))
         self.assertEqual(level(thin_joint, "Tie location (mortar joint or grout)"), "blocked")

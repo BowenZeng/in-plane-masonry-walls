@@ -266,7 +266,7 @@ def main() -> None:
             "Conventional construction shear wall (Rd = 1.5)",
             value=False,
             disabled=wall_type == "Unreinforced masonry",
-            help="S304-14 16.5.2 / S304:24 17.5.2 permit a larger vertical seismic-reinforcement spacing than 16.4.5.3 / 17.4.5.3 for conventional construction.",
+            help="S304-14 16.5.2 / S304:24 17.5.2: vertical seismic reinforcement continuous and spaced at less than min(12(t + 10), 2400) mm, or min(6(t + 10), 1200) mm where IEFaSa(0.2) >= 0.75 / SC4. This replaces the 16.4.5.3 / 17.4.5.3 limit and, once ticked, is checked at any hazard level.",
         )
         seismic_sfrs_confirmed = st.checkbox(
             "Clause 16 / 17 SFRS requirements checked separately",

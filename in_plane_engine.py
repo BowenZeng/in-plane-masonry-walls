@@ -806,6 +806,44 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
     applies = _seismic_provisions_apply(wall)
     basis = _seismic_basis(wall)
     threshold = "IEFaSa(0.2) >= 0.35" if s14 else "Seismic Category SC3 or SC4"
+
+    def vertical_spacing_checks() -> None:
+        # 16.4.5.3 (p117) / 17.4.5.3 (p134): s <= min(6(t + 10), 1200) and the
+        # reinforcement continuous, except as permitted by 16.5.2 (p118) /
+        # 17.5.2 (p134) for conventional construction (Rd = 1.5): continuous
+        # and "less than" min(12(t + 10), 2400) for IEFaSa(0.2) < 0.75 (SC1 to
+        # SC3), or min(6(t + 10), 1200) for IEFaSa(0.2) >= 0.75 (SC4).
+        assert section.bar_spacing is not None
+        spacing = section.bar_spacing
+        t_plus = wall.thickness + 10.0
+        general_limit = min(6.0 * t_plus, 1200.0)
+        if wall.seismic_conventional_construction:
+            high = (wall.ie_fa_sa02 or 0.0) >= 0.75 if s14 else wall.seismic_category == "SC4"
+            limit = general_limit if high else min(12.0 * t_plus, 2400.0)
+            ok = spacing < limit - 1.0e-9
+            text = (
+                f"Conventional construction (Rd = 1.5), {basis}: s_v = {spacing:.1f} mm; "
+                f"limit: less than min({'6' if high else '12'}(t + 10), {'1200' if high else '2400'}) = {limit:.0f} mm."
+            )
+            exception = "16.5.2" if s14 else "17.5.2"
+            clause = f"{'16.4.5.3' if s14 else '17.4.5.3'} / {exception}" if applies else exception
+        else:
+            ok = spacing <= general_limit + 1.0e-8
+            text = (
+                f"s_v = {spacing:.1f} mm; limit = min(6(t + 10), 1200) = {general_limit:.0f} mm. "
+                f"Conventional construction (Rd = 1.5) may use the larger limit of {'16.5.2' if s14 else '17.5.2'}."
+            )
+            clause = "16.4.5.3" if s14 else "17.4.5.3"
+        add(ok, "Seismic vertical reinforcement spacing", text, clause)
+        add(
+            wall.vertical_bars_continuous,
+            "Seismic vertical reinforcement continuity",
+            "Vertical bars are continuous over the wall height (laps permitted)."
+            if wall.vertical_bars_continuous
+            else "The vertical seismic reinforcement shall be continuous; the bars are entered as cut off within the height.",
+            clause,
+        )
+
     if applies is None:
         add(
             False,
@@ -839,6 +877,10 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
                 "16.4.5.1" if s14 else "17.4.5.1",
             )
         )
+        if wall.seismic_conventional_construction:
+            # 16.5.2 / 17.5.2 apply to conventional construction shear walls
+            # at any hazard level.
+            vertical_spacing_checks()
     else:
         thickness = wall.thickness
         assert section.bar_spacing is not None
@@ -892,35 +934,7 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
                 f"End vertical bar = {wall.bar_size} ({end_area:.0f} mm2); at least one 15M (200 mm2) equivalent is required around each masonry panel. The top and bottom of the panel are part of the Clause 16 confirmation.",
                 "16.4.5.1",
             )
-        # 16.4.5.3 (p117) / 17.4.5.3 (p134), with the conventional-construction
-        # exception of 16.5.2 (p118) / 17.5.2 (p134), which says "less than".
-        general_limit = min(6.0 * (thickness + 10.0), 1200.0)
-        if wall.seismic_conventional_construction:
-            high = wall.ie_fa_sa02 >= 0.75 if s14 else wall.seismic_category == "SC4"
-            limit = general_limit if high else min(12.0 * (thickness + 10.0), 2400.0)
-            spacing_ok = section.bar_spacing < limit - 1.0e-9
-            spacing_detail = (
-                f"Conventional construction (Rd = 1.5), {basis}: s_v = {section.bar_spacing:.1f} mm; "
-                f"limit: less than {limit:.0f} mm = min({'6' if high else '12'}(t + 10), {'1200' if high else '2400'})."
-            )
-            spacing_clause = "16.4.5.3 / 16.5.2" if s14 else "17.4.5.3 / 17.5.2"
-        else:
-            spacing_ok = section.bar_spacing <= general_limit + 1.0e-8
-            spacing_detail = (
-                f"s_v = {section.bar_spacing:.1f} mm; limit = min(6(t + 10), 1200) = {general_limit:.0f} mm. "
-                "Conventional construction (Rd = 1.5) may use the larger limit of "
-                + ("16.5.2." if s14 else "17.5.2.")
-            )
-            spacing_clause = "16.4.5.3" if s14 else "17.4.5.3"
-        add(spacing_ok, "Seismic vertical reinforcement spacing", spacing_detail, spacing_clause)
-        add(
-            wall.vertical_bars_continuous,
-            "Seismic vertical reinforcement continuity",
-            "Vertical bars are continuous over the wall height (laps permitted)."
-            if wall.vertical_bars_continuous
-            else "The vertical seismic reinforcement shall be continuous; the bars are entered as cut off within the height.",
-            spacing_clause,
-        )
+        vertical_spacing_checks()
         # 16.4.5.4 (p117) / 17.4.5.4 (p134): continuous over the wall length,
         # spacing <= 400 mm (joint reinforcement only) or 1200 mm (bond beams
         # only). The app has one horizontal type at a time, so item (c) does
