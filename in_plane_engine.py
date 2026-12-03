@@ -3,7 +3,8 @@
 The engine is independent of Streamlit.  It covers rectangular, solid wall
 segments without openings for the three public routes in the UI:
 
-* unreinforced hollow concrete masonry;
+* unreinforced concrete block masonry (hollow, fully grouted, full solid or
+  semi-solid units);
 * fully grouted reinforced concrete masonry; and
 * partially grouted reinforced concrete masonry.
 
@@ -74,10 +75,24 @@ _FM_TABLE: dict[Edition, dict[str, dict[float, tuple[float, float]]]] = {
     },
 }
 
+# Unreinforced section conditions. "Solid concrete block unit" covers both full
+# solid (100 % net) and semi-solid (>= 75 % and < 100 % net) units: S304-14
+# 2.2 (PDF p26-27), S304:24 3.1 (p30). The old "Solid units" label is kept as
+# an alias of the full solid condition (audit 2026-12-03, A3).
+URM_HOLLOW = "Hollow ungrouted"
+URM_GROUTED = "Fully grouted hollow"
+URM_FULL_SOLID = "Full solid units (100 % net)"
+URM_SEMI_SOLID = "Semi-solid units (full mortar bedding)"
+URM_CONDITION_ALIASES = {"Solid units": URM_FULL_SOLID}
+
+# Table 5, normal to the bed joints (S304-14 PDF p132; S304:24 p148): hollow,
+# full solid and semi-solid concrete block take the "Concrete brick and block"
+# row; grouted hollow block takes "Grouted hollow block and brick".
 _FT_TABLE = {
-    "Hollow ungrouted": {"Type S": 0.40, "Type N": 0.30},
-    "Fully grouted hollow": {"Type S": 0.65, "Type N": 0.50},
-    "Solid units": {"Type S": 0.40, "Type N": 0.30},
+    URM_HOLLOW: {"Type S": 0.40, "Type N": 0.30},
+    URM_GROUTED: {"Type S": 0.65, "Type N": 0.50},
+    URM_FULL_SOLID: {"Type S": 0.40, "Type N": 0.30},
+    URM_SEMI_SOLID: {"Type S": 0.40, "Type N": 0.30},
 }
 
 
@@ -164,6 +179,12 @@ class WallInput:
     no_toothed_joints_confirmed: bool = False
     lap_bars_same_cell_confirmed: bool = False
     ties_in_mortar_joints: bool = False
+
+    def __post_init__(self) -> None:
+        # Accept the pre-2026-12-03 label "Solid units" as the full solid
+        # condition (A3); results then carry the current label.
+        if isinstance(self.unreinforced_condition, str) and self.unreinforced_condition in URM_CONDITION_ALIASES:
+            object.__setattr__(self, "unreinforced_condition", URM_CONDITION_ALIASES[self.unreinforced_condition])
 
 
 SEISMIC_CATEGORIES = ("SC1", "SC2", "SC3", "SC4")
@@ -450,6 +471,17 @@ def _validate(wall: WallInput) -> None:
             raise CalculationError("Grouted cells overlap; reduce their width or the bar count.")
     if not 0.0 < wall.unit_solid_fraction <= 1.0:
         raise CalculationError("Unit solid fraction must be greater than zero and no greater than 1.0.")
+    if (
+        wall.wall_type == "Unreinforced masonry"
+        and wall.unreinforced_condition == URM_SEMI_SOLID
+        and not 0.75 <= wall.unit_solid_fraction < 1.0
+    ):
+        # Definition "Semi-solid concrete block unit": S304-14 2.2 (PDF p27),
+        # S304:24 3.1 (p30): net area at least 75 %, but less than 100 %.
+        raise CalculationError(
+            "A semi-solid concrete block unit has a net area of at least 75% but less than 100% of the gross area "
+            "(S304-14 2.2, S304:24 3.1): enter its net-area fraction from 0.75 to below 1.0."
+        )
     if not 0.0 <= wall.uncracked_area_fraction <= 1.0:
         raise CalculationError("Uncracked area fraction must lie between zero and one.")
     if wall.horizontal_reinforcement_type == "None" and wall.horizontal_reinforcement_area > 0.0:
@@ -513,11 +545,23 @@ def section_properties(wall: WallInput, method: str | None = None) -> SectionPro
     elif wall.wall_type == "Partially grouted reinforced masonry":
         discrete_segments = _partial_segments(wall, fm_ungrouted, fm_grouted, positions)
     else:
-        if wall.unreinforced_condition == "Hollow ungrouted":
+        if wall.unreinforced_condition == URM_HOLLOW:
             discrete_segments = (
                 Segment(0.0, wall.length, 2.0 * wall.face_shell_thickness, fm_ungrouted, False),
             )
+        elif wall.unreinforced_condition == URM_SEMI_SOLID:
+            # Table 4 dagger note (S304-14 PDF p131; S304:24 p147): semi-solid
+            # units use the effective cross-sectional area with the f'm of the
+            # "Solid units or grouted hollow units" column. With full mortar
+            # bedding the bedded area is the unit net area, Ae = fraction x lw x t
+            # (7.3 p50 / 8.3 p57). Ungrouted, so gamma_g = min(Ae/Ag, 0.5) below
+            # (7.10.2.1 p56 / 8.10.2.1 p62 item b).
+            discrete_segments = (
+                Segment(0.0, wall.length, wall.unit_solid_fraction * wall.thickness, fm_grouted, False),
+            )
         else:
+            # Fully grouted hollow or full solid units: whole thickness, solid/
+            # grouted f'm, gamma_g = 1 (7.10.2.1 / 8.10.2.1 item a).
             discrete_segments = (
                 Segment(0.0, wall.length, wall.thickness, fm_grouted, True),
             )
@@ -654,7 +698,7 @@ def _tension_cap(wall: WallInput, section: SectionProperties) -> float:
 def _wall_self_weight(wall: WallInput, section: SectionProperties) -> float:
     height = wall.height if wall.height_above_section is None else wall.height_above_section
     gross_volume = wall.length * height * wall.thickness * 1.0e-9
-    if wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == "Solid units":
+    if wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == URM_FULL_SOLID:
         mass = gross_volume * wall.masonry_density
     else:
         unit_mass = gross_volume * wall.unit_solid_fraction * wall.masonry_density
@@ -1014,7 +1058,7 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
 # Unreinforced conditions that 7.1.2 (S304-14 p49) / 8.1.2 (S304:24 p55) allow
 # for a column: solid units or grout-filled units. Any new unreinforced
 # condition must be added here only if it is solid or grout-filled.
-URM_COLUMN_CONDITIONS = ("Fully grouted hollow", "Solid units")
+URM_COLUMN_CONDITIONS = (URM_GROUTED, URM_FULL_SOLID)
 
 
 def _column_sized(wall: WallInput) -> bool:
@@ -2083,7 +2127,7 @@ def calculate_wall(wall: WallInput) -> WallResult:
         TraceEntry("f'm,g", f"{section.fm_grouted:.3f}", "MPa", "CSA Table 4 grouted-block value", "Table 4"),
         TraceEntry("f'm,eff", f"{section.weighted_fm:.3f}", "MPa", "sum(f'm,i Ai) / Ae", "Table 4 partial-grout note"),
         TraceEntry("Ae", f"{section.area:.1f}", "mm2", "mortar-bedded area plus grouted void area", f"{flex_clause}.3"),
-        TraceEntry("gamma_g", f"{section.gamma_g:.4f}", "-", "1.0 fully grouted; otherwise min(Ae/Ag, 0.5)", shear_clause),
+        TraceEntry("gamma_g", f"{section.gamma_g:.4f}", "-", "1.0 fully grouted or full solid block; otherwise (hollow, partially grouted, semi-solid) min(Ae/Ag, 0.5)", shear_clause),
         TraceEntry("Pr,max", f"{cap:.3f}", "kN", "0.80 [sum(0.85 phi_m f'm,i Ai) + eligible compression-steel net force]", f"{flex_clause}.4"),
         TraceEntry("Mr(Pf)", "-" if moment_resistance is None else f"{moment_resistance:.3f}", "kN-m", "elastic/cracked section envelope" if wall.wall_type == "Unreinforced masonry" else "strain-compatible P-M curve; reduced arm for squat walls", f"{flex_clause}.2"),
         TraceEntry("dv", f"{shear.effective_depth:.1f}", "mm", "0.8 lw", shear_clause),
@@ -2154,6 +2198,10 @@ __all__ = [
     "SlidingResult",
     "StabilityResult",
     "TraceEntry",
+    "URM_FULL_SOLID",
+    "URM_GROUTED",
+    "URM_HOLLOW",
+    "URM_SEMI_SOLID",
     "WallInput",
     "WallResult",
     "beta_one",

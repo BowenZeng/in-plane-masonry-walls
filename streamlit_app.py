@@ -287,8 +287,18 @@ def main() -> None:
         mortar = material[1].selectbox("Mortar", ["Type S", "Type N"])
         unreinforced_condition = st.selectbox(
             "Unreinforced section condition",
-            ["Hollow ungrouted", "Fully grouted hollow", "Solid units"],
+            [engine.URM_HOLLOW, engine.URM_GROUTED, engine.URM_FULL_SOLID, engine.URM_SEMI_SOLID],
             disabled=wall_type != "Unreinforced masonry",
+            help="S304-14 2.2 / S304:24 3.1: a solid concrete block unit is full solid (100% net area) or semi-solid (at least 75% but less than 100%). Full solid block: gamma_g = 1 (7.10.2.1 / 8.10.2.1). Semi-solid block with full mortar bedding: Ae = net fraction x lw x t with the solid-unit f'm (Table 4 dagger note), gamma_g = min(Ae/Ag, 0.5), ft from the 'Concrete brick and block' row of Table 5.",
+        )
+        semi_solid_fraction = st.number_input(
+            "Semi-solid unit net-area fraction",
+            min_value=0.75,
+            max_value=0.99,
+            value=0.75,
+            step=0.01,
+            disabled=wall_type != "Unreinforced masonry" or unreinforced_condition != engine.URM_SEMI_SOLID,
+            help="Net cross-sectional area / gross area of the semi-solid unit (0.75 to below 1.0; S304-14 2.2, S304:24 3.1). Used for Ae and for the unit self-weight.",
         )
         precracked = st.checkbox("Treat unreinforced wall as cracked under all combinations", value=False, disabled=wall_type != "Unreinforced masonry")
         partial_method = st.selectbox(
@@ -426,7 +436,16 @@ def main() -> None:
         with st.expander("Self-weight material inputs"):
             masonry_density = st.number_input("Masonry material density (kg/m3)", min_value=1.0, value=2100.0, step=50.0)
             grout_density = st.number_input("Grout density (kg/m3)", min_value=1.0, value=2350.0, step=50.0)
-            solid_fraction = st.number_input("Unit solid fraction", min_value=0.01, max_value=1.0, value=0.56, step=0.01)
+            semi_solid_wall = wall_type == "Unreinforced masonry" and unreinforced_condition == engine.URM_SEMI_SOLID
+            solid_fraction = st.number_input(
+                "Unit solid fraction",
+                min_value=0.01,
+                max_value=1.0,
+                value=0.56,
+                step=0.01,
+                disabled=semi_solid_wall,
+                help="Net volume fraction of hollow units for self-weight. For semi-solid units the net-area fraction entered under Masonry is used instead.",
+            )
             height_above = st.number_input("Wall height above checked section (mm)", min_value=0.0, max_value=float(height), value=float(height), step=100.0, help="Use zero at the top joint; enter only the height above an intermediate joint.")
 
     common = dict(
@@ -474,7 +493,7 @@ def main() -> None:
         height_above_section=float(height_above),
         masonry_density=float(masonry_density),
         grout_density=float(grout_density),
-        unit_solid_fraction=float(solid_fraction),
+        unit_solid_fraction=float(semi_solid_fraction) if semi_solid_wall else float(solid_fraction),
         sliding_friction=1.0 if "1.0" in sliding_surface else 0.7,
         sliding_plane=sliding_plane,
         uncracked_area_fraction=float(uncracked_fraction),

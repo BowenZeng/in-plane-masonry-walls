@@ -103,6 +103,19 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(checks.loc["Tie location (mortar joint or grout)", "Status"], "BLOCKED")
             self.assertEqual(checks.loc["Toothed joints in shear wall", "Status"], "PASS")
 
+    def test_semi_solid_units_reach_engine(self):
+        # A3: S304-14 2.2 / S304:24 3.1; Table 4 dagger note; 7.10.2.1 / 8.10.2.1.
+        control(self.app, "selectbox", "Wall type").select("Unreinforced masonry")
+        self.run_app()
+        control(self.app, "selectbox", "Unreinforced section condition").select("Semi-solid units (full mortar bedding)")
+        self.run_app()
+        control(self.app, "number_input", "Semi-solid unit net-area fraction").set_value(0.80)
+        self.run_app()
+        for index in (4, 5):
+            trace = self.app.dataframe[index].value.set_index("Variable")
+            self.assertAlmostEqual(float(trace.loc["gamma_g", "Value"]), 0.5)
+            self.assertAlmostEqual(float(trace.loc["Ae", "Value"]), 0.80 * 5000 * 190)
+
     def test_axial_overload_with_oop_input_does_not_crash(self):
         control(self.app, "checkbox", "Linked OOP wall result supplied").set_value(True)
         control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(10000.0)
