@@ -389,7 +389,20 @@ def main() -> None:
             value=True,
             disabled=not reinforced,
         )
-        developed_count = int(st.number_input("Developed vertical bars at sliding plane", min_value=0, max_value=bar_count if reinforced else 0, value=min(5, bar_count) if reinforced else 0, step=1, disabled=not reinforced or not developed))
+        # B5: the default is every vertical bar (bar_count). The widget has no key,
+        # so a change of bar_count (its value and max_value) gives a new widget
+        # that starts again at the new bar_count.
+        developed_count = int(
+            st.number_input(
+                "Developed vertical bars at sliding plane",
+                min_value=0,
+                max_value=bar_count if reinforced else 0,
+                value=bar_count if reinforced else 0,
+                step=1,
+                disabled=not reinforced or not developed,
+                help="S304-14 10.10.5.1 / S304:24 11.10.5.1: C = Pd plus the factored tensile force at yield (phi_s As fy) of the vertical reinforcement detailed to develop yield on both sides of the sliding plane. Defaults to all vertical bars and follows the number of bars; lower it if some bars are not developed across the plane.",
+            )
+        )
 
         st.header("Horizontal shear reinforcement")
         horizontal_type = st.selectbox(

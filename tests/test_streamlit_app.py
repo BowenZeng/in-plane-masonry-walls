@@ -253,6 +253,33 @@ class StreamlitRegressionTests(unittest.TestCase):
         for edition in ("S304-14", "S304:24"):
             self.assertEqual(frame.loc["Required joint-wire lap (Class B)", edition], 780.0)
 
+    def test_developed_bars_at_sliding_plane_follow_bar_count(self):
+        # B5: C = Pd + phi_s As fy of the vertical bars developed on both sides
+        # of the sliding plane (S304-14 10.10.5.1, PDF p81-82; S304:24 11.10.5.1
+        # and symbol C, p96 / p33). The UI default is every bar, not min(5, n).
+        # Default wall: self-weight = 5 x 5 x 0.19 m3 x (0.56 x 2100 + 0.44 x 2350)
+        # kg/m3 x 9.81 = 102.980 kN; Pd = 0.9 (150 + 102.980) = 227.682 kN.
+        # 10-15M: phi_s As fy = 0.85 x 10 x 200 x 400 = 680.000 kN, C = 907.682 kN.
+        # S304-14: Vr = phi_m mu C = 0.6 x 1.0 x 907.682 = 544.609 kN.
+        # S304:24: Vr = mu C = 907.682 kN.
+        bars = control(self.app, "number_input", "Developed vertical bars at sliding plane")
+        self.assertEqual(bars.value, 5)
+        control(self.app, "number_input", "Number of bars").set_value(10)
+        self.run_app()
+        self.assertEqual(control(self.app, "number_input", "Developed vertical bars at sliding plane").value, 10)
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertAlmostEqual(frame.loc["Sliding shear resistance", "S304-14"], 544.609, places=2)
+        self.assertAlmostEqual(frame.loc["Sliding shear resistance", "S304:24"], 907.682, places=2)
+        # The designer can still lower it; 3 bars: C = 227.682 + 204 = 431.682 kN.
+        control(self.app, "number_input", "Developed vertical bars at sliding plane").set_value(3)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertAlmostEqual(frame.loc["Sliding shear resistance", "S304-14"], 0.6 * 431.682, places=2)
+        # A new bar count starts again at that count.
+        control(self.app, "number_input", "Number of bars").set_value(7)
+        self.run_app()
+        self.assertEqual(control(self.app, "number_input", "Developed vertical bars at sliding plane").value, 7)
+
     def test_terminated_bars_need_the_cutoff_rules(self):
         # A5: continuing 15M bars need ld + max(d, 12 db) = 411.44 + 4900 =
         # 5311.44 mm (12.4.8.4 / 13.4.8.4); the minimum vertical steel must be
