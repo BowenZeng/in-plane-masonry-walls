@@ -195,5 +195,116 @@ class EpoxyCoatedBondBeamBars(unittest.TestCase):
         self.assertEqual(coated.shear.steel_resistance, 0.0)
 
 
+def tied(edition="S304-14", **changes):
+    """Fully grouted default wall (5000 x 5000 x 190, 5-15M at s = 1200) with
+    tied compression steel credited: 3.65 mm ties at 150 mm <= min(16 db,
+    48 tie diameters = 175.2, t = 190) (12.2.1 / 13.2.1), arrangement confirmed."""
+
+    base = WallInput(
+        edition=edition,
+        compression_reinforcement_tied=True,
+        tie_arrangement_confirmed=True,
+        tie_diameter=3.65,
+        tie_spacing=150.0,
+    )
+    return replace(base, **changes)
+
+
+class CompressionDevelopmentAndLap(unittest.TestCase):
+    """A8: where tied compression steel is credited, the bars are also
+    developed in compression (S304-14 12.4.1.1 p98, 12.4.3.1-12.4.3.2 p100;
+    S304:24 13.4.1.1 p113, 13.4.3.1-13.4.3.2 p114) and spliced in compression
+    (S304-14 12.5.5.1, 12.5.5.4 p105; S304:24 13.5.5.1 p120, 13.5.5.4 p121)."""
+
+    def test_20m_compression_development_governs_at_high_grout_strength(self):
+        # 20M (db 19.5, Ab 300), f'gr 50, fy 400.
+        # Tension: dcs + Ktr = 2.5 db = 48.75 (cell/2 = 50 and t/2 = 95 are larger).
+        #   ld = 1.15 x 0.8 x 400 x 300 / (48.75 x sqrt 50) = 110400 / 344.715 = 320.26 mm.
+        # Compression: ldb = max(0.24 x 19.5 x 400 / 7.07107 = 264.74, 0.044 x 19.5 x 400 = 343.2)
+        #   = 343.2 mm >= 200 -> ld = 343.2 mm.
+        # Available 330 mm: tension passes, compression fails.
+        for edition in EDITIONS:
+            result = calculate_wall(tied(edition, bar_size="20M", in_situ_grout_strength=50.0, available_vertical_development=330.0))
+            self.assertAlmostEqual(result.detailing.vertical_tension_development, 320.26, places=1)
+            self.assertAlmostEqual(result.detailing.vertical_compression_development, 343.2, places=6)
+            self.assertAlmostEqual(result.detailing.vertical_development_required, 343.2, places=6)
+            self.assertEqual(level(result, "Vertical-bar development at critical section"), "pass")
+            self.assertEqual(level(result, "Vertical-bar compression development"), "blocked")
+            untied = calculate_wall(replace(result.wall, compression_reinforcement_tied=False))
+            self.assertIsNone(untied.detailing.vertical_compression_development)
+            self.assertIsNone(level(untied, "Vertical-bar compression development"))
+            self.assertAlmostEqual(untied.detailing.vertical_development_required, 320.26, places=1)
+
+    def test_15m_compression_development_at_20_mpa(self):
+        # 15M, f'gr 20: ldb = max(0.24 x 16 x 400 / 4.47214 = 343.47, 0.044 x 16 x 400 = 281.6)
+        # = 343.47 mm; tension ld = 411.44 mm governs.
+        result = calculate_wall(tied())
+        self.assertAlmostEqual(result.detailing.vertical_compression_development, 343.47, places=1)
+        self.assertAlmostEqual(result.detailing.vertical_development_required, 411.44, places=1)
+        self.assertEqual(level(result, "Vertical-bar compression development"), "pass")
+
+    def test_class_a_lap_fails_compression_lap(self):
+        # 15M Class A, f'gr 20: tension lap = max(300, 1.0 x 411.44) = 411.44 mm.
+        # Compression lap = max(0.073 x 400 x 16 = 467.2, 300) = 467.2 mm.
+        # Ties: two legs 2 x pi x 3.65^2 / 4 = 20.93 mm2 < 0.0015 x 190 x 150 = 42.75 mm2,
+        # so no 0.83 factor. Provided 450 mm: tension passes, compression fails.
+        for edition in EDITIONS:
+            result = calculate_wall(
+                tied(edition, splice_present=True, splice_class="A", class_a_splice_confirmed=True, provided_lap_length=450.0)
+            )
+            self.assertAlmostEqual(result.detailing.tension_lap_required, 411.44, places=1)
+            self.assertAlmostEqual(result.detailing.compression_lap_required, 467.2, places=6)
+            self.assertFalse(result.detailing.compression_lap_confined)
+            self.assertAlmostEqual(result.detailing.lap_required, 467.2, places=6)
+            self.assertEqual(level(result, "Class A tension lap splice"), "pass")
+            self.assertEqual(level(result, "Compression lap splice"), "blocked")
+            self.assertIn("no 0.83 factor", detail(result, "Compression lap splice"))
+
+    def test_class_b_lap_at_30_mpa_fails_compression_lap(self):
+        # 15M Class B, f'gr 30: tension ld = 73600 / (40 x 5.47723) = 335.94 mm;
+        # Class B = 1.3 x 335.94 = 436.72 mm < compression lap 467.2 mm.
+        result = calculate_wall(tied(in_situ_grout_strength=30.0, splice_present=True, provided_lap_length=450.0))
+        self.assertAlmostEqual(result.detailing.tension_lap_required, 436.72, places=1)
+        self.assertAlmostEqual(result.detailing.lap_required, 467.2, places=6)
+        self.assertEqual(level(result, "Class B tension lap splice"), "pass")
+        self.assertEqual(level(result, "Compression lap splice"), "blocked")
+
+    def test_confining_ties_allow_0_83(self):
+        # 6 mm ties at 100 mm (<= min(16 x 16 = 256, 48 x 6 = 288, 190)): two legs =
+        # 2 x 28.274 = 56.55 mm2 >= 0.0015 x 190 x 100 = 28.5 mm2 -> 0.83 x 467.2 = 387.78 mm.
+        # The Class A tension lap of 411.44 mm then governs.
+        result = calculate_wall(
+            tied(tie_diameter=6.0, tie_spacing=100.0, splice_present=True, splice_class="A", class_a_splice_confirmed=True, provided_lap_length=420.0)
+        )
+        self.assertAlmostEqual(result.detailing.compression_lap_required, 387.776, places=2)
+        self.assertTrue(result.detailing.compression_lap_confined)
+        self.assertAlmostEqual(result.detailing.lap_required, 411.44, places=1)
+        self.assertEqual(level(result, "Compression lap splice"), "pass")
+
+    def test_0_83_applies_to_the_printed_12_5_5_1_length(self):
+        # 10M: 0.073 x 400 x 11.3 = 329.96 mm; x 0.83 = 273.87 mm (as printed, the
+        # factor multiplies the 12.5.5.1 length). The Class A tension lap is 300 mm.
+        result = calculate_wall(
+            tied(bar_size="10M", tie_diameter=6.0, tie_spacing=100.0, splice_present=True, splice_class="A", class_a_splice_confirmed=True)
+        )
+        self.assertAlmostEqual(result.detailing.compression_lap_required, 273.867, places=2)
+        self.assertAlmostEqual(result.detailing.lap_required, 300.0, places=6)
+
+    def test_uncredited_ties_add_no_compression_rules(self):
+        # Ties not confirmed: compression steel is not credited, so only the
+        # tension lap and the tension ld apply.
+        result = calculate_wall(
+            tied(tie_arrangement_confirmed=False, splice_present=True, splice_class="A", class_a_splice_confirmed=True, provided_lap_length=450.0)
+        )
+        self.assertIsNone(result.detailing.compression_lap_required)
+        self.assertAlmostEqual(result.detailing.lap_required, 411.44, places=1)
+        self.assertIsNone(level(result, "Compression lap splice"))
+
+    def test_same_cell_limit_follows_the_governing_lap(self):
+        # 12.5.2.2 / 13.5.2.2: min(lap / 5, 150) with the governing lap 467.2 -> 93 mm.
+        result = calculate_wall(tied(splice_present=True, splice_class="A", class_a_splice_confirmed=True, provided_lap_length=500.0))
+        self.assertIn("= 93 mm apart", detail(result, "Lapped bars in the same cell"))
+
+
 if __name__ == "__main__":
     unittest.main()

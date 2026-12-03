@@ -207,6 +207,23 @@ class StreamlitRegressionTests(unittest.TestCase):
             checks = self.app.dataframe[index].value.set_index("Check")
             self.assertIn("required = 617 mm", checks.loc["Bond-beam-bar development", "Result"])
 
+    def test_credited_tied_steel_needs_the_compression_lap(self):
+        # A8: 15M Class A lap 450 mm >= tension lap 411 mm but < compression lap
+        # 0.073 x 400 x 16 = 467 mm (12.5.5.1 / 13.5.5.1).
+        control(self.app, "checkbox", "Credit tied compression reinforcement").set_value(True)
+        self.run_app()
+        control(self.app, "number_input", "Tie spacing (mm)").set_value(150.0)
+        control(self.app, "checkbox", "Tie hooks, placement, and lateral support of bars confirmed").set_value(True)
+        control(self.app, "checkbox", "Vertical tension lap splice present").set_value(True)
+        self.run_app()
+        control(self.app, "selectbox", "Splice class").select("A")
+        control(self.app, "number_input", "Provided lap length (mm)").set_value(450.0)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Class A tension lap splice", "Status"], "PASS")
+            self.assertEqual(checks.loc["Compression lap splice", "Status"], "BLOCKED")
+
 
 if __name__ == "__main__":
     unittest.main()

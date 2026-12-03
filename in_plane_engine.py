@@ -294,6 +294,14 @@ class DetailingResult:
     vertical_clearance_limit: float
     vertical_bar_diameter: float
     horizontal_bar_diameter: float | None
+    # A8: vertical_development_required and lap_required above are the
+    # governing values; the parts below show where they come from. The
+    # compression values are None unless tied compression steel is credited.
+    vertical_tension_development: float | None = None
+    vertical_compression_development: float | None = None
+    tension_lap_required: float | None = None
+    compression_lap_required: float | None = None
+    compression_lap_confined: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -907,17 +915,82 @@ def _development_length(
     )
 
 
+def _compression_steel_credited(wall: WallInput) -> bool:
+    """Tied vertical bars are credited in compression (Pr,max and the P-M curve)."""
+
+    return wall.wall_type != "Unreinforced masonry" and _ties_qualify(wall)
+
+
+def _compression_development_length(wall: WallInput) -> float:
+    """ld of deformed bars in compression (A8).
+
+    12.4.3.1 / 12.4.3.2 (S304-14 PDF p100) and 13.4.3.1 / 13.4.3.2 (S304:24
+    p114): ld = ldb x modification factors, not less than 200 mm, with
+    ldb = 0.24 db fy / sqrt(f'gr), not less than 0.044 db fy. The optional
+    12.4.3.3 / 13.4.3.3 reduction (As required / As provided, >= 0.6) is not
+    taken (conservative). Required on each side of the section by 12.4.1.1 /
+    13.4.1.1 (p98 / p113) where the bars are credited in compression.
+    """
+
+    diameter = BAR_PROPERTIES[wall.bar_size][1]
+    basic = max(0.24 * diameter * wall.fy / math.sqrt(wall.in_situ_grout_strength), 0.044 * diameter * wall.fy)
+    return max(basic, 200.0)
+
+
+def _compression_tie_area(wall: WallInput) -> tuple[float, float]:
+    """(effective tie area, 0.0015 t s) for 12.5.5.4 / 13.5.5.4.
+
+    Two tie legs perpendicular to t (one closed tie around the bar) are
+    counted, at the entered tie diameter and spacing.
+    """
+
+    legs = 2.0 * math.pi * wall.tie_diameter ** 2 / 4.0
+    return legs, 0.0015 * wall.thickness * wall.tie_spacing
+
+
+def _compression_lap_length(wall: WallInput) -> tuple[float, bool]:
+    """Compression lap splice length (A8) and whether the 0.83 factor applies.
+
+    12.5.5.1 (S304-14 PDF p105) / 13.5.5.1 (S304:24 p120): not less than
+    0.073 fy db, or (0.133 fy - 24) db for fy > 400 MPa, or 300 mm.
+    12.5.5.4 / 13.5.5.4 (p105 / p121): in tied compression members, where the
+    ties throughout the lap have an effective area >= 0.0015 t s (tie legs
+    perpendicular to t), the 12.5.5.1 length may be multiplied by 0.83. As
+    printed, the 0.83 multiplies the 12.5.5.1 length including its 300 mm
+    floor; the tension lap (>= 300 mm) still applies alongside it.
+    """
+
+    diameter = BAR_PROPERTIES[wall.bar_size][1]
+    basic = 0.073 * wall.fy * diameter if wall.fy <= 400.0 else (0.133 * wall.fy - 24.0) * diameter
+    lap = max(basic, 300.0)
+    area, needed = _compression_tie_area(wall)
+    confined = area >= needed - 1.0e-9
+    return (0.83 * lap if confined else lap), confined
+
+
 def _detailing_result(
     wall: WallInput,
     section: SectionProperties,
 ) -> DetailingResult:
-    vertical_ld = _development_length(wall, section, horizontal=False) or 0.0
+    tension_ld = _development_length(wall, section, horizontal=False) or 0.0
     horizontal_ld = _development_length(wall, section, horizontal=True)
-    lap_required = (
-        max(300.0, vertical_ld * (1.0 if wall.splice_class == "A" else 1.3))
+    # A8: where tied compression steel is credited, the bars must also be
+    # developed (12.4.3 / 13.4.3) and spliced (12.5.5 / 13.5.5) in compression.
+    compression = _compression_steel_credited(wall)
+    compression_ld = _compression_development_length(wall) if compression else None
+    vertical_ld = max(tension_ld, compression_ld or 0.0)
+    # 12.5.4.2 (S304-14 p105) / 13.5.4.2 (S304:24 p120): tension lap >= 300 mm
+    # and 1.0 ld (Class A) or 1.3 ld (Class B), ld the tension length.
+    tension_lap = (
+        max(300.0, tension_ld * (1.0 if wall.splice_class == "A" else 1.3))
         if wall.splice_present
         else None
     )
+    compression_lap: float | None = None
+    confined: bool | None = None
+    if wall.splice_present and compression:
+        compression_lap, confined = _compression_lap_length(wall)
+    lap_required = None if tension_lap is None else max(tension_lap, compression_lap or 0.0)
     _, vertical_diameter = BAR_PROPERTIES[wall.bar_size]
     horizontal_diameter = None
     if wall.horizontal_reinforcement_type == "Joint reinforcement":
@@ -933,6 +1006,11 @@ def _detailing_result(
         vertical_clearance_limit=wall.least_clear_cell_dimension / 2.0,
         vertical_bar_diameter=vertical_diameter,
         horizontal_bar_diameter=horizontal_diameter,
+        vertical_tension_development=tension_ld,
+        vertical_compression_development=compression_ld,
+        tension_lap_required=tension_lap,
+        compression_lap_required=compression_lap,
+        compression_lap_confined=confined,
     )
 
 
@@ -2166,11 +2244,25 @@ def _checks(
             "12.1.3" if wall.edition == "S304-14" else "13.1.3",
         )
         add(
-            wall.available_vertical_development >= detailing.vertical_development_required - 1.0e-8,
+            wall.available_vertical_development >= (detailing.vertical_tension_development or 0.0) - 1.0e-8,
             "Vertical-bar development at critical section",
-            f"Available = {wall.available_vertical_development:.0f} mm; required = {detailing.vertical_development_required:.0f} mm.",
+            f"Available = {wall.available_vertical_development:.0f} mm; required = {(detailing.vertical_tension_development or 0.0):.0f} mm (tension).",
             "12.4.2.3" if wall.edition == "S304-14" else "13.4.2.3",
         )
+        s14 = wall.edition == "S304-14"
+        if detailing.vertical_compression_development is not None:
+            # A8: 12.4.1.1 (S304-14 p98) / 13.4.1.1 (S304:24 p113): the calculated
+            # compression in the credited tied bars is developed on each side of
+            # the section, ld per 12.4.3 (p100) / 13.4.3 (p114).
+            diameter = BAR_PROPERTIES[wall.bar_size][1]
+            add(
+                wall.available_vertical_development >= detailing.vertical_compression_development - 1.0e-8,
+                "Vertical-bar compression development",
+                f"Tied compression steel is credited. Available = {wall.available_vertical_development:.0f} mm; required = "
+                f"max(0.24 db fy / sqrt(f'gr) = {0.24 * diameter * wall.fy / math.sqrt(wall.in_situ_grout_strength):.0f}, "
+                f"0.044 db fy = {0.044 * diameter * wall.fy:.0f}, 200) = {detailing.vertical_compression_development:.0f} mm.",
+                "12.4.1.1 / 12.4.3" if s14 else "13.4.1.1 / 13.4.3",
+            )
         if wall.splice_present and detailing.lap_required is not None:
             if wall.splice_class == "A":
                 add(
@@ -2180,11 +2272,28 @@ def _checks(
                     "12.5.4.1" if wall.edition == "S304-14" else "13.5.4.1 / Table 11",
                 )
             add(
-                wall.provided_lap_length >= detailing.lap_required - 1.0e-8,
+                wall.provided_lap_length >= (detailing.tension_lap_required or 0.0) - 1.0e-8,
                 f"Class {wall.splice_class} tension lap splice",
-                f"Provided = {wall.provided_lap_length:.0f} mm; required = {detailing.lap_required:.0f} mm.",
+                f"Provided = {wall.provided_lap_length:.0f} mm; required = {(detailing.tension_lap_required or 0.0):.0f} mm.",
                 "12.5.4.2" if wall.edition == "S304-14" else "13.5.4.2",
             )
+            if detailing.compression_lap_required is not None:
+                # A8: 12.5.5.1 / 12.5.5.4 (S304-14 p105); 13.5.5.1 (p120) /
+                # 13.5.5.4 (p121).
+                diameter = BAR_PROPERTIES[wall.bar_size][1]
+                tie_area, tie_needed = _compression_tie_area(wall)
+                add(
+                    wall.provided_lap_length >= detailing.compression_lap_required - 1.0e-8,
+                    "Compression lap splice",
+                    f"Tied compression steel is credited. Provided = {wall.provided_lap_length:.0f} mm; required = "
+                    f"max(0.073 fy db = {0.073 * wall.fy * diameter:.0f}, 300)"
+                    + (
+                        f" x 0.83 = {detailing.compression_lap_required:.0f} mm (two tie legs = {tie_area:.1f} mm2 >= 0.0015 t s = {tie_needed:.1f} mm2)."
+                        if detailing.compression_lap_confined
+                        else f" = {detailing.compression_lap_required:.0f} mm (two tie legs = {tie_area:.1f} mm2 < 0.0015 t s = {tie_needed:.1f} mm2, so no 0.83 factor)."
+                    ),
+                    "12.5.5.1 / 12.5.5.4" if s14 else "13.5.5.1 / 13.5.5.4",
+                )
         add(
             wall.vertical_bars_continuous
             or wall.available_termination_extension >= detailing.termination_extension_required - 1.0e-8,
@@ -2777,15 +2886,45 @@ def calculate_wall(wall: WallInput) -> WallResult:
         ),
         TraceEntry(
             "vertical ld",
-            f"{detailing.vertical_development_required:.3f}",
+            f"{(detailing.vertical_tension_development or 0.0):.3f}",
             "mm",
-            "CSA straight deformed-bar development"
+            "CSA straight deformed-bar development in tension"
             + (
                 "; " + _ld_basis(wall, physical_section, horizontal=False)
                 if section.bar_positions or _urm_dowels_entered(wall)
                 else ""
             ),
             "12.4.2.3 / 12.4.2.5" if wall.edition == "S304-14" else "13.4.2.3 / 13.4.2.5",
+        ),
+        TraceEntry(
+            "vertical ld (compression)",
+            "-" if detailing.vertical_compression_development is None else f"{detailing.vertical_compression_development:.3f}",
+            "mm",
+            (
+                "not used: tied compression steel not credited"
+                if detailing.vertical_compression_development is None
+                else "max(0.24 db fy / sqrt(f'gr), 0.044 db fy, 200 mm); required with the tension ld because tied compression steel is credited"
+            ),
+            "12.4.3" if wall.edition == "S304-14" else "13.4.3",
+        ),
+        TraceEntry(
+            "lap required",
+            "-" if detailing.lap_required is None else f"{detailing.lap_required:.3f}",
+            "mm",
+            (
+                "no lap splice entered"
+                if detailing.lap_required is None
+                else f"Class {wall.splice_class} tension lap = {detailing.tension_lap_required:.1f}"
+                + (
+                    ""
+                    if detailing.compression_lap_required is None
+                    else f"; compression lap = {detailing.compression_lap_required:.1f}"
+                    + (" (x 0.83, ties >= 0.0015 t s)" if detailing.compression_lap_confined else "")
+                    + "; governing = larger"
+                )
+            ),
+            ("12.5.4.2" if wall.edition == "S304-14" else "13.5.4.2")
+            + ("" if detailing.compression_lap_required is None else (" / 12.5.5" if wall.edition == "S304-14" else " / 13.5.5")),
         ),
         TraceEntry(
             "bond-beam ld",

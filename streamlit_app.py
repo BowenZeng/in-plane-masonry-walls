@@ -364,7 +364,12 @@ def main() -> None:
             "End bar to wall end (mm)", min_value=1.0, value=100.0, step=10.0, disabled=not reinforced
         )
         fy = st.number_input("Steel yield strength fy (MPa)", min_value=200.0, max_value=400.0, value=400.0, step=10.0, disabled=not reinforced and not dowel_inputs)
-        compression_tied = st.checkbox("Credit tied compression reinforcement", value=False, disabled=not reinforced)
+        compression_tied = st.checkbox(
+            "Credit tied compression reinforcement",
+            value=False,
+            disabled=not reinforced,
+            help="When the ties qualify (12.2 / 13.2), the bars are credited in compression and are then also checked for compression development (S304-14 12.4.3 / S304:24 13.4.3: max(0.24 db fy / sqrt(f'gr), 0.044 db fy, 200 mm)) and, at a lap splice, the compression lap (12.5.5.1 / 13.5.5.1: max(0.073 fy db, 300 mm), x 0.83 where two tie legs give at least 0.0015 t s, 12.5.5.4 / 13.5.5.4).",
+        )
         ties = st.columns(2)
         tie_diameter = ties[0].number_input("Tie diameter (mm)", min_value=3.0, value=3.65, step=0.05, disabled=not compression_tied)
         tie_spacing = ties[1].number_input("Tie spacing (mm)", min_value=1.0, value=200.0, step=25.0, disabled=not compression_tied)
