@@ -235,6 +235,22 @@ class StreamlitRegressionTests(unittest.TestCase):
             checks = self.app.dataframe[index].value.set_index("Check")
             self.assertEqual(checks.loc["Joint-reinforcement yield strength", "Status"], "BLOCKED")
 
+    def test_joint_wire_class_b_lap_is_computed(self):
+        # A10: deformed wire 390 mm, smooth wire 780 mm (10.15.3 / 11.15.3,
+        # 12.5.4.2 / 13.5.4.2, f'gr = 10 MPa for Type S mortar).
+        control(self.app, "selectbox", "Horizontal reinforcement type").select("Joint reinforcement")
+        self.run_app()
+        control(self.app, "number_input", "Area Av at each level (mm2)").set_value(21.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        for edition in ("S304-14", "S304:24"):
+            self.assertEqual(frame.loc["Required joint-wire lap (Class B)", edition], 390.0)
+        control(self.app, "checkbox", "Joint wire is deformed (knurled)").set_value(False)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        for edition in ("S304-14", "S304:24"):
+            self.assertEqual(frame.loc["Required joint-wire lap (Class B)", edition], 780.0)
+
 
 if __name__ == "__main__":
     unittest.main()

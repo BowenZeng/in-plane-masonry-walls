@@ -165,6 +165,10 @@ class WallInput:
     vertical_bars_continuous: bool = True
     available_termination_extension: float = 5000.0
     joint_wire_diameter: float = 3.65
+    # A10: joint wire spliced with a Class B lap (10.15.3 / 11.15.3).
+    # Deformed (knurled) wire; smooth wire doubles ld (12.4.2.2 / 13.4.2.2).
+    joint_wire_deformed: bool = True
+    provided_wire_lap: float = 400.0
     mortar_joint_thickness: float = 10.0
     base_connection_confirmed: bool = False
     top_connection_confirmed: bool = False
@@ -302,6 +306,10 @@ class DetailingResult:
     tension_lap_required: float | None = None
     compression_lap_required: float | None = None
     compression_lap_confined: bool | None = None
+    # A10: joint wire ld and Class B lap; None without joint reinforcement or
+    # where the standard gives no f'gr for the mortar (Type N).
+    joint_wire_development: float | None = None
+    joint_wire_lap_required: float | None = None
 
 
 @dataclass(frozen=True)
@@ -400,6 +408,7 @@ def _validate(wall: WallInput) -> None:
         "available vertical development": wall.available_vertical_development,
         "available horizontal development": wall.available_horizontal_development,
         "provided lap length": wall.provided_lap_length,
+        "provided joint-wire lap length": wall.provided_wire_lap,
         "masonry density": wall.masonry_density,
         "grout density": wall.grout_density,
     }
@@ -915,6 +924,67 @@ def _development_length(
     )
 
 
+# 12.4.1.3 (S304-14 PDF p98) / 13.4.1.3 (S304:24 p113): in lieu of more
+# detailed information, f'gr = 10 MPa for wire reinforcement in Type S mortar.
+WIRE_MORTAR_FGR_TYPE_S = 10.0
+
+
+def _joint_wire_lap(wall: WallInput) -> tuple[float | None, float | None, str]:
+    """Joint-wire ld and Class B lap (A10): (ld, lap, basis).
+
+    10.15.3 (S304-14 PDF p85) / 11.15.3 (S304:24 p100): wire in the mortar
+    joints counts as horizontal reinforcement where continuous and spliced to
+    Clause 12 / 13 with a Class B lap. 12.5.4.2 (p105) / 13.5.4.2 (p120): lap
+    >= the greater of 300 mm and 1.3 ld. ld from 12.4.2.3 (p99) / 13.4.2.3
+    (p113) with f'gr = 10 MPa for Type S mortar (12.4.1.3 / 13.4.1.3), k1 = 1.0
+    (no grout cast below a wire in a mortar joint), k2 = 1.0 (uncoated),
+    k3 = 0.8 (deformed wire), Ktr = 0, dcs = the smaller of tf/2 (wire centred
+    on the face-shell bed) and 2/3 of the side-wire spacing t - tf, with
+    (dcs + Ktr) <= 2.5 db; ld >= 300 mm (12.4.2.1 / 13.4.2.1). Smooth wire:
+    2.0 x that length (12.4.2.2 / 13.4.2.2). No f'gr is given for Type N
+    mortar, so the lap cannot be computed (None).
+    """
+
+    if wall.horizontal_reinforcement_type != "Joint reinforcement":
+        return None, None, "no joint reinforcement"
+    s14 = wall.edition == "S304-14"
+    if wall.mortar_type != "Type S":
+        return None, None, (
+            f"{'12.4.1.3' if s14 else '13.4.1.3'} gives f'gr = 10 MPa for wire in Type S mortar only; for "
+            f"{wall.mortar_type} mortar the wire development needs more detailed information (outside this app's scope)"
+        )
+    diameter = wall.joint_wire_diameter
+    area = math.pi * diameter ** 2 / 4.0
+    dcs = min(wall.face_shell_thickness / 2.0, 2.0 * (wall.thickness - wall.face_shell_thickness) / 3.0)
+    term = min(dcs, 2.5 * diameter)
+    deformed_ld = max(
+        1.15 * 1.0 * 1.0 * 0.8 * wall.horizontal_fy * area / (term * math.sqrt(WIRE_MORTAR_FGR_TYPE_S)),
+        300.0,
+    )
+    ld = deformed_ld if wall.joint_wire_deformed else 2.0 * deformed_ld
+    lap = max(300.0, 1.3 * ld)
+    basis = (
+        f"{'deformed' if wall.joint_wire_deformed else 'smooth'} wire d = {diameter:.2f} mm (Ab = {area:.2f} mm2), "
+        f"fy = {wall.horizontal_fy:.0f} MPa, f'gr = 10 MPa (Type S mortar), dcs + Ktr = min(tf/2, 2(t - tf)/3, 2.5 db) = {term:.2f} mm, "
+        f"k1 k2 k3 = 0.8: ld = max(1.15 x 0.8 fy Ab / ((dcs + Ktr) sqrt(f'gr)), 300) = {deformed_ld:.0f} mm"
+        + ("" if wall.joint_wire_deformed else f", x 2 for smooth wire = {ld:.0f} mm")
+        + f"; Class B lap = max(300, 1.3 ld) = {lap:.0f} mm"
+    )
+    return ld, lap, basis
+
+
+def _joint_wire_lap_ok(wall: WallInput) -> bool:
+    lap = _joint_wire_lap(wall)[1]
+    return lap is not None and wall.provided_wire_lap >= lap - 1.0e-8
+
+
+def _joint_wire_lap_detail(wall: WallInput) -> str:
+    ld, lap, basis = _joint_wire_lap(wall)
+    if lap is None:
+        return f"Provided lap = {wall.provided_wire_lap:.0f} mm; the required lap cannot be computed: {basis}."
+    return f"Provided lap = {wall.provided_wire_lap:.0f} mm; required = {lap:.0f} mm ({basis})."
+
+
 def _compression_steel_credited(wall: WallInput) -> bool:
     """Tied vertical bars are credited in compression (Pr,max and the P-M curve)."""
 
@@ -1011,6 +1081,8 @@ def _detailing_result(
         tension_lap_required=tension_lap,
         compression_lap_required=compression_lap,
         compression_lap_confined=confined,
+        joint_wire_development=_joint_wire_lap(wall)[0],
+        joint_wire_lap_required=_joint_wire_lap(wall)[1],
     )
 
 
@@ -1056,6 +1128,10 @@ def _horizontal_area_credited(wall: WallInput, section: SectionProperties) -> fl
             return 0.0
     elif wall.horizontal_reinforcement_type == "Joint reinforcement":
         if not 3.0 <= wall.joint_wire_diameter <= min(5.0, wall.mortar_joint_thickness / 2.0):
+            return 0.0
+        # A10: counted only where spliced with a Class B lap (10.15.3 /
+        # 11.15.3, 12.5.4.2 / 13.5.4.2).
+        if not _joint_wire_lap_ok(wall):
             return 0.0
     else:
         return 0.0
@@ -2471,6 +2547,26 @@ def _checks(
                     "12.1.4" if wall.edition == "S304-14" else "13.1.4",
                 )
                 checks.append(_wire_fy_check(wall))
+                # A10: Class B lap (10.15.3 p85 / 11.15.3 p100). Blocking where
+                # the wire is required for in-plane shear (B1); otherwise the
+                # wire is not counted and the result is information only.
+                lap_ok = _joint_wire_lap_ok(wall)
+                lap_text = _joint_wire_lap_detail(wall)
+                if lap_ok:
+                    lap_level: CheckLevel = "pass"
+                elif steel_required:
+                    lap_level = "blocked"
+                else:
+                    lap_level = "warning"
+                    lap_text += (
+                        f" Not required for in-plane shear (Vf = {wall.factored_shear:.2f} kN <= Vr without horizontal steel = "
+                        f"{(shear.resistance_without_horizontal or 0.0):.2f} kN), so the wire is not counted as horizontal "
+                        f"reinforcement. The Note to {'12.5.4.2' if s14 else '13.5.4.2'} suggests laps of at least 150 mm "
+                        "(knurled) or 300 mm (smooth) for wire used only for crack control."
+                    )
+                checks.append(
+                    Check(lap_level, "Joint-reinforcement Class B lap", lap_text, "10.15.3 / 12.5.4.2" if s14 else "11.15.3 / 13.5.4.2")
+                )
         elif shear.required_horizontal_area is not None and shear.required_horizontal_area > 1.0e-8:
             add(
                 False,
@@ -2529,6 +2625,17 @@ def _checks(
             # A9: a material rule for all reinforcing wire (kept blocking for
             # unreinforced walls, like the 12.1.4 / 13.1.4 size rule above).
             checks.append(_wire_fy_check(wall))
+            if stack:
+                # A10: the stack-pattern wire must be continuous (7.10.4 /
+                # 8.10.4), i.e. spliced to Clause 12 / 13; the Class B lap of
+                # 10.15.3 / 11.15.3 is used (Class A eligibility, 12.5.4.1 /
+                # 13.5.4.1, is not established for wire).
+                add(
+                    _joint_wire_lap_ok(wall),
+                    "Joint-reinforcement Class B lap",
+                    _joint_wire_lap_detail(wall),
+                    "7.10.4 / 12.5.4.2" if wall.edition == "S304-14" else "8.10.4 / 13.5.4.2",
+                )
 
     if wall.bond_pattern == "Stack pattern":
         # C1: 7.10.4 (S304-14 p56-57) / 8.10.4 (S304:24 p63) for unreinforced
@@ -2961,6 +3068,13 @@ def calculate_wall(wall: WallInput) -> WallResult:
                 + _dcs(wall, physical_section, horizontal=True)[1]
             ),
             "12.4.2.3 / 12.4.2.5" if wall.edition == "S304-14" else "13.4.2.3 / 13.4.2.5",
+        ),
+        TraceEntry(
+            "joint-wire lap",
+            "-" if detailing.joint_wire_lap_required is None else f"{detailing.joint_wire_lap_required:.3f}",
+            "mm",
+            _joint_wire_lap(wall)[2],
+            "10.15.3 / 12.4.1.3 / 12.4.2 / 12.5.4.2" if wall.edition == "S304-14" else "11.15.3 / 13.4.1.3 / 13.4.2 / 13.5.4.2",
         ),
         TraceEntry(
             "seismic basis",

@@ -346,5 +346,74 @@ class JointWireYieldStrength(unittest.TestCase):
         self.assertIsNone(level(bars, "Joint-reinforcement yield strength"))
 
 
+class JointWireClassBLap(unittest.TestCase):
+    """A10: wire counts as horizontal reinforcement only where spliced with a
+    Class B lap (S304-14 10.15.3 p85 / S304:24 11.15.3 p100): lap >= max(300,
+    1.3 ld) (12.5.4.2 p105 / 13.5.4.2 p120). ld by 12.4.2.3 / 13.4.2.3 with
+    f'gr = 10 MPa for Type S mortar (12.4.1.3 p98 / 13.4.1.3 p113), k3 = 0.8,
+    ld >= 300 mm (12.4.2.1 / 13.4.2.1); smooth wire 2 x (12.4.2.2 p99 /
+    13.4.2.2 p113).
+
+    3.65 mm wire, fy 485: Ab = pi x 3.65^2 / 4 = 10.4635 mm2; dcs = min(tf/2 =
+    18.1, 2(190 - 36.2)/3 = 102.5) = 18.1 > 2.5 db = 9.125, so 9.125 governs.
+    ld = 1.15 x 0.8 x 485 x 10.4635 / (9.125 x sqrt 10) = 4668.8 / 28.856
+    = 161.8 -> 300 mm. Class B lap = 1.3 x 300 = 390 mm; smooth: 2 x 300 = 600
+    -> 780 mm.
+    """
+
+    # Vf = 250 kN > Vr without horizontal steel (S304-14 233.96 kN, S304:24
+    # 33.8 kN), so the wire is required for in-plane shear (B1).
+    REQUIRED = dict(factored_shear=250.0)
+
+    def test_deformed_and_smooth_lap_lengths(self):
+        for edition in EDITIONS:
+            deformed = calculate_wall(wire(edition))
+            smooth = calculate_wall(wire(edition, joint_wire_deformed=False))
+            self.assertAlmostEqual(deformed.detailing.joint_wire_development, 300.0, places=6)
+            self.assertAlmostEqual(deformed.detailing.joint_wire_lap_required, 390.0, places=6)
+            self.assertAlmostEqual(smooth.detailing.joint_wire_development, 600.0, places=6)
+            self.assertAlmostEqual(smooth.detailing.joint_wire_lap_required, 780.0, places=6)
+            self.assertEqual(trace(deformed, "joint-wire lap").value, "390.000")
+
+    def test_short_lap_blocks_required_wire_and_removes_credit(self):
+        for edition in EDITIONS:
+            ok = calculate_wall(wire(edition, provided_wire_lap=390.0, **self.REQUIRED))
+            short = calculate_wall(wire(edition, provided_wire_lap=380.0, **self.REQUIRED))
+            self.assertEqual(level(ok, "Joint-reinforcement Class B lap"), "pass")
+            self.assertGreater(ok.shear.steel_resistance, 0.0)
+            self.assertEqual(level(short, "Joint-reinforcement Class B lap"), "blocked")
+            self.assertEqual(short.shear.steel_resistance, 0.0)
+            # Smooth wire with the default 400 mm lap (< 780 mm).
+            smooth = calculate_wall(wire(edition, joint_wire_deformed=False, **self.REQUIRED))
+            self.assertEqual(level(smooth, "Joint-reinforcement Class B lap"), "blocked")
+
+    def test_unneeded_wire_short_lap_is_information(self):
+        # S304-14, Vf = 100 kN <= Vr without steel (233.96 kN): warning, not counted.
+        result = calculate_wall(wire(provided_wire_lap=200.0, factored_shear=100.0))
+        self.assertEqual(level(result, "Joint-reinforcement Class B lap"), "warning")
+        self.assertEqual(result.shear.steel_resistance, 0.0)
+        self.assertIn("150 mm", detail(result, "Joint-reinforcement Class B lap"))
+
+    def test_type_n_mortar_has_no_wire_development_value(self):
+        # 12.4.1.3 / 13.4.1.3 give f'gr only for Type S mortar: outside scope.
+        for edition in EDITIONS:
+            result = calculate_wall(wire(edition, mortar_type="Type N", **self.REQUIRED))
+            self.assertIsNone(result.detailing.joint_wire_lap_required)
+            self.assertEqual(level(result, "Joint-reinforcement Class B lap"), "blocked")
+            self.assertIn("Type S mortar only", detail(result, "Joint-reinforcement Class B lap"))
+            self.assertEqual(result.shear.steel_resistance, 0.0)
+
+    def test_unreinforced_stack_pattern_wire_needs_the_lap(self):
+        # 7.10.4 / 8.10.4: continuous wire at <= 400 mm; Class B lap used.
+        for edition in EDITIONS:
+            base = wire(edition, wall_type="Unreinforced masonry", bar_count=0, bond_pattern="Stack pattern", factored_shear=20.0)
+            self.assertEqual(level(calculate_wall(base), "Joint-reinforcement Class B lap"), "pass")
+            short = calculate_wall(replace(base, provided_wire_lap=300.0))
+            self.assertEqual(level(short, "Joint-reinforcement Class B lap"), "blocked")
+            self.assertEqual(level(short, "Stack-pattern head-joint reinforcement"), "blocked")
+            running = calculate_wall(replace(base, bond_pattern="Running bond", provided_wire_lap=300.0))
+            self.assertIsNone(level(running, "Joint-reinforcement Class B lap"))
+
+
 if __name__ == "__main__":
     unittest.main()

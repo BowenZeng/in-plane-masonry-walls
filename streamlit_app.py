@@ -72,6 +72,8 @@ def _summary(results: dict[str, WallResult]) -> pd.DataFrame:
                 (edition, "Shear theta", result.shear.theta_degrees, "deg"),
                 (edition, "Required horizontal area", result.shear.required_horizontal_area, "mm2"),
                 (edition, "Required vertical development", result.detailing.vertical_development_required, "mm"),
+                # A10: Class B lap of joint wire (10.15.3 / 11.15.3, 12.5.4.2 / 13.5.4.2).
+                (edition, "Required joint-wire lap (Class B)", result.detailing.joint_wire_lap_required, "mm"),
                 (edition, "Combined in-plane plus OOP utilization", result.stability.combined_utilization, "-"),
             ]
         )
@@ -411,6 +413,21 @@ def main() -> None:
         )
         horizontal_bar_size = st.selectbox("Bond-beam bar size", list(BAR_AREAS), disabled=horizontal_type != "Bond beam bars")
         joint_wire_diameter = st.number_input("Joint-wire diameter (mm)", min_value=3.0, value=3.65, step=0.05, disabled=horizontal_type != "Joint reinforcement")
+        wire_inputs = st.columns(2)
+        joint_wire_deformed = wire_inputs[0].checkbox(
+            "Joint wire is deformed (knurled)",
+            value=True,
+            disabled=horizontal_type != "Joint reinforcement",
+            help="S304-14 12.4.2.1 Note / S304:24 13.4.2.1 Note: deformed wire has knurled deformations; hot-dip galvanizing can remove them. Smooth wire needs 2.0 times the deformed-wire ld (12.4.2.2 / 13.4.2.2).",
+        )
+        wire_lap = wire_inputs[1].number_input(
+            "Provided joint-wire lap (mm)",
+            min_value=1.0,
+            value=400.0,
+            step=10.0,
+            disabled=horizontal_type != "Joint reinforcement",
+            help="S304-14 10.15.3 / S304:24 11.15.3: joint wire counts as horizontal reinforcement only where spliced with a Class B lap, max(300 mm, 1.3 ld) (12.5.4.2 / 13.5.4.2), with ld from 12.4.2.3 / 13.4.2.3 and f'gr = 10 MPa for Type S mortar (12.4.1.3 / 13.4.1.3): 390 mm for deformed wire, 780 mm for smooth wire. No f'gr is given for Type N mortar.",
+        )
         horizontal_anchored = st.checkbox(
             "Horizontal reinforcement anchored at both wall ends (hook around end bar or mechanical anchorage)",
             value=False,
@@ -423,7 +440,7 @@ def main() -> None:
                 "listed means. The rule applies where the steel is required for in-plane shear (10.15.1.4 / 11.15.1.4)."
             ),
         )
-        horizontal_continuous = st.checkbox("Horizontal reinforcement continuous along wall and at top", value=False, disabled=horizontal_type == "None", help="For design joint reinforcement, confirm full anchorage, Class B splices and corner/intersection detailing.")
+        horizontal_continuous = st.checkbox("Horizontal reinforcement continuous along wall and at top", value=False, disabled=horizontal_type == "None", help="For joint reinforcement, confirm continuity with prefabricated corner and intersection pieces (S304-14 10.15.3 / S304:24 11.15.3); the Class B lap is checked from the provided joint-wire lap.")
         horizontal_top_bar = st.checkbox("More than 300 mm fresh grout below horizontal bar", value=False, disabled=horizontal_type != "Bond beam bars")
         shear_method = st.selectbox("S304:24 shear method", ["Use lower of simplified and general", "Simplified", "General"])
         grout_type = st.selectbox("Grout type for general shear", ["Coarse", "Fine"])
@@ -607,6 +624,8 @@ def main() -> None:
         vertical_bars_continuous=bool(bars_continuous),
         available_termination_extension=float(termination_extension),
         joint_wire_diameter=float(joint_wire_diameter),
+        joint_wire_deformed=bool(joint_wire_deformed),
+        provided_wire_lap=float(wire_lap),
         mortar_joint_thickness=float(mortar_joint),
         base_connection_confirmed=bool(base_connection),
         top_connection_confirmed=bool(top_connection),
