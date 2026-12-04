@@ -1961,6 +1961,11 @@ def _shear_result(
             )
 
         if section.grouted_length_fraction < 1.0 - 1.0e-8:
+            # 11.10.2.5 a) (new PDF p96): for partially grouted regions "beta
+            # shall be taken as that specified in Clause 11.10.2.6.1". The June
+            # 2025 errata corrected this reference (the first April 2024 print
+            # said 11.10.2.6.2, which is ze). The 11.10.2.6.1 equation was
+            # already used here, so no number changes.
             beta_simplified = beta_general = 0.16 * (2.0 - ratio) + 0.25 * pd / (
                 math.sqrt(fm) * wall.thickness * dv
             )

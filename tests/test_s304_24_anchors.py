@@ -193,7 +193,9 @@ class PartiallyGroutedShearTests(unittest.TestCase):
         # Area-weighted f'm = (190 000 x 9 + 289 600 x 12) / 479 600 = 10.811510 MPa.
         # 11.10.2.2 (p93): gamma_g = Ae/Ag = 479 600 / 950 000 = 0.5048, not more than 0.5 -> 0.5.
         # dv = 4000; Mf/(Vf dv) = 1000 / (200 x 4) = 1.25 -> 1.0 (11.10.2.6.1 where-list, p94).
-        # 11.10.2.5 a) -> 11.10.2.6.1 (p94): beta = 0.16 (2 - 1.0) + 0.25 x 193 000 / (sqrt(10.81151) x 190 x 4000)
+        # 11.10.2.5 a) (new PDF p96) sends partially grouted regions to 11.10.2.6.1 for beta (the June 2025
+        # errata corrected this reference; the first April 2024 print said 11.10.2.6.2, which is ze).
+        # 11.10.2.6.1 (new PDF p96): beta = 0.16 (2 - 1.0) + 0.25 x 193 000 / (sqrt(10.81151) x 190 x 4000)
         #   = 0.16 + 0.0193081 = 0.1793081.
         # Vm = 0.6 x 0.1793081 x 3.288086 x 190 x 4000 x 0.5 = 134 424.4 N.
         # theta1 = 59 deg (11.10.2.5, 11.10.2.6.4): dv cot 59 = 2403.44 mm; 15M bond beams at 800 mm:

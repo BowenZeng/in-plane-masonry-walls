@@ -51,8 +51,10 @@ Misprints / ambiguities noticed (implemented as printed unless stated):
   S304-24 8.10.2.3 (new PDF p63): the first April 2024 print had vm = 0.16(2 - Mf/(Vf dv)) WITHOUT
           sqrt(f'm).  The June 2025 errata added sqrt(f'm) (delta mark in the margin of the current
           print), and that is what is implemented.  apply_errata=False gives the first print.
-  S304-24 11.10.2.5 a) (p94): partially grouted beta "as specified in Clause 11.10.2.6.2" - beta is in
-          11.10.2.6.1 (11.10.2.6.2 is ze).
+  S304-24 11.10.2.5 a) (new PDF p96): the first April 2024 print sent the partially grouted beta to
+          "Clause 11.10.2.6.2" (which is ze).  The June 2025 errata corrected the reference to
+          11.10.2.6.1, where the beta equation is.  That is what was implemented from the start, so no
+          number changes.
   S304-24 8.10.4, 8.10.5 (p63), 11.10.4, 11.10.5.1 (p96), 17.11.10 (p144): friction terms printed WITHOUT
           phi_m (S304-14 has phi_m mu C).  Consistent in five places, so implemented as printed; it raises
           friction resistance by 1/0.6 relative to S304-14.
@@ -481,7 +483,8 @@ def shear_vr(edition, L, H, t, unit, mortar, grout, Pd, Pf, Mf, Vf, Av, s, fyh, 
             else:
                 raise ValueError("method must be 'simplified' or 'general'")
         else:
-            # partially grouted: 11.10.2.5 a) -> 11.10.2.6.1 (printed reference "11.10.2.6.2" is a misprint)
+            # partially grouted: 11.10.2.5 a) -> 11.10.2.6.1 (new PDF p96; the June 2025 errata corrected
+            # the reference, which read "11.10.2.6.2" in the first April 2024 print)
             beta = 0.16 * (2.0 - ratio) + 0.25 * Pd_N / (math.sqrt(fm) * t * dv)    # 11.10.2.6.1 (p94)
             theta = 59.0                                                     # 11.10.2.5 / 11.10.2.6.4
         beta = max(beta, 0.0)
