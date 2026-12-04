@@ -22,7 +22,8 @@ is missing. Progress (one line per finished mutant) goes to stderr; the table go
 
 History: M01-M18 are the audit's 18 mutants (8 of them survived the suite at commit c8f8f1e). The other
 ids are the 2026-12-03 audit findings; each fix group checked its own mutants while it worked, and they
-are collected here so later changes keep them caught.
+are collected here so later changes keep them caught. C4-01, C4-02 and E1-01 to E1-07 belong to the
+S304:24 June 2025 errata (8.10.2.3 with sqrt(f'm)): C4-02 puts back the vm of the first April 2024 print.
 
 Excluded as equivalent (cannot change any result): B1 "steel_required = ... is not False" -> "is True";
 horizontal_steel_required is None only for unreinforced walls, which never reach that code.
@@ -179,6 +180,24 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("C4-02", ENGINE, "S304:24 URM vm without sqrt(f'm), as in the first April 2024 print (8.10.2.3, June 2025 errata)",
      '            vm = 0.16 * (2.0 - ratio) * math.sqrt(fm)\n            method = "S304:24 unreinforced',
      '            vm = 0.16 * (2.0 - ratio)\n            method = "S304:24 unreinforced'),
+    # ---- S304:24 June 2025 errata: 8.10.2.3 vm with sqrt(f'm); 8.10.2.1 upper limit; Mf/(Vf dv) limits --
+    ("E1-01", ENGINE, "S304:24 URM vm with f'm instead of sqrt(f'm) (8.10.2.3)",
+     '            vm = 0.16 * (2.0 - ratio) * math.sqrt(fm)\n            method = "S304:24 unreinforced',
+     '            vm = 0.16 * (2.0 - ratio) * fm\n            method = "S304:24 unreinforced'),
+    ("E1-02", ENGINE, "upper limit 0.4 phi_m sqrt(f'm) t dv gamma_g not applied (7.10.2.1, 10.10.2.1 / 8.10.2.1)",
+     "        resistance = min(uncapped, maximum)\n", "        resistance = uncapped\n"),
+    ("E1-03", ENGINE, "upper-limit coefficient 0.40 -> 0.50 (7.10.2.1, 10.10.2.1 / 8.10.2.1)",
+     "            0.40\n            * PHI_M\n            * math.sqrt(fm)", "            0.50\n            * PHI_M\n            * math.sqrt(fm)"),
+    ("E1-04", ENGINE, "Mf/(Vf dv) lower limit 0.25 dropped (7.10.2.3, 10.10.2.3 / 8.10.2.3, 11.10.2.6.1)",
+     "ratio = min(1.0, max(0.25, ratio))", "ratio = min(1.0, max(0.0, ratio))"),
+    ("E1-05", ENGINE, "Mf/(Vf dv) upper limit 1 dropped (7.10.2.3, 10.10.2.3 / 8.10.2.3, 11.10.2.6.1)",
+     "ratio = min(1.0, max(0.25, ratio))", "ratio = max(0.25, ratio)"),
+    ("E1-06", ENGINE, "S304:24 URM 'Diagonal shear' check detail without the 8.10.2.3 statement",
+     '            " " + S304_24_URM_VM_NOTE + "."\n            if wall.edition == "S304:24" and wall.wall_type == "Unreinforced masonry"',
+     '            " " + S304_24_URM_VM_NOTE + "."\n            if False'),
+    ("E1-07", ENGINE, "S304:24 URM vm trace row without the 8.10.2.3 statement",
+     '                S304_24_URM_VM_NOTE\n                if wall.edition == "S304:24" and wall.wall_type == "Unreinforced masonry"',
+     '                S304_24_URM_VM_NOTE\n                if False'),
     # ---- Group 3: reinforced shear and sliding --------------------------------------------------------
     ("B1-01", ENGINE, "steel required only above Vr without steel + 50 kN",
      "or wall.factored_shear > without.resistance + 1.0e-8", "or wall.factored_shear > without.resistance + 50.0"),

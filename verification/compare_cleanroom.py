@@ -45,8 +45,12 @@ X6  Partially grouted discrete flexure where the hollow and grouted f'm fall on 
     parts treated separately with compatibility).  Clean room: the smallest beta1 for one block depth.
     Both are permitted readings.
 
+S304:24 is the current print (April 2024, incl. June 2025 errata).  8.10.2.3 (new PDF p63) is
+vm = 0.16 (2 - Mf/(Vf dv)) sqrt(f'm) in both calculators.  The clean room first followed the first April
+2024 print (no sqrt(f'm)); its default was changed when the engine was (cleanroom.py, change 4), so
+agreement on this clause shows only that both now apply the same printed equation.
+
 Shared readings (agreement does not prove these; they are listed so nobody mistakes them for checks):
-- S304:24 8.10.2.3 vm without sqrt(f'm) (p62), as printed in April 2024; June 2025 errata not applied.
 - S304:24 friction terms without phi_m (8.10.5 p63, 11.10.5.1 p96), as printed.
 - dv = 0.8 lw (except X1), bw = t, partial-grout f'm area-weighted in shear, gamma_g = min(Ae/Ag, 0.5).
 - S304:24 11.10.2.6.3 e): face stress Pf/Ae + Mf/S with the entered Mf; 0.003 limit kept after doubling.
