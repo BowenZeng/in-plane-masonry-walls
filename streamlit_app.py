@@ -18,7 +18,10 @@ WallResult = engine.WallResult
 calculate_wall = engine.calculate_wall
 
 
-BUILD_MARKER = "2026-12-03.01"
+BUILD_MARKER = "2026-12-03.02"
+# The S304:24 side follows the current print of the standard: the April 2024 edition with the June 2025
+# errata built in (8.10.2.3 vm with sqrt(f'm), new PDF p63; 11.10.2.5 a) reference, new PDF p96).
+STANDARDS_CAPTION = "Standards: CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata)."
 SOURCE_URL = "https://github.com/BowenZeng/in-plane-masonry-walls"
 
 SURFACE_ROUGH = "Masonry / roughened concrete (mu = 1.0)"
@@ -265,6 +268,7 @@ def main() -> None:
     )
 
     st.title("In-plane masonry wall design")
+    st.caption(STANDARDS_CAPTION)
     st.link_button("Source code", SOURCE_URL)
 
     with st.sidebar:

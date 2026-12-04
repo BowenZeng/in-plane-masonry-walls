@@ -1,6 +1,6 @@
 # In-plane masonry wall design
 
-Independent Streamlit design aid comparing CSA S304-14 and CSA S304:24 for rectangular concrete-masonry walls under in-plane axial load, strong-axis moment, diagonal shear, and sliding shear.
+Independent Streamlit design aid comparing CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata) for rectangular concrete-masonry walls under in-plane axial load, strong-axis moment, diagonal shear, and sliding shear.
 
 ## Validated-draft scope
 
@@ -50,12 +50,12 @@ Run the tests with the pinned requirements installed (for example in a virtual e
 - `verify_independent.py` checks 1,152 material, geometry, loading, flexural, and shear combinations independently of the production helpers.
 - `verification/cleanroom.py` is a second implementation written from the two standards without seeing the engine. `verification/compare_cleanroom.py` compares the two on about 3,100 walls (both editions, all wall types); every difference above 0.5 % must be explained by one of six documented, clause-cited readings (`tests/test_cleanroom_crosscheck.py` runs it).
 - `tests/test_s304_24_anchors.py` pins S304:24 values worked by hand from the clauses (fully grouted simplified and general, partially grouted, unreinforced shear with the sqrt(f'm) of 8.10.2.3 and its upper limits, sliding, squat flexure, Pr,max), because there is no S304:24 textbook.
-- `verification/mutation_test.py` applies 181 deliberate misreadings of the standard (and UI wiring slips) one at a time to a copy of the repository; every one must make the suite fail. Run it with the pinned requirements installed.
+- `verification/mutation_test.py` applies 183 deliberate misreadings of the standard (and UI wiring slips) one at a time to a copy of the repository; every one must make the suite fail. Run it with the pinned requirements installed.
 - The regression suite includes real Streamlit input transitions and chart checks.
 
 The app checks the entered wall-section actions; it does not solve a building or derive member actions from support conditions. Enter concurrent factored actions, including applicable second-order effects. OOP stability, connection force transfer, and detailed reinforcement layout remain explicit designer inputs. Sampled P-M CSV points describe plotted curves; the design check uses direct equilibrium. For the partial-grout lower option, the selected curve is the method governing at the entered Pf, with the other method shown for comparison.
 
-The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The app uses the supplied 2014 and April 2024 standards.
+The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The app follows CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata); the page shows this under the title, and the build id at the foot (`2026-12-03.02`).
 
 See [the 3 December 2026 audit fixes](docs/audit-2026-12-03.md) for what changed, with clauses and before/after numbers, and [the 11 September 2026 validation](docs/validation-2026-09-11.md) for the earlier basis.
 

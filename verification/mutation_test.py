@@ -24,6 +24,7 @@ History: M01-M18 are the audit's 18 mutants (8 of them survived the suite at com
 ids are the 2026-12-03 audit findings; each fix group checked its own mutants while it worked, and they
 are collected here so later changes keep them caught. C4-01, C4-02 and E1-01 to E1-07 belong to the
 S304:24 June 2025 errata (8.10.2.3 with sqrt(f'm)): C4-02 puts back the vm of the first April 2024 print.
+E2-01 and E2-02 cover the edition name on the page and the build id of the errata release.
 
 Excluded as equivalent (cannot change any result): B1 "steel_required = ... is not False" -> "is True";
 horizontal_steel_required is None only for unreinforced walls, which never reach that code.
@@ -198,6 +199,9 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("E1-07", ENGINE, "S304:24 URM vm trace row without the 8.10.2.3 statement",
      '                S304_24_URM_VM_NOTE\n                if wall.edition == "S304:24" and wall.wall_type == "Unreinforced masonry"',
      '                S304_24_URM_VM_NOTE\n                if False'),
+    ("E2-01", APP, "page names the S304:24 print without the June 2025 errata (edition naming)",
+     "CSA S304:24 (April 2024, incl. June 2025 errata)", "CSA S304:24 (April 2024)"),
+    ("E2-02", APP, "build id not bumped for the errata release", 'BUILD_MARKER = "2026-12-03.02"', 'BUILD_MARKER = "2026-12-03.01"'),
     # ---- Group 3: reinforced shear and sliding --------------------------------------------------------
     ("B1-01", ENGINE, "steel required only above Vr without steel + 50 kN",
      "or wall.factored_shear > without.resistance + 1.0e-8", "or wall.factored_shear > without.resistance + 50.0"),

@@ -37,8 +37,17 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertIn("Technical calculation trace", [e.label for e in app.expander])
 
     def test_build_caption_names_the_audit_release(self):
-        # docs/audit-2026-12-03.md: the 3 December 2026 audit fixes ship as build 2026-12-03.01.
-        self.assertIn("Build 2026-12-03.01", [c.value for c in self.app.caption])
+        # docs/audit-2026-12-03.md: the 3 December 2026 audit fixes shipped as build 2026-12-03.01; the
+        # build with the S304:24 June 2025 errata applied (8.10.2.3, new PDF p63) is 2026-12-03.02.
+        captions = [c.value for c in self.app.caption]
+        self.assertIn("Build 2026-12-03.02", captions)
+        self.assertNotIn("Build 2026-12-03.01", captions)
+
+    def test_caption_names_the_s304_24_print(self):
+        # The S304:24 side follows the current print: the April 2024 edition with the June 2025 errata
+        # built in. The page says so under the title, in these words.
+        captions = [c.value for c in self.app.caption]
+        self.assertIn("Standards: CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata).", captions)
 
     def test_uplift_is_visible_inside_chart_domain(self):
         control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(-1000.0)
