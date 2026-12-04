@@ -24,6 +24,7 @@ SOURCE_URL = "https://github.com/BowenZeng/in-plane-masonry-walls"
 SURFACE_ROUGH = "Masonry / roughened concrete (mu = 1.0)"
 SURFACE_SMOOTH = "Smooth concrete / bare steel (mu = 0.7)"
 SURFACE_FLASHING = "Flashing at this joint - enter mu"
+HORIZONTAL_TYPE_KEY = "horizontal_reinforcement_type"
 
 
 def _fmt(value: float | None, digits: int = 2) -> str:
@@ -38,6 +39,13 @@ def _status(result: WallResult) -> str:
     if warnings:
         return "REVIEW REQUIRED"
     return "PASS"
+
+
+def _simplified_route_shown(result: WallResult) -> float | None:
+    # Review 2026-12-03. S304:24 11.10.2.4 (PDF p94): the simplified method "shall not be used"
+    # for walls under significant axial tension, and the engine uses the general method for any
+    # net tension. The simplified value is then not an available resistance, so it is not shown.
+    return None if result.wall.factored_axial < 0.0 else result.shear.simplified_resistance
 
 
 def _summary(results: dict[str, WallResult]) -> pd.DataFrame:
@@ -71,9 +79,11 @@ def _summary(results: dict[str, WallResult]) -> pd.DataFrame:
                 (edition, "Maximum shear resistance Vr,max", result.shear.maximum_resistance, "kN"),
                 # vm: 7.10.2.3 / 10.10.2.3 (S304-14); 8.10.2.3 as printed (S304:24 unreinforced).
                 (edition, "Masonry shear strength vm", result.shear.masonry_shear_strength, "MPa"),
-                # Both S304:24 routes (11.10.2.5 simplified, 11.10.2.6 general), whichever is selected.
-                (edition, "S304:24 simplified-method Vr (11.10.2.5)", result.shear.simplified_resistance, "kN"),
+                # Both S304:24 routes (11.10.2.5 simplified, 11.10.2.6 general), whichever is selected;
+                # the simplified one is blank under net axial tension (11.10.2.4).
+                (edition, "S304:24 simplified-method Vr (11.10.2.5)", _simplified_route_shown(result), "kN"),
                 (edition, "S304:24 general-method Vr (11.10.2.6)", result.shear.general_resistance, "kN"),
+                # 11.10.2.7: fully grouted walls with horizontal steel entered (0.35 t s / fy at the entered s and fy).
                 (edition, "S304:24 minimum shear reinforcement Av,min (11.10.2.7)", result.shear.minimum_horizontal_area_2024, "mm2"),
                 # B1: Vr of the same wall with no horizontal steel (10.15.1.4 / 11.15.1.4 trigger).
                 (edition, "Vr without horizontal steel", result.shear.resistance_without_horizontal, "kN"),
@@ -347,14 +357,18 @@ def main() -> None:
             disabled=wall_type != "Partially grouted reinforced masonry",
         )
         face_defaults = {140.0: 26.0, 190.0: 36.2, 240.0: 38.6, 290.0: 41.4}
+        # Review 2026-12-03: the joint-wire Class B lap takes its cover from tf (dcs = tf/2, 12.4.2.3 /
+        # 13.4.2.3), also in a fully grouted wall. The horizontal type is chosen further down, so it
+        # is read from the widget state; the input stays editable whenever joint wire is selected.
+        joint_wire_selected = st.session_state.get(HORIZONTAL_TYPE_KEY) == "Joint reinforcement"
         face_shell = st.number_input(
             "Effective face-shell thickness tf (mm)",
             min_value=1.0,
             max_value=float(thickness / 2.0 - 0.1),
             value=float(face_defaults[thickness]),
             step=0.1,
-            disabled=wall_type == "Fully grouted reinforced masonry",
-            help="Physical unit geometry used for ungrouted effective area; verify against the selected unit.",
+            disabled=wall_type == "Fully grouted reinforced masonry" and not joint_wire_selected,
+            help="Physical unit geometry: used for the ungrouted effective area and, with joint reinforcement, for the cover to the wire in the Class B lap (dcs = tf/2; S304-14 12.4.2.3 / S304:24 13.4.2.3). Verify against the selected unit.",
         )
         grouted_cell_width = st.number_input(
             "Grouted-cell width along wall (mm)",
@@ -387,7 +401,16 @@ def main() -> None:
         end_distance = st.number_input(
             "End bar to wall end (mm)", min_value=1.0, value=100.0, step=10.0, disabled=not reinforced
         )
-        fy = st.number_input("Steel yield strength fy (MPa)", min_value=200.0, max_value=400.0, value=400.0, step=10.0, disabled=not reinforced and not dowel_inputs)
+        # Review 2026-12-03: always editable. For an unreinforced wall fy is the dowel fy and it also sets
+        # the "Required developed dowel area for sliding" row, so it must not sit behind a disabled input.
+        fy = st.number_input(
+            "Steel yield strength fy (MPa)",
+            min_value=200.0,
+            max_value=400.0,
+            value=400.0,
+            step=10.0,
+            help="For an unreinforced wall: the yield strength of the base dowels (S304-14 7.10.5.1 / S304:24 8.10.5). It is also used for the 'Required developed dowel area for sliding' row when no dowels are entered.",
+        )
         compression_tied = st.checkbox(
             "Credit tied compression reinforcement",
             value=False,
@@ -428,6 +451,7 @@ def main() -> None:
         horizontal_type = st.selectbox(
             "Horizontal reinforcement type",
             ["None", "Bond beam bars", "Joint reinforcement"],
+            key=HORIZONTAL_TYPE_KEY,
             help=(
                 "Unreinforced walls: in running bond this steel is not relied upon and gets no limits "
                 "(S304-14 7.1.1 Note / S304:24 8.1.1 Note); in stack pattern it ties the head joints and must be "

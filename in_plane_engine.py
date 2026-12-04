@@ -1924,6 +1924,7 @@ def _shear_result(
     beta: float | None = None
     theta: float | None = None
     minimum_av_2024: float | None = None
+    minimum_av_2024_reported: float | None = None
     simplified_resistance: float | None = None
     general_resistance: float | None = None
     epsilon_x: float | None = None
@@ -1964,6 +1965,14 @@ def _shear_result(
             )
             theta_simplified = theta_general = 59.0
         else:
+            # Review 2026-12-03: 11.10.2.7 (S304:24 PDF p95), "Minimum area of
+            # shear reinforcement for fully-grouted walls", Av = 0.35 t s / fy,
+            # is used by 11.10.2.5 b) c) and 11.10.2.6.2 for fully grouted
+            # masonry only, and it needs the spacing s of entered horizontal
+            # steel. It is reported for that case only; a partially grouted
+            # wall, or a wall with no horizontal steel, has no Av,min to show.
+            if wall.horizontal_reinforcement_type != "None":
+                minimum_av_2024_reported = minimum_av_2024
             candidate_zs = min(dv, section.bar_spacing or dv)
             vertical_area = BAR_AREAS[wall.bar_size]
             vertical_ld = _development_length(wall, section, horizontal=False) or 1.0
@@ -2116,7 +2125,7 @@ def _shear_result(
         maximum_resistance=maximum / 1000.0,
         resistance=resistance / 1000.0,
         required_horizontal_area=required,
-        minimum_horizontal_area_2024=minimum_av_2024,
+        minimum_horizontal_area_2024=minimum_av_2024_reported,
         simplified_resistance=simplified_resistance,
         general_resistance=general_resistance,
         epsilon_x=epsilon_x,

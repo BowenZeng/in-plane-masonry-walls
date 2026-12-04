@@ -89,6 +89,29 @@ class FullyGroutedSimplifiedTests(unittest.TestCase):
         self.assertAlmostEqual(shear.maximum_resistance, 1094.400, places=3)
         self.assertAlmostEqual(shear.resistance, 831.640, places=3)
 
+    def test_minimum_shear_steel_is_reported_only_where_11_10_2_7_applies(self) -> None:
+        # Review 2026-12-03. 11.10.2.7 (p95) is headed "Minimum area of shear reinforcement for
+        # fully-grouted walls": Av = 0.35 t s / fy "for fully-grouted masonry". It needs the spacing s
+        # of the horizontal steel, so there is nothing to report without horizontal steel, and
+        # partially grouted masonry takes its beta and theta from 11.10.2.5 a) / 11.10.2.6.1 (p94).
+        steel = dict(
+            horizontal_reinforcement_type="Bond beam bars",
+            horizontal_bar_size="15M",
+            horizontal_reinforcement_area=200.0,
+            horizontal_reinforcement_spacing=400.0,
+        )
+        full = "Fully grouted reinforced masonry"
+        partial = "Partially grouted reinforced masonry"
+        # Fully grouted, steel at 400 mm: 0.35 x 190 x 400 / 400 = 66.5 mm2.
+        self.assertAlmostEqual(calculate_wall(WallInput(edition="S304:24", wall_type=full, **steel)).shear.minimum_horizontal_area_2024, 66.5, places=6)
+        # Fully grouted, no horizontal steel: no spacing, nothing to report.
+        self.assertIsNone(calculate_wall(WallInput(edition="S304:24", wall_type=full)).shear.minimum_horizontal_area_2024)
+        # Partially grouted: 11.10.2.7 does not apply, with or without steel.
+        self.assertIsNone(calculate_wall(WallInput(edition="S304:24", wall_type=partial, **steel)).shear.minimum_horizontal_area_2024)
+        self.assertIsNone(calculate_wall(WallInput(edition="S304:24", wall_type=partial)).shear.minimum_horizontal_area_2024)
+        # S304-14 has no such clause.
+        self.assertIsNone(calculate_wall(WallInput(edition="S304-14", wall_type=full, **steel)).shear.minimum_horizontal_area_2024)
+
     def test_steel_lever_arm_is_capped_at_the_wall_height(self) -> None:
         # 11.10.2.3 (p93): "dv cot theta1 shall not exceed hw". hw = 3000 < 3553.96 mm, so
         # Vs = 0.85 x 200 x 400 x 3000 / 400 = 510 000 N; Vr = 227.467 + 510.000 = 737.467 kN.

@@ -292,7 +292,8 @@ class StreamlitRegressionTests(unittest.TestCase):
         # 10.10.2.3 (p81): Mf/(Vf dv) = 1.25 -> 1.0, vm = 0.16 x 1 x sqrt(7.5) = 0.43818 MPa.
         # Vm = 0.6 (0.43818 x 190 x 4000 + 0.25 x 227682) = 233.962 kN = Vr (no steel).
         # S304:24 11.10.2.1 (p93): Vr,max = 0.25 x 0.6 x 9 x 190 x 4000 = 1026.000 kN.
-        # 11.10.2.7 (p95): Av,min = 0.35 x 190 x 200 / 400 = 33.25 mm2.
+        # 11.10.2.7 (p95): Av,min = 0.35 t s / fy needs horizontal steel (its spacing s); the default
+        # wall has none, so the row is blank (see the Av,min test below).
         # 11.10.2.5 c) (p94): bars at 1200 mm, 200 < 0.002 x 190 x 1200 = 456 mm2,
         # so d) does not apply: beta = 230 / (1000 + 1.4 x 4000) = 0.0348485, and
         # Vm = 0.6 x 0.0348485 x 3 x 190 x 4000 = 47.673 kN (simplified).
@@ -309,7 +310,7 @@ class StreamlitRegressionTests(unittest.TestCase):
             "Masonry shear strength vm": (0.43818, None),
             "S304:24 simplified-method Vr (11.10.2.5)": (None, 47.673),
             "S304:24 general-method Vr (11.10.2.6)": (None, 33.814),
-            "S304:24 minimum shear reinforcement Av,min (11.10.2.7)": (None, 33.25),
+            "S304:24 minimum shear reinforcement Av,min (11.10.2.7)": (None, None),
             "Vr without horizontal steel": (233.962, 33.814),
             "Required developed dowel area for sliding": (310.74, 0.0),
             "Developed vertical steel (or dowels) crossing sliding plane": (1000.0, 1000.0),
@@ -377,6 +378,107 @@ class StreamlitRegressionTests(unittest.TestCase):
         for index in (1, 2):
             checks = self.app.dataframe[index].value.set_index("Check")
             self.assertEqual(checks.loc["Seismic vertical reinforcement continuity", "Status"], "PASS")
+
+    # Display rows and greyed-out inputs (review of 2026-12-03).
+
+    def test_simplified_route_row_is_blank_under_net_axial_tension(self):
+        # S304:24 11.10.2.4 (p94): the simplified method shall not be used for walls under
+        # significant axial tension; the engine uses the general method for any net tension.
+        # Wall: 3000 x 3000 x 190 fully grouted, 15 MPa Type S (f'm = 9 MPa), 8-15M at 400 mm,
+        # Pf = -100 kN, Mf = 246.2 kN-m, Vf = 171 kN, no horizontal steel. dv = 2400 mm.
+        # General (11.10.2.6, p94-95): Mf >= Vf dv = 410.4 kN-m; eps_x = (171000 + 171000 + 50000)
+        # / (2 x 200000 x 800) = 0.001225 (4 bars within 0.5 lw of the tension face); face stress
+        # -100000 / 570000 + 246.2e6 / 285e6 = +0.69 MPa, not cracked, not doubled; zs = 400 mm
+        # (200 >= 0.002 x 190 x 400 = 152 mm2), ze = 1.4 x 400 = 560 mm;
+        # beta = 0.40 / 2.8375 x 1300 / 1560 = 0.117474; Vm = 0.6 x 0.117474 x 3 x 190 x 2400
+        # = 96.42 kN. Simplified (11.10.2.5 d)): beta = 230 / 1560, Vm = 121.02 kN: not permitted here.
+        control(self.app, "number_input", "Length lw (mm)").set_value(3000.0)
+        control(self.app, "number_input", "Height hw (mm)").set_value(3000.0)
+        control(self.app, "number_input", "Number of bars").set_value(8)
+        control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(-100.0)
+        control(self.app, "number_input", "In-plane moment Mf (kN-m)").set_value(246.2)
+        control(self.app, "number_input", "In-plane shear Vf (kN)").set_value(171.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        shown = frame.loc["S304:24 simplified-method Vr (11.10.2.5)", "S304:24"]
+        self.assertTrue(shown != shown, shown)  # NaN: blank
+        self.assertAlmostEqual(frame.loc["S304:24 general-method Vr (11.10.2.6)", "S304:24"], 96.42, delta=0.01)
+        self.assertAlmostEqual(frame.loc["Diagonal shear resistance Vr", "S304:24"], 96.42, delta=0.01)
+        # In compression the simplified route is permitted and shown again (beta does not depend on Pf).
+        control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(100.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertAlmostEqual(frame.loc["S304:24 simplified-method Vr (11.10.2.5)", "S304:24"], 121.02, delta=0.01)
+
+    def test_av_min_row_only_for_fully_grouted_walls_with_horizontal_steel(self):
+        # S304:24 11.10.2.7 (p95), "for fully-grouted walls": Av = 0.35 t s / fy.
+        quantity = "S304:24 minimum shear reinforcement Av,min (11.10.2.7)"
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertTrue(frame.loc[quantity, "S304:24"] != frame.loc[quantity, "S304:24"])  # no horizontal steel
+        control(self.app, "selectbox", "Horizontal reinforcement type").select("Bond beam bars")
+        self.run_app()
+        control(self.app, "number_input", "Area Av at each level (mm2)").set_value(200.0)
+        control(self.app, "number_input", "Vertical spacing s (mm)").set_value(400.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        # 0.35 x 190 x 400 / 400 = 66.5 mm2.
+        self.assertAlmostEqual(frame.loc[quantity, "S304:24"], 66.5, delta=0.001)
+        self.assertTrue(frame.loc[quantity, "S304-14"] != frame.loc[quantity, "S304-14"])
+        control(self.app, "selectbox", "Wall type").select("Partially grouted reinforced masonry")
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertTrue(frame.loc[quantity, "S304:24"] != frame.loc[quantity, "S304:24"])  # 11.10.2.7 does not apply
+
+    def test_face_shell_stays_editable_with_joint_reinforcement(self):
+        # The joint-wire Class B lap takes the wire cover from tf (dcs = tf/2; S304-14 12.4.2.3 p99,
+        # 12.5.4.2 p105, 10.15.3 p85; S304:24 13.4.2.3 p113, 13.5.4.2 p120, 11.15.3 p100), also in a
+        # fully grouted wall. The input must not be greyed out while it sets a result.
+        label = "Effective face-shell thickness tf (mm)"
+        self.assertTrue(control(self.app, "number_input", label).disabled)  # fully grouted, no wire: unused
+        control(self.app, "selectbox", "Horizontal reinforcement type").select("Joint reinforcement")
+        self.run_app()
+        self.assertFalse(control(self.app, "number_input", label).disabled)
+        control(self.app, "number_input", "Area Av at each level (mm2)").set_value(21.0)
+        control(self.app, "number_input", "Joint-wire diameter (mm)").set_value(5.0)
+        control(self.app, "number_input", "Horizontal steel fy (MPa)").set_value(485.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        # tf = 36.2 mm: dcs = 18.1 mm, capped at 2.5 db = 12.5 mm; Ab = 19.635 mm2;
+        # ld = 1.15 x 0.8 x 485 x 19.635 / (12.5 x sqrt(10)) = 221.6 -> 300 mm; lap = 1.3 x 300 = 390 mm.
+        for edition in ("S304-14", "S304:24"):
+            self.assertAlmostEqual(frame.loc["Required joint-wire lap (Class B)", edition], 390.0, delta=0.01)
+        control(self.app, "number_input", label).set_value(16.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        # tf = 16 mm: dcs = 8 mm; ld = 1.15 x 0.8 x 485 x 19.635 / (8 x sqrt(10)) = 346.3 mm; lap = 450.2 mm.
+        for edition in ("S304-14", "S304:24"):
+            self.assertAlmostEqual(frame.loc["Required joint-wire lap (Class B)", edition], 450.21, delta=0.01)
+        self.assertFalse(control(self.app, "number_input", label).disabled)
+        # No joint wire: tf is not used for a fully grouted wall, so it is greyed out again.
+        control(self.app, "selectbox", "Horizontal reinforcement type").select("None")
+        self.run_app()
+        self.assertTrue(control(self.app, "number_input", label).disabled)
+
+    def test_fy_is_editable_for_an_unreinforced_wall(self):
+        # S304-14 7.10.5.1 (p57) / S304:24 8.10.5 (p63): C = Pd + phi_s As fy of developed dowels.
+        # The "Required developed dowel area for sliding" row uses fy also with no dowels entered,
+        # so fy must be editable. Hollow default wall: self-weight = 5 x 5 x 0.19 x 0.56 x 2100 x
+        # 9.81 / 1000 = 54.799 kN; Pd = 0.9 (150 + 54.799) = 184.319 kN; Vf = 200 kN, mu = 1.0.
+        # fy = 300: S304-14 (200000 / 0.6 - 184319) / (0.85 x 300) = 584.37 mm2;
+        # S304:24 (200000 - 184319) / (0.85 x 300) = 61.49 mm2. fy = 400: 438.28 and 46.12 mm2.
+        control(self.app, "selectbox", "Wall type").select("Unreinforced masonry")
+        self.run_app()
+        fy = control(self.app, "number_input", "Steel yield strength fy (MPa)")
+        self.assertFalse(fy.disabled)
+        quantity = "Required developed dowel area for sliding"
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertAlmostEqual(frame.loc[quantity, "S304-14"], 438.28, delta=0.01)
+        self.assertAlmostEqual(frame.loc[quantity, "S304:24"], 46.12, delta=0.01)
+        fy.set_value(300.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertAlmostEqual(frame.loc[quantity, "S304-14"], 584.37, delta=0.01)
+        self.assertAlmostEqual(frame.loc[quantity, "S304:24"], 61.49, delta=0.01)
 
     # Wiring checks found by verification/mutation_test.py (UI-01, UI-04, UI-09, UI-11): each
     # sidebar value must change the engine result it feeds.
@@ -457,9 +559,27 @@ class ExportTests(unittest.TestCase):
         self.assertAlmostEqual(float(rows[("S304:24", "Maximum shear resistance Vr,max")]), 1026.0, delta=0.001)
         self.assertAlmostEqual(float(rows[("S304:24", "S304:24 simplified-method Vr (11.10.2.5)")]), 47.673, delta=0.001)
         self.assertAlmostEqual(float(rows[("S304:24", "S304:24 general-method Vr (11.10.2.6)")]), 33.814, delta=0.001)
-        self.assertAlmostEqual(float(rows[("S304:24", "S304:24 minimum shear reinforcement Av,min (11.10.2.7)")]), 33.25, delta=0.001)
+        # No horizontal steel on the default wall: no spacing s, so no Av,min (11.10.2.7).
+        self.assertEqual(rows[("S304:24", "S304:24 minimum shear reinforcement Av,min (11.10.2.7)")], "")
         self.assertAlmostEqual(float(rows[("S304-14", "Required developed dowel area for sliding")]), 310.74, delta=0.01)
         self.assertEqual(rows[("S304-14", "S304:24 general-method Vr (11.10.2.6)")], "")
+        # With 15M bond beams at 400 mm (fully grouted): Av,min = 0.35 x 190 x 400 / 400 = 66.5 mm2.
+        steel = dict(
+            horizontal_reinforcement_type="Bond beam bars",
+            horizontal_bar_size="15M",
+            horizontal_reinforcement_area=200.0,
+            horizontal_reinforcement_spacing=400.0,
+        )
+        with_steel = {
+            edition: engine.calculate_wall(engine.WallInput(edition=edition, **steel))
+            for edition in ("S304-14", "S304:24")
+        }
+        steel_rows = {
+            (row["Edition"], row["Quantity"]): row["Value"]
+            for row in csv.DictReader(io.StringIO(streamlit_app._downloads(with_steel)[0].decode("utf-8")))
+        }
+        self.assertAlmostEqual(float(steel_rows[("S304:24", "S304:24 minimum shear reinforcement Av,min (11.10.2.7)")]), 66.5, delta=0.001)
+        self.assertEqual(steel_rows[("S304-14", "S304:24 minimum shear reinforcement Av,min (11.10.2.7)")], "")
 
 
 if __name__ == "__main__":
