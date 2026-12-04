@@ -1144,8 +1144,21 @@ def _urm_dowel_area_credited(wall: WallInput, section: SectionProperties) -> flo
     return wall.urm_dowel_count * BAR_AREAS[wall.bar_size]
 
 
-def _horizontal_area_credited(wall: WallInput, section: SectionProperties) -> float:
-    if not (wall.horizontal_anchorage_confirmed and wall.horizontal_continuity_confirmed):
+def _horizontal_area_detailed(wall: WallInput, section: SectionProperties) -> float:
+    """Horizontal steel that is confirmed continuous and passes its own Clause
+    12 / 13 detailing: bond-beam bars developed (12.4.2.3 / 13.4.2.3) and
+    fitting the cell (12.1.3 / 13.1.3); joint wire within the size limits
+    (12.1.4 / 13.1.4) and spliced with a Class B lap (10.15.3 / 11.15.3).
+
+    The anchorage of 12.4.11.2 (S304-14 PDF p103) / 13.4.11.2 (S304:24 p118)
+    is not part of it: that clause covers "transverse reinforcement provided
+    for shear" and is added in _horizontal_area_credited. The seismic minimum
+    of 16.4.5 (p117) / 17.4.5 (p133-134) asks for steel continuous over the
+    wall length and detailed to develop fy at corners and splices to Clause
+    12 / 13, so it counts this area.
+    """
+
+    if not wall.horizontal_continuity_confirmed:
         return 0.0
     if wall.horizontal_reinforcement_type == "Bond beam bars":
         ld = _development_length(wall, section, horizontal=True)
@@ -1165,6 +1178,16 @@ def _horizontal_area_credited(wall: WallInput, section: SectionProperties) -> fl
     else:
         return 0.0
     return wall.horizontal_reinforcement_area
+
+
+def _horizontal_area_credited(wall: WallInput, section: SectionProperties) -> float:
+    """Horizontal steel credited as shear reinforcement (Vs, Ch): detailed as
+    above and anchored by one of the means of 12.4.11.2 (S304-14 PDF p103) /
+    13.4.11.2 (S304:24 p118)."""
+
+    if not wall.horizontal_anchorage_confirmed:
+        return 0.0
+    return _horizontal_area_detailed(wall, section)
 
 
 def _horizontal_spacing_limit(wall: WallInput) -> float:
@@ -1325,10 +1348,14 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
         # all bars over t lw. Horizontal: Av per level over t s (the area per
         # unit height); it counts only if continuous over the wall length
         # (16.4.5.4 / 17.4.5.4) and detailed to develop fy at corners and
-        # splices to Clause 12 / 13 (16.4.5.1 / 17.4.5.1), i.e. the engine's
-        # credited horizontal area.
+        # splices to Clause 12 / 13 (16.4.5.1 / 17.4.5.1). The shear-steel
+        # anchorage of 12.4.11.2 (p103) / 13.4.11.2 (p118) is not a condition
+        # here: it covers "transverse reinforcement provided for shear", and
+        # 16.4.5.4 / 17.4.5.4 leave shear reinforcement to 10.15.1.4 /
+        # 11.15.1.4, which the horizontal-steel checks apply where the steel
+        # is required for shear (review of 2026-12-03).
         rho_v = len(section.bar_positions) * BAR_AREAS[wall.bar_size] / (thickness * wall.length)
-        counted_av = _horizontal_area_credited(wall, section)
+        counted_av = _horizontal_area_detailed(wall, section)
         rho_h = (
             counted_av / (thickness * wall.horizontal_reinforcement_spacing)
             if wall.horizontal_reinforcement_type != "None"
@@ -1337,7 +1364,10 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
         h_note = (
             ""
             if counted_av > 0.0 or wall.horizontal_reinforcement_type == "None" or wall.horizontal_reinforcement_area <= 0.0
-            else " The entered horizontal steel is not counted: it is not confirmed continuous and anchored, or it fails its Clause 12 / 13 detailing."
+            else (
+                " The entered horizontal steel is not counted: it is not confirmed continuous over the wall length, or it fails its "
+                f"Clause {'12' if s14 else '13'} detailing (bond-beam bar development or fit; joint-wire size or Class B lap)."
+            )
         )
         minimum_clause = "16.4.5.1" if s14 else "17.4.5.1"
         add(

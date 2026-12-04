@@ -182,6 +182,44 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             self.assertEqual(level(loose, "Seismic minimum horizontal reinforcement"), "blocked")
             self.assertEqual(level(loose, "Seismic horizontal reinforcement spacing and continuity"), "blocked")
 
+    def test_seismic_horizontal_steel_does_not_need_the_shear_anchorage(self):
+        # Review 2026-12-03. 16.4.5.1 / 16.4.5.4 (S304-14 p117) and 17.4.5.1
+        # (S304:24 p133) / 17.4.5.4 (p134): seismic horizontal steel is
+        # continuous over the wall length and develops fy at corners and
+        # splices to Clause 12 / 13. The hook or mechanical anchorage of
+        # 12.4.11.2 (p103) / 13.4.11.2 (p118) is for "transverse reinforcement
+        # provided for shear" only.
+        # Reviewer's wall: 5000 x 5000 x 190 fully grouted, 6-15M (s = 4800 / 5
+        # = 960 mm), 15M bond beams at 1200 mm, continuous, 600 mm development
+        # available (ld = 411 mm), anchorage box not ticked.
+        # rho_h = 200 / (190 x 1200) = 0.0877 % >= 0.067 %;
+        # rho_v = 6 x 200 / (190 x 5000) = 0.1263 % >= 0.067 %; sum = 0.2140 % >= 0.2 %.
+        steel = dict(BOND_BEAM_15M, horizontal_anchorage_confirmed=False, horizontal_reinforcement_spacing=1200.0)
+        for edition in ("S304-14", "S304:24"):
+            wall = seismic(edition, height=5000.0, bar_count=6, factored_moment=500.0, factored_shear=0.0, **steel)
+            result = calculate_wall(wall)
+            # Vf = 0: the steel is not required for in-plane shear (10.15.1.4 / 11.15.1.4).
+            self.assertFalse(result.shear.horizontal_steel_required)
+            self.assertEqual(level(result, "Seismic minimum horizontal reinforcement"), "pass")
+            self.assertIn("0.088%", detail(result, "Seismic minimum horizontal reinforcement"))
+            self.assertEqual(level(result, "Seismic minimum total reinforcement"), "pass")
+            self.assertIn("0.214%", detail(result, "Seismic minimum total reinforcement"))
+            self.assertEqual(level(result, "Seismic horizontal reinforcement spacing and continuity"), "pass")
+            # The steel is still not credited in Vs without the 12.4.11.2 / 13.4.11.2 anchorage.
+            self.assertEqual(result.shear.steel_resistance, 0.0)
+            self.assertEqual(level(result, "Horizontal shear-reinforcement anchorage"), "warning")
+            # Where the steel is required for shear, the anchorage rule still blocks.
+            needed = calculate_wall(replace(wall, factored_shear=2000.0))
+            self.assertTrue(needed.shear.horizontal_steel_required)
+            self.assertEqual(level(needed, "Horizontal shear-reinforcement anchorage"), "blocked")
+            self.assertEqual(level(needed, "Seismic minimum horizontal reinforcement"), "pass")
+            # Its own Clause 12 / 13 detailing is still needed: 300 mm available < ld = 411 mm
+            # (12.4.2.3 / 13.4.2.3), so the bar does not develop fy and is not counted.
+            short = calculate_wall(replace(wall, available_horizontal_development=300.0))
+            self.assertEqual(level(short, "Seismic minimum horizontal reinforcement"), "blocked")
+            self.assertIn("0.000%", detail(short, "Seismic minimum horizontal reinforcement"))
+            self.assertIn("not counted", detail(short, "Seismic minimum horizontal reinforcement"))
+
     def test_joint_reinforcement_limit_400(self):
         joint = dict(BOND_BEAM_15M, horizontal_reinforcement_type="Joint reinforcement", horizontal_reinforcement_area=21.0)
         for edition in ("S304-14", "S304:24"):

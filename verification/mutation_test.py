@@ -290,6 +290,9 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "continuing_bar_embedment=None,"),
     ("UI-11", APP, "toothed-joint confirmation always ticked",
      "no_toothed_joints_confirmed=bool(no_toothed_joints),", "no_toothed_joints_confirmed=True,"),
+    # ---- Review of the fix branch (2026-12-03) ----------------------------------------------------------
+    ("RV-01", ENGINE, "seismic rho_h needs the shear-anchorage tick (16.4.5.1 / 17.4.5.1 against 12.4.11.2 / 13.4.11.2)",
+     "counted_av = _horizontal_area_detailed(wall, section)", "counted_av = _horizontal_area_credited(wall, section)"),
 ]
 
 COMMANDS = (
