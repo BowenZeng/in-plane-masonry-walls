@@ -1133,7 +1133,7 @@ def _urm_dowel_area_credited(wall: WallInput, section: SectionProperties) -> flo
     the support-joint equation (Vr = phi_m mu C / mu C) uses C. A dowel is
     credited only if the available development on each side >= ld (12.4.2.3
     p99 / 13.4.2.3 p115) and it fits the grouted cell (12.1.3 p97 / 13.1.3
-    p114).
+    p113).
     """
 
     if not _urm_dowels_entered(wall) or wall.sliding_plane != "Base/support joint":
