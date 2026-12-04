@@ -77,7 +77,7 @@ def _summary(results: dict[str, WallResult]) -> pd.DataFrame:
                 # Vr,max: S304-14 10.10.2.1 / 10.10.2.2 (7.10.2.1 / 7.10.2.2
                 # unreinforced); S304:24 11.10.2.1 (8.10.2.1 / 8.10.2.2).
                 (edition, "Maximum shear resistance Vr,max", result.shear.maximum_resistance, "kN"),
-                # vm: 7.10.2.3 / 10.10.2.3 (S304-14); 8.10.2.3 as printed (S304:24 unreinforced).
+                # vm: 7.10.2.3 / 10.10.2.3 (S304-14); 8.10.2.3 with sqrt(f'm), June 2025 errata (S304:24 unreinforced).
                 (edition, "Masonry shear strength vm", result.shear.masonry_shear_strength, "MPa"),
                 # Both S304:24 routes (11.10.2.5 simplified, 11.10.2.6 general), whichever is selected;
                 # the simplified one is blank under net axial tension (11.10.2.4).

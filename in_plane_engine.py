@@ -1866,12 +1866,13 @@ def _effective_shear_depth(wall: WallInput) -> tuple[float, str, str]:
     return 0.8 * wall.length, "0.8 lw (walls)", "3.2 dv"
 
 
-# C4: S304:24 8.10.2.3 (PDF p62) as printed in the April 2024 edition reads
-# vm = 0.16(2 - Mf/(Vf dv)) with no sqrt(f'm). The June 2025 errata is not
-# applied here; whether to apply it is the user's decision.
+# S304:24 8.10.2.3 (new PDF p63, printed p57; June 2025 errata, delta mark in
+# the margin): vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm), where Mf/(Vf dv) is not
+# less than 0.25 nor more than 1. The first April 2024 print had no sqrt(f'm);
+# the current print (April 2024, incl. June 2025 errata) is the standard the
+# app follows. The result states the clause and the equation used.
 S304_24_URM_VM_NOTE = (
-    "Cl. 8.10.2.3 as printed in the April 2024 edition: vm without sqrt(f'm); "
-    "June 2025 errata not applied"
+    "Cl. 8.10.2.3 (June 2025 errata): vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm)"
 )
 
 
@@ -2069,8 +2070,12 @@ def _shear_result(
         )
     else:
         if wall.edition == "S304:24":
-            # C4: 8.10.2.3 (p62) as printed; see S304_24_URM_VM_NOTE.
-            vm = 0.16 * (2.0 - ratio)
+            # 8.10.2.3 (new PDF p63; June 2025 errata): sqrt(f'm) is part of
+            # vm. f'm is the same value S304-14 7.10.2.3 takes for this wall
+            # (section.weighted_fm); the ratio above keeps its 0.25 to 1 limits.
+            # The 8.10.2.1 limit 0.4 phi_m sqrt(f'm) t dv gamma_g and the
+            # 8.10.2.2 squat increase are applied below, as before.
+            vm = 0.16 * (2.0 - ratio) * math.sqrt(fm)
             method = "S304:24 unreinforced shear route (" + S304_24_URM_VM_NOTE + ")"
         else:
             vm = 0.16 * (2.0 - ratio) * math.sqrt(fm)
@@ -3166,7 +3171,7 @@ def calculate_wall(wall: WallInput) -> WallResult:
             "-" if shear.masonry_shear_strength is None else f"{shear.masonry_shear_strength:.4f}",
             "MPa",
             (
-                "0.16(2 - Mf/(Vf dv)); " + S304_24_URM_VM_NOTE
+                S304_24_URM_VM_NOTE
                 if wall.edition == "S304:24" and wall.wall_type == "Unreinforced masonry"
                 else (
                     "0.16(2 - Mf/(Vf dv)) sqrt(f'm)"
@@ -3174,7 +3179,8 @@ def calculate_wall(wall: WallInput) -> WallResult:
                     else "not used: S304:24 11.10.2 beta route"
                 )
             ),
-            # vm: 7.10.2.3 (p56) / 10.10.2.3 (p81) / 8.10.2.3 (p62).
+            # vm: S304-14 7.10.2.3 (p56) / 10.10.2.3 (p81); S304:24 8.10.2.3
+            # (new PDF p63, June 2025 errata).
             diagonal_clause if shear.masonry_shear_strength is None else diagonal_clause + ".3",
         ),
         TraceEntry("Vm", f"{shear.masonry_resistance:.3f}", "kN", shear.method, diagonal_clause),

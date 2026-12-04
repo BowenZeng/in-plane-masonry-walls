@@ -228,26 +228,137 @@ class PartiallyGroutedShearTests(unittest.TestCase):
         self.assertAlmostEqual(shear.resistance, 338.717, places=3)
 
 
+# Fully grouted hollow unreinforced 3000 x 3000 x 190 mm, 15 MPa Type S units (f'm = 9.0, gamma_g = 1),
+# heavy axial load. Mf/(Vf dv) = 100 / (300 x 2.4) = 0.139 -> 0.25 (lower limit of 8.10.2.3).
+URM_GROUTED_HEAVY = dict(
+    wall_type="Unreinforced masonry",
+    unreinforced_condition="Fully grouted hollow",
+    length=3000.0,
+    height=3000.0,
+    bar_count=0,
+    factored_axial=800.0,
+    factored_moment=100.0,
+    factored_shear=300.0,
+    dead_load_compression=800.0,
+)
+
+
 class UnreinforcedShearTests(unittest.TestCase):
-    def test_unreinforced_shear_as_printed_without_root_fm(self) -> None:
-        # 8.10.2.3 (p62) as printed in April 2024: vm = 0.16 (2 - Mf/(Vf dv)), no sqrt(f'm).
-        # dv = 2400; Mf/(Vf dv) = 58.4 / (19.5 x 2.4) = 1.248 -> 1.0, so vm = 0.16 MPa.
-        # 8.10.2.1 (p62): gamma_g = Ae/Ag = 2 x 36.2 x 3000 / (190 x 3000) = 0.3810526.
-        # Vr = 0.6 x (0.16 x 190 x 2400 + 0.25 x 31 600) x 0.3810526 = 0.6 x 80 860 x 0.3810526 = 18 487.1 N.
-        # Upper limit 0.4 x 0.6 x sqrt(12) x 190 x 2400 x 0.3810526 = 144 461.4 N.
+    """8.10.2.1 to 8.10.2.3 (new PDF p63, printed p57). 8.10.2.3 carries the June 2025 errata:
+    vm = 0.16 (2 - Mf/(Vf dv)) sqrt(f'm), Mf/(Vf dv) not less than 0.25 nor more than 1."""
+
+    def test_unreinforced_shear_with_root_fm(self) -> None:
+        # Textbook Example 7.11 pier 2 geometry and loads, worked to S304:24.
+        # 3.2 dv: dv = 0.8 x 3000 = 2400 mm; Mf/(Vf dv) = 58.4 / (19.5 x 2.4) = 1.248 -> 1.0.
+        # 8.10.2.3 (new PDF p63, June 2025 errata): vm = 0.16 x (2 - 1.0) x sqrt(12) = 0.16 x 3.4641016
+        #   = 0.5542563 MPa.
+        # 8.10.2.1 (new PDF p63): gamma_g = Ae/Ag = 2 x 36.2 x 3000 / (190 x 3000) = 0.3810526 (<= 0.5).
+        # Vr = 0.6 x (0.5542563 x 190 x 2400 + 0.25 x 31 600) x 0.3810526
+        #    = 0.6 x (252 740.9 + 7 900) x 0.3810526 = 0.6 x 260 640.9 x 0.3810526 = 59 590.7 N.
+        # Upper limit 0.4 x 0.6 x sqrt(12) x 190 x 2400 x 0.3810526 = 0.8313844 x 173 760 = 144 461.4 N.
+        # (The first April 2024 print, without sqrt(f'm), gave vm = 0.16 MPa and Vr = 18 487.1 N.)
         result = calculate_wall(wall(**URM_HOLLOW))
-        self.assertAlmostEqual(result.shear.masonry_shear_strength, 0.16, places=12)
-        self.assertAlmostEqual(result.shear.resistance, 18.487, places=3)
+        self.assertAlmostEqual(result.shear.moment_shear_ratio, 1.0, places=12)
+        self.assertAlmostEqual(result.shear.masonry_shear_strength, 0.5542563, places=7)
+        self.assertAlmostEqual(result.shear.resistance, 59.591, places=3)
         self.assertAlmostEqual(result.shear.maximum_resistance, 144.461, places=3)
-        # C4: the printed equation is used and the result says so.
-        self.assertIn("8.10.2.3 as printed in the April 2024 edition", result.shear.method)
-        self.assertIn("June 2025 errata not applied", result.shear.method)
+        # The result names the clause, the errata and the equation used.
+        self.assertEqual(
+            result.shear.method,
+            "S304:24 unreinforced shear route (Cl. 8.10.2.3 (June 2025 errata): "
+            "vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm))",
+        )
+        self.assertNotIn("as printed", result.shear.method)
+        self.assertNotIn("not applied", result.shear.method)
+
+    def test_vm_follows_root_fm_and_fails_if_it_is_dropped(self) -> None:
+        # 8.10.2.3 (new PDF p63, June 2025 errata). Two walls that differ only in the unit strength,
+        # with Pd = 0 so that Vr = phi_m vm t dv gamma_g is proportional to vm (8.10.2.1):
+        #   15 MPa Type S hollow units, Table 4 (new PDF p149): f'm = 12.0 MPa, vm = 0.16 x sqrt(12.0) = 0.5542563;
+        #   20 MPa Type S hollow units: f'm = 15.5 MPa, vm = 0.16 x sqrt(15.5) = 0.16 x 3.9370039 = 0.6299206.
+        # t dv gamma_g = 190 x 2400 x 0.3810526 = 173 760 mm2:
+        #   Vr(15) = 0.6 x 0.5542563 x 173 760 = 57 784.5 N; Vr(20) = 0.6 x 0.6299206 x 173 760 = 65 673.0 N.
+        # Ratio = sqrt(15.5 / 12.0) = 1.1365151. Without sqrt(f'm) both walls would give
+        # 0.6 x 0.16 x 173 760 = 16 681.0 N and the ratio would be 1.
+        base = dict(URM_HOLLOW, dead_load_compression=0.0)
+        low = calculate_wall(wall(**base))
+        high = calculate_wall(wall(**dict(base, nominal_unit_strength=20.0)))
+        self.assertAlmostEqual(low.section.weighted_fm, 12.0, places=9)
+        self.assertAlmostEqual(high.section.weighted_fm, 15.5, places=9)
+        self.assertAlmostEqual(low.shear.masonry_shear_strength, 0.5542563, places=7)
+        self.assertAlmostEqual(high.shear.masonry_shear_strength, 0.6299206, places=7)
+        self.assertAlmostEqual(low.shear.resistance, 57.7845, places=3)
+        self.assertAlmostEqual(high.shear.resistance, 65.6730, places=3)
+        self.assertAlmostEqual(high.shear.resistance / low.shear.resistance, 1.1365151, places=6)
+        self.assertNotAlmostEqual(low.shear.resistance, 16.681, places=1)
+
+    def test_moment_shear_ratio_limits_are_kept(self) -> None:
+        # 8.10.2.3 (new PDF p63): Mf/(Vf dv) "shall be taken as not less than 0.25 nor more than 1".
+        # Lower limit: Mf = 5 kN-m, Vf = 19.5 kN: 5 / (19.5 x 2.4) = 0.107 -> 0.25;
+        #   vm = 0.16 x 1.75 x sqrt(12) = 0.28 x 3.4641016 = 0.9699485 MPa.
+        # Between the limits: Mf = 28.08 kN-m: 28.08 / 46.8 = 0.60;
+        #   vm = 0.16 x 1.40 x sqrt(12) = 0.224 x 3.4641016 = 0.7759588 MPa.
+        # Upper limit: Mf = 58.4 kN-m: 1.248 -> 1.0; vm = 0.5542563 MPa (previous test).
+        low = calculate_wall(wall(**dict(URM_HOLLOW, factored_moment=5.0)))
+        self.assertAlmostEqual(low.shear.moment_shear_ratio, 0.25, places=12)
+        self.assertAlmostEqual(low.shear.masonry_shear_strength, 0.9699485, places=7)
+        middle = calculate_wall(wall(**dict(URM_HOLLOW, factored_moment=28.08)))
+        self.assertAlmostEqual(middle.shear.moment_shear_ratio, 0.60, places=9)
+        self.assertAlmostEqual(middle.shear.masonry_shear_strength, 0.7759588, places=7)
+
+    def test_unreinforced_upper_limit_governs_under_heavy_axial_load(self) -> None:
+        # Fully grouted hollow units, f'm = 9.0 MPa (Table 4, new PDF p149), gamma_g = 1 (8.10.2.1 a)).
+        # 8.10.2.3 (new PDF p63, June 2025 errata): Mf/(Vf dv) = 0.139 -> 0.25;
+        #   vm = 0.16 x 1.75 x sqrt(9) = 0.28 x 3 = 0.84 MPa.
+        # 8.10.2.1 (new PDF p63): phi_m (vm t dv + 0.25 Pd) gamma_g
+        #   = 0.6 x (0.84 x 190 x 2400 + 0.25 x 800 000) x 1.0 = 0.6 x (383 040 + 200 000) = 349 824 N,
+        #   "but not greater than" 0.4 phi_m sqrt(f'm) t dv gamma_g = 0.4 x 0.6 x 3 x 190 x 2400 x 1.0
+        #   = 328 320 N. The upper limit governs: Vr = 328.320 kN.
+        # (Without sqrt(f'm), 0.6 x (0.28 x 190 x 2400 + 200 000) = 196 608 N would have stayed below the limit.)
+        result = calculate_wall(wall(**URM_GROUTED_HEAVY))
+        self.assertAlmostEqual(result.shear.moment_shear_ratio, 0.25, places=12)
+        self.assertAlmostEqual(result.shear.masonry_shear_strength, 0.84, places=12)
+        self.assertAlmostEqual(result.shear.masonry_resistance, 349.824, places=6)
+        self.assertAlmostEqual(result.shear.maximum_resistance, 328.320, places=6)
+        self.assertAlmostEqual(result.shear.resistance, 328.320, places=6)
+        # Hollow units, same loads but Pd = 900 kN: f'm = 12.0, gamma_g = 0.3810526, t dv gamma_g = 173 760 mm2.
+        #   vm = 0.28 x sqrt(12) = 0.9699485 MPa;
+        #   0.6 x (0.9699485 x 190 x 2400 + 0.25 x 900 000) x 0.3810526 = 0.6 x 667 296.5 x 0.3810526 = 152 565.0 N;
+        #   upper limit 144 461.4 N governs: Vr = 144.461 kN.
+        hollow = calculate_wall(
+            wall(**dict(URM_HOLLOW, factored_axial=900.0, factored_moment=100.0, factored_shear=300.0,
+                        dead_load_compression=900.0))
+        )
+        self.assertAlmostEqual(hollow.shear.masonry_resistance, 152.565, places=3)
+        self.assertAlmostEqual(hollow.shear.resistance, 144.461, places=3)
 
     def test_unreinforced_squat_upper_limit(self) -> None:
-        # 8.10.2.2 (p62): hw/lw = 2100/3000 = 0.7 < 1 and the distribution is confirmed:
+        # 8.10.2.2 (new PDF p63): hw/lw = 2100/3000 = 0.7 < 1 and the distribution is confirmed:
         # limit x (2 - 0.7) = 144 461.4 x 1.3 = 187 799.8 N.
         result = calculate_wall(wall(**dict(URM_HOLLOW, height=2100.0, squat_shear_distribution_confirmed=True)))
         self.assertAlmostEqual(result.shear.maximum_resistance, 187.800, places=3)
+
+    def test_unreinforced_squat_upper_limit_governs_or_not(self) -> None:
+        # Fully grouted wall of the upper-limit test with hw = 2100 mm (hw/lw = 0.7).
+        # 8.10.2.2 (new PDF p63): with the shear input distributed along the wall, the limit may be
+        # increased to 328 320 x (2 - 0.7) = 426 816 N.
+        #   Pd = 800 kN: phi_m (vm t dv + 0.25 Pd) gamma_g = 349 824 N < 426 816 N -> Vr = 349.824 kN
+        #     (without the confirmation the 8.10.2.1 limit stays: Vr = 328.320 kN).
+        #   Pd = 1400 kN: 0.6 x (383 040 + 0.25 x 1 400 000) = 0.6 x 733 040 = 439 824 N > 426 816 N
+        #     -> the squat limit governs: Vr = 426.816 kN.
+        squat = dict(URM_GROUTED_HEAVY, height=2100.0)
+        confirmed = calculate_wall(wall(squat_shear_distribution_confirmed=True, **squat))
+        self.assertAlmostEqual(confirmed.shear.maximum_resistance, 426.816, places=6)
+        self.assertAlmostEqual(confirmed.shear.resistance, 349.824, places=6)
+        unconfirmed = calculate_wall(wall(**squat))
+        self.assertAlmostEqual(unconfirmed.shear.maximum_resistance, 328.320, places=6)
+        self.assertAlmostEqual(unconfirmed.shear.resistance, 328.320, places=6)
+        heavier = calculate_wall(
+            wall(squat_shear_distribution_confirmed=True,
+                 **dict(squat, factored_axial=1400.0, dead_load_compression=1400.0))
+        )
+        self.assertAlmostEqual(heavier.shear.masonry_resistance, 439.824, places=6)
+        self.assertAlmostEqual(heavier.shear.resistance, 426.816, places=6)
 
 
 class SlidingTests(unittest.TestCase):

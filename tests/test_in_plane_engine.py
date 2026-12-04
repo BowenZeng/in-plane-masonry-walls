@@ -113,7 +113,17 @@ class InPlaneEngineTests(unittest.TestCase):
             places=8,
         )
 
-    def test_2024_unreinforced_vm_omits_2014_strength_multiplier(self) -> None:
+    def test_2024_unreinforced_vm_has_the_sqrt_fm_of_the_june_2025_errata(self) -> None:
+        # S304:24 8.10.2.3 (new PDF p63, June 2025 errata): vm = 0.16 (2 - Mf/(Vf dv)) sqrt(f'm).
+        # Hollow 5000 x 5000 x 190 wall, 15 MPa Type S units, face shells 36.2 mm, Pd = 0.
+        # dv = 0.8 x 5000 = 4000 mm; Mf/(Vf dv) = 400e6 / (100e3 x 4000) = 1.0.
+        # gamma_g = Ae/Ag = 2 x 36.2 x 5000 / (190 x 5000) = 0.381053, so t dv gamma_g
+        #   = 72.4 x 4000 = 289 600 mm2 (8.10.2.1, new PDF p63).
+        # S304:24 Table 4: f'm = 12.0 MPa; vm = 0.16 x 1 x sqrt(12) = 0.554256 MPa;
+        #   Vm = 0.6 x 0.554256 x 289 600 = 96 307.6 N = 96.308 kN.
+        # S304-14 Table 4: f'm = 10.0 MPa; 7.10.2.3: vm = 0.16 x sqrt(10) = 0.505964 MPa;
+        #   Vm = 0.6 x 0.505964 x 289 600 = 87 916.3 N = 87.916 kN.
+        # Same equation in both editions, so the ratio is sqrt(12 / 10) = 1.095445.
         base = WallInput(
             wall_type="Unreinforced masonry",
             bar_count=0,
@@ -124,17 +134,12 @@ class InPlaneEngineTests(unittest.TestCase):
         )
         result14 = calculate_wall(base)
         result24 = calculate_wall(replace(base, edition="S304:24"))
-        expected24 = (
-            0.60
-            * 0.16
-            * (2.0 - 1.0)
-            * base.thickness
-            * (0.8 * base.length)
-            * result24.section.gamma_g
-            / 1000.0
+        self.assertAlmostEqual(result24.shear.masonry_shear_strength, 0.554256, places=6)
+        self.assertAlmostEqual(result24.shear.masonry_resistance, 96.308, places=3)
+        self.assertAlmostEqual(result14.shear.masonry_resistance, 87.916, places=3)
+        self.assertAlmostEqual(
+            result24.shear.masonry_resistance / result14.shear.masonry_resistance, 1.095445, places=6
         )
-        self.assertAlmostEqual(result24.shear.masonry_resistance, expected24, places=6)
-        self.assertGreater(result14.shear.masonry_resistance, result24.shear.masonry_resistance)
 
     def test_supported_grid_produces_finite_ordered_curves(self) -> None:
         for edition in ("S304-14", "S304:24"):

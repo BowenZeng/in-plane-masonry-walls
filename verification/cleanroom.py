@@ -22,6 +22,10 @@ decided from the standard, not copied from the engine):
   3. Keyword options used only by verification/compare_cleanroom.py to test documented alternative
      readings: shear_vr(..., dv=...) and reinforced_mr(..., beta1_per_part=...).  The defaults keep
      the behaviour described in the docstrings.
+  4. S304-24 8.10.2.3 follows the current print (April 2024, incl. June 2025 errata; new PDF p63):
+     vm = 0.16 (2 - Mf/(Vf dv)) sqrt(f'm).  The original version followed the first April 2024 print
+     (no sqrt(f'm)) and offered apply_errata=True; the default is now apply_errata=True, and
+     apply_errata=False reproduces the first print for before/after comparisons only.
 
 Units: mm, MPa (N/mm2), N internally.  Inputs/outputs in kN and kN*m.  Compression positive.
 edition in {"S304-14", "S304-24"}.  Standard library only.
@@ -44,8 +48,9 @@ Misprints / ambiguities noticed (implemented as printed unless stated):
   S304-14 10.10.2.2 (p80): squat limit printed with "d_b" (bar diameter) - read as dv.
   S304-14 7.10.5.1 (Update No.1, PDF p5): course equation uses "P1" (undefined here; P1 is the Annex E
           failure load) - read as Pd (as the textbook Eq. 7.19 and S304-24 8.10.5 do).  Auc unit "mm" -> mm2.
-  S304-24 8.10.2.3 (p62): vm = 0.16(2 - Mf/(Vf dv)) printed WITHOUT sqrt(f'm).  Implemented as printed;
-          apply_errata=True restores sqrt(f'm).
+  S304-24 8.10.2.3 (new PDF p63): the first April 2024 print had vm = 0.16(2 - Mf/(Vf dv)) WITHOUT
+          sqrt(f'm).  The June 2025 errata added sqrt(f'm) (delta mark in the margin of the current
+          print), and that is what is implemented.  apply_errata=False gives the first print.
   S304-24 11.10.2.5 a) (p94): partially grouted beta "as specified in Clause 11.10.2.6.2" - beta is in
           11.10.2.6.1 (11.10.2.6.2 is ze).
   S304-24 8.10.4, 8.10.5 (p63), 11.10.4, 11.10.5.1 (p96), 17.11.10 (p144): friction terms printed WITHOUT
@@ -507,8 +512,8 @@ def _unreinf_section(edition, L, t, unit, mortar, condition, face_shell):
 
 
 def unreinforced_shear_vr(edition, L, H, t, unit, mortar, condition, Pd, Mf, Vf, face_shell=36.2,
-                          apply_errata=False, squat_increase=True):
-    """Unreinforced in-plane diagonal shear, as printed.  Returns dict(Vm, Vr_max, Vr [kN], notes).
+                          apply_errata=True, squat_increase=True):
+    """Unreinforced in-plane diagonal shear.  Returns dict(Vm, Vr_max, Vr [kN], notes).
 
     S304-14 (with Update No. 1):
       7.10.2.1 (p55 eq.; symbols on replacement p37 = PDF p4): Vr = phi_m (vm bw dv + 0.25 Pd) gamma_g,
@@ -518,8 +523,9 @@ def unreinforced_shear_vr(edition, L, H, t, unit, mortar, condition, Pd, Mf, Vf,
     S304-24:
       8.10.2.1 (p62): Vr = phi_m (vm t dv + 0.25 Pd) gamma_g <= 0.4 phi_m sqrt(f'm) t dv gamma_g
       8.10.2.2 (p62): squat limit 0.4 phi_m sqrt(f'm) t dv gamma_g [2 - hw/lw]
-      8.10.2.3 (p62): vm = 0.16 (2 - Mf/(Vf dv))   <- printed WITHOUT sqrt(f'm) (apparent misprint).
-         apply_errata=True restores sqrt(f'm) as in S304-14 7.10.2.3 and S304-24 11.10.2.6.1.
+      8.10.2.3 (new PDF p63, June 2025 errata): vm = 0.16 (2 - Mf/(Vf dv)) sqrt(f'm), with
+         Mf/(Vf dv) not less than 0.25 nor more than 1 - the same expression as S304-14 7.10.2.3.
+         apply_errata=False drops sqrt(f'm), as the first April 2024 print had it (comparison only).
     gamma_g = 1 grouted/solid; Ae/Ag <= 0.5 otherwise.  dv = 0.8 lw.
     """
     _check_edition(edition)
@@ -532,12 +538,12 @@ def unreinforced_shear_vr(edition, L, H, t, unit, mortar, condition, Pd, Mf, Vf,
     if edition == "S304-14":
         vm = 0.16 * (2.0 - ratio) * math.sqrt(fm)                           # 7.10.2.3 (PDF p4)
     else:
-        vm = 0.16 * (2.0 - ratio)                                            # 8.10.2.3 (p62) as printed
         if apply_errata:
-            vm *= math.sqrt(fm)
-            notes.append("errata applied: sqrt(f'm) restored in 8.10.2.3")
+            vm = 0.16 * (2.0 - ratio) * math.sqrt(fm)                       # 8.10.2.3 (new PDF p63)
+            notes.append("8.10.2.3 (June 2025 errata): vm includes sqrt(f'm)")
         else:
-            notes.append("8.10.2.3 as printed has no sqrt(f'm) (apparent misprint)")
+            vm = 0.16 * (2.0 - ratio)                                        # first April 2024 print
+            notes.append("8.10.2.3 of the first April 2024 print: no sqrt(f'm) (superseded by the June 2025 errata)")
     Vm = max(0.0, PHI_M * (vm * t * dv + 0.25 * Pd * 1000.0) * gam)         # 7.10.2.1 / 8.10.2.1
     Vrmax = 0.4 * PHI_M * math.sqrt(fm) * t * dv * gam                       # 7.10.2.1 / 8.10.2.1
     if H / L < 1.0 and squat_increase:                                      # 7.10.2.2 / 8.10.2.2

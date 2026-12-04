@@ -94,9 +94,14 @@ class SemiSolidUnits(unittest.TestCase):
         self.assertAlmostEqual(result.section.gamma_g, 0.5)
         # 8.4: 0.80 x 0.85 x 0.6 x 9 x 760000 = 2 790 720 N.
         self.assertAlmostEqual(result.axial_cap, 2790.72, places=6)
-        # 8.10.2.3 as printed: vm = 0.16 (2 - 0.25) = 0.28 MPa.
-        # Vr = 0.6 (0.28 x 190 x 4000 + 25000) x 0.5 = 71 340 N.
-        self.assertAlmostEqual(result.shear.resistance, 71.34, places=6)
+        # 8.10.2.3 (new PDF p63, June 2025 errata): Mf/(Vf dv) = 150e6 / (150e3 x 4000) = 0.25;
+        # vm = 0.16 (2 - 0.25) sqrt(9) = 0.28 x 3 = 0.84 MPa.
+        # 8.10.2.1 (new PDF p63): Vr = 0.6 (0.84 x 190 x 4000 + 0.25 x 100 000) x 0.5
+        #   = 0.6 x (638 400 + 25 000) x 0.5 = 199 020 N.
+        self.assertAlmostEqual(result.shear.masonry_shear_strength, 0.84, places=12)
+        self.assertAlmostEqual(result.shear.resistance, 199.02, places=6)
+        # Upper limit 0.4 x 0.6 x sqrt(9) x 190 x 4000 x 0.5 = 273 600 N does not govern.
+        self.assertAlmostEqual(result.shear.maximum_resistance, 273.6, places=6)
 
     def test_full_solid_keeps_gamma_one_and_the_old_label_is_an_alias(self):
         full = calculate_wall(urm(unreinforced_condition=FULL_SOLID))
@@ -600,32 +605,63 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
 
 
 
-class S304_24UnreinforcedShearNote(unittest.TestCase):
-    """C4. S304:24 8.10.2.3 (PDF p62) as printed in April 2024:
-    vm = 0.16(2 - Mf/(Vf dv)), with no sqrt(f'm). S304-14 7.10.2.3 (p56):
-    vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm). The equation is not changed; the
-    result states which print it follows."""
+class S304_24UnreinforcedShearErrata(unittest.TestCase):
+    """S304:24 8.10.2.3 (new PDF p63, printed p57; June 2025 errata, delta
+    mark in the margin): vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm), where
+    Mf/(Vf dv) is not less than 0.25 nor more than 1. This is the same
+    expression as S304-14 7.10.2.3 (p56). The first April 2024 print had no
+    sqrt(f'm). The result states the clause, the errata and the equation."""
 
-    NOTE = (
-        "Cl. 8.10.2.3 as printed in the April 2024 edition: vm without sqrt(f'm); "
-        "June 2025 errata not applied"
-    )
+    NOTE = "Cl. 8.10.2.3 (June 2025 errata): vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm)"
 
-    def test_s304_24_unreinforced_states_the_april_2024_print(self):
-        # Hollow 15 MPa Type S: Mf/(Vf dv) = 150e6 / (150e3 x 4000) = 0.25.
+    def test_s304_24_unreinforced_uses_sqrt_fm_and_says_so(self):
+        # Hollow 5000 x 3000 x 190, 15 MPa Type S: S304:24 Table 4 f'm = 12.0 MPa.
+        # dv = 4000 mm; Mf/(Vf dv) = 150e6 / (150e3 x 4000) = 0.25.
         result = calculate_wall(urm(edition="S304:24"))
-        # vm = 0.16 (2 - 0.25) = 0.28 MPa (no sqrt(f'm)).
-        self.assertAlmostEqual(result.shear.masonry_shear_strength, 0.28, places=12)
+        # vm = 0.16 (2 - 0.25) sqrt(12) = 0.28 x 3.464102 = 0.969948 MPa.
+        self.assertAlmostEqual(result.shear.masonry_shear_strength, 0.969948, places=6)
         vm_row = trace(result, "vm")
-        self.assertEqual(vm_row.value, "0.2800")
-        self.assertIn(self.NOTE, vm_row.equation)
+        self.assertEqual(vm_row.value, "0.9699")
+        self.assertEqual(vm_row.equation, self.NOTE)
         self.assertEqual(vm_row.clause, "8.10.2.3")
         self.assertIn(self.NOTE, check(result, "Diagonal shear").detail)
-        # Equation unchanged: hollow Ae = 2 x 36.2 x 5000 = 362 000 mm2,
-        # Ag = 950 000 mm2, gamma_g = min(0.381, 0.5) = 0.381;
-        # Vm = 0.6 (0.28 x 190 x 4000 + 0.25 x 100 000) gamma_g.
-        gamma = 362_000.0 / 950_000.0
-        self.assertAlmostEqual(result.shear.masonry_resistance, 0.6 * (0.28 * 190 * 4000 + 25_000) * gamma / 1000, places=9)
+        self.assertEqual(result.shear.method, "S304:24 unreinforced shear route (" + self.NOTE + ")")
+        # 8.10.2.1 (new PDF p63): hollow Ae = 2 x 36.2 x 5000 = 362 000 mm2, Ag = 950 000 mm2,
+        # gamma_g = 0.381053 (not greater than 0.5), so t dv gamma_g = 72.4 x 4000 = 289 600 mm2.
+        # Vm = 0.6 (0.969948 x 190 x 4000 + 0.25 x 100 000) x 0.381053
+        #    = 0.6 x (737 160.8 + 25 000) x 0.381053 = 174 254 N.
+        self.assertAlmostEqual(result.shear.masonry_resistance, 174.254, places=3)
+        # Upper limit 0.4 x 0.6 x sqrt(12) x 289 600 = 240 768.9 N does not govern.
+        self.assertAlmostEqual(result.shear.maximum_resistance, 240.769, places=3)
+        self.assertAlmostEqual(result.shear.resistance, 174.254, places=3)
+
+    def test_wording_of_the_first_april_2024_print_is_gone(self):
+        result = calculate_wall(urm(edition="S304:24"))
+        texts = (
+            result.shear.method,
+            check(result, "Diagonal shear").detail,
+            trace(result, "vm").equation,
+        )
+        for text in texts:
+            self.assertIn("(June 2025 errata)", text)
+            self.assertIn("sqrt(f'm)", text)
+            self.assertNotIn("as printed", text)
+            self.assertNotIn("not applied", text)
+            self.assertNotIn("without sqrt", text)
+
+    def test_s304_24_follows_the_same_equation_as_s304_14(self):
+        # Same wall in both editions; only Table 4 differs (hollow 15 MPa Type S:
+        # 10.0 MPa in S304-14, 12.0 MPa in S304:24). Mf/(Vf dv) = 0.25 in both:
+        #   S304-14 7.10.2.3: vm = 0.28 x sqrt(10) = 0.28 x 3.162278 = 0.885438 MPa;
+        #   S304:24 8.10.2.3: vm = 0.28 x sqrt(12) = 0.28 x 3.464102 = 0.969948 MPa;
+        #   ratio = sqrt(12 / 10) = 1.095445.
+        s14 = calculate_wall(urm(edition="S304-14"))
+        s24 = calculate_wall(urm(edition="S304:24"))
+        self.assertAlmostEqual(s14.shear.masonry_shear_strength, 0.885438, places=6)
+        self.assertAlmostEqual(s24.shear.masonry_shear_strength, 0.969948, places=6)
+        self.assertAlmostEqual(
+            s24.shear.masonry_shear_strength / s14.shear.masonry_shear_strength, 1.095445, places=6
+        )
 
     def test_s304_14_and_reinforced_walls_carry_no_note(self):
         s14 = calculate_wall(urm(edition="S304-14"))
