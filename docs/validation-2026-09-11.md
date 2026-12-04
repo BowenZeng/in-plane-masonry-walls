@@ -8,7 +8,7 @@ Release build: `2026-09-11.01`. Baseline reviewed: `16869a04f1774191c7e9a2f0c175
 
 This audit checks the implemented rectangular wall-section resistance model against the supplied CSA S304-14, April 2024 CSA S304:24, and Chapter 7 design examples. It covers unreinforced hollow, solid and fully grouted walls, reinforced fully grouted walls, and discrete/smeared partially grouted walls. Building analysis, openings, flanges, and seismic system classification are excluded by the agreed scope.
 
-The owner explicitly deferred the June 2025 errata during this audit. The [publisher's revision history](https://store.accuristech.com/products/preview/2902024) lists changes to 8.10.2.3 and 11.10.2.5, among other clauses. The existing April 2024 unreinforced shear equation is retained on that basis; the app is not represented as implementing the revised June 2025 standard.
+The owner explicitly deferred the June 2025 errata during this audit. The [publisher's revision history](https://store.accuristech.com/products/preview/2902024) lists changes to 8.10.2.3 and 11.10.2.5, among other clauses. The existing April 2024 unreinforced shear equation is retained on that basis; the app is not represented as implementing the revised June 2025 standard. (Superseded: the errata were applied on 3 December 2026; see the note at the top.)
 
 The source files were read without modification. PDF Inspector classified all three as TextBased. Full extraction identified encoding problems in the design example document (49 flagged page indices). Governing formulas and examples were checked visually against the page renders; garbled native text was not treated as reliable equation evidence. Local extraction records are retained in `tmp/in-plane-audit-20260911` outside this public repository.
 
@@ -62,7 +62,7 @@ The earlier 40-case matrix named cantilever/fixed-fixed conditions but supplied 
 - Reinforcement layout, development on both sides, laps, ties, connections and uncracked joint area require project-specific inputs. A nominal flexural curve remains visible when a detailing check fails; failed details must be resolved before using that resistance.
 - Straight deformed-bar development is calculated. Joint-wire anchorage and Class B continuity are confirmed by the designer. Hooks, mechanical anchors, welded splices and detailed bond-splitting reinforcement are not automatically designed.
 - Section actions are entered as magnitudes of moment/shear with compression-positive axial load. Boundary conditions and load distribution are not inferred from those inputs.
-- No serviceability drift or building seismic design is claimed. The user-directed errata deferral remains open.
+- No serviceability drift or building seismic design is claimed. The user-directed errata deferral remains open. (Superseded: closed on 3 December 2026, when the errata were applied; see the note at the top.)
 
 ## Release interface
 
