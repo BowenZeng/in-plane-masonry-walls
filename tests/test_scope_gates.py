@@ -284,6 +284,23 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             plain = calculate_wall(seismic(edition, high=False, bar_count=3, thickness=140.0, face_shell_thickness=26.0))
             self.assertIsNone(level(plain, "Seismic vertical reinforcement spacing"))
 
+    def test_conventional_spacing_cap_of_2400_governs_for_thick_walls(self):
+        # Review 2026-12-03. 16.5.2(a) (S304-14 p118) / 17.5.2 a) (S304:24 p134): less than the
+        # lesser of 12(t + 10) and 2400 mm. For t = 240, 12 x 250 = 3000 mm, so 2400 mm governs.
+        # L = 5200, 3 bars: s = (5200 - 200) / 2 = 2500 mm, not less than 2400: blocked.
+        # L = 4800, 3 bars: s = (4800 - 200) / 2 = 2300 mm: pass. Only the spacing check is read.
+        thick = dict(thickness=240.0, face_shell_thickness=38.6, bar_count=3, seismic_conventional_construction=True)
+        for edition in ("S304-14", "S304:24"):
+            wide = calculate_wall(seismic(edition, length=5200.0, **thick))
+            self.assertEqual(level(wide, "Seismic vertical reinforcement spacing"), "blocked")
+            self.assertIn("s_v = 2500.0 mm", detail(wide, "Seismic vertical reinforcement spacing"))
+            self.assertIn("= 2400 mm", detail(wide, "Seismic vertical reinforcement spacing"))
+            narrow = calculate_wall(seismic(edition, length=4800.0, **thick))
+            self.assertEqual(level(narrow, "Seismic vertical reinforcement spacing"), "pass")
+            # General limit for t = 240: min(6 x 250, 1200) = 1200 mm, so 2300 mm fails without Rd = 1.5.
+            general = calculate_wall(seismic(edition, length=4800.0, **dict(thick, seismic_conventional_construction=False)))
+            self.assertEqual(level(general, "Seismic vertical reinforcement spacing"), "blocked")
+
     def test_vertical_seismic_steel_must_be_continuous(self):
         for edition in ("S304-14", "S304:24"):
             result = calculate_wall(seismic(edition, vertical_bars_continuous=False))

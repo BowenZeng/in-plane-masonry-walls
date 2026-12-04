@@ -531,6 +531,194 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertEqual(s14.loc["Joint-reinforcement Class B lap", "Status"], "WARNING")
         self.assertEqual(s24.loc["Joint-reinforcement Class B lap", "Status"], "BLOCKED")
 
+    # Wiring checks from the review of 2026-12-03: four inputs that change a result, three
+    # confirmation ticks and two comparison rows had no UI test. Hand values from the clause text.
+
+    def unreinforced_default_wall(self):
+        # Hollow 5000 x 5000 x 190, 15 MPa units, Type S: tf = 36.2 mm, Ae = 2 x 36.2 x 5000
+        # = 362 000 mm2, S = 72.4 x 5000^2 / 6 = 301.667e6 mm3, ft = 0.4 MPa (Table 5).
+        control(self.app, "selectbox", "Wall type").select("Unreinforced masonry")
+        self.run_app()
+
+    def test_flashing_tick_sets_zero_tension_in_flexure(self):
+        # S304-14 5.2.1(a) (p47) / S304:24 6.2.1(a) (p53): ft = 0 where flashings go through the wall.
+        # Pf = 50 kN, Mf = 30 kN-m. No flashing (7.2.4 / 8.2.4): Mr = (phi_m ft + Pf/Ae) S
+        # = (0.6 x 0.4 + 50000 / 362000) x 301.667e6 = 114.07 kN-m.
+        # With flashing: uncracked limit (Pf/Ae) S = 41.67 kN-m; the cracked section is limited by
+        # e = 0.33 lw (7.2.1 Note 2, p50 / 8.2.1 Note 2, p56): Mr = 50 x 0.33 x 5.0 = 82.50 kN-m.
+        self.unreinforced_default_wall()
+        control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(50.0)
+        control(self.app, "number_input", "In-plane moment Mf (kN-m)").set_value(30.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        for edition in ("S304-14", "S304:24"):
+            self.assertAlmostEqual(frame.loc["Moment resistance Mr(Pf)", edition], 114.07, delta=0.01)
+        control(self.app, "checkbox", "Flashing goes through the wall at the checked section").set_value(True)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        for edition in ("S304-14", "S304:24"):
+            self.assertAlmostEqual(frame.loc["Moment resistance Mr(Pf)", edition], 82.50, delta=0.01)
+        for index in (4, 5):
+            trace = self.app.dataframe[index].value.set_index("Variable")
+            self.assertEqual(float(trace.loc["ft", "Value"]), 0.0)
+
+    def test_entered_auc_fraction_reaches_sliding(self):
+        # S304-14 7.10.5.1 (p57) / S304:24 8.10.5 (p63), between courses. Pf = 200 kN, Mf = 0:
+        # uncracked, computed Auc = Ae = 362 000 mm2. Self-weight = 5 x 5 x 0.19 x 0.56 x 2100 x 9.81
+        # / 1000 = 54.799 kN; Pd = 0.9 (150 + 54.799) = 184.319 kN. f'm = 10 MPa (S304-14) / 12 MPa
+        # (S304:24), Table 4 hollow.
+        # Blank: S304-14 0.16 x 0.6 x sqrt(10) x 362000 + 0.6 x 184319 = 109.90 + 110.59 = 220.49 kN;
+        # S304:24 0.16 x 0.6 x sqrt(12) x 362000 + 184319 = 120.38 + 184.32 = 304.70 kN.
+        # Auc/Ae = 0.2 (Auc = 72 400 mm2): S304-14 21.98 + 110.59 = 132.57 kN;
+        # S304:24 24.08 + 184.32 = 208.40 kN.
+        self.unreinforced_default_wall()
+        control(self.app, "selectbox", "Sliding plane").select("Between masonry courses")
+        control(self.app, "number_input", "In-plane moment Mf (kN-m)").set_value(0.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertAlmostEqual(frame.loc["Sliding shear resistance", "S304-14"], 220.49, delta=0.01)
+        self.assertAlmostEqual(frame.loc["Sliding shear resistance", "S304:24"], 304.70, delta=0.01)
+        control(self.app, "number_input", "Uncracked effective-area fraction Auc/Ae").set_value(0.2)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertAlmostEqual(frame.loc["Sliding shear resistance", "S304-14"], 132.57, delta=0.01)
+        self.assertAlmostEqual(frame.loc["Sliding shear resistance", "S304:24"], 208.40, delta=0.01)
+
+    def test_computed_auc_row_shows_the_between_course_value(self):
+        # A6 / C3 row "Computed uncracked area Auc" (7.10.5.1 / 8.10.5 with 7.2.4 / 8.2.4).
+        # Pf = 50, Mf = 30: Mf <= (0.24 + 50000/362000) x 301.667e6 = 114.07 kN-m, uncracked:
+        # Auc = Ae = 362 000 mm2.
+        # Pf = 200, Mf = 300: uncracked limit (0.24 + 200000/362000) x 301.667e6 = 239.07 kN-m < 300,
+        # cracked: e = 300/200 = 1.5 m, Auc = 3 (lw/2 - e) x 72.4 = 3 x 1000 x 72.4 = 217 200 mm2.
+        self.unreinforced_default_wall()
+        control(self.app, "selectbox", "Sliding plane").select("Between masonry courses")
+        control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(50.0)
+        control(self.app, "number_input", "In-plane moment Mf (kN-m)").set_value(30.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        for edition in ("S304-14", "S304:24"):
+            self.assertAlmostEqual(frame.loc["Computed uncracked area Auc", edition], 362_000.0, delta=0.5)
+        control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(200.0)
+        control(self.app, "number_input", "In-plane moment Mf (kN-m)").set_value(300.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        for edition in ("S304-14", "S304:24"):
+            self.assertAlmostEqual(frame.loc["Computed uncracked area Auc", edition], 217_200.0, delta=0.5)
+
+    def test_conventional_construction_tick_reaches_the_seismic_spacing_limit(self):
+        # S304-14 16.4.5.3 (p117) / S304:24 17.4.5.3 (p134): s <= min(6(t + 10), 1200) = 1200 mm.
+        # 16.5.2(a) (p118) / 17.5.2 a) (p134), Rd = 1.5: less than min(12(t + 10), 2400) = 2400 mm.
+        # 4 bars, end bars 100 mm from the ends: s = (5000 - 200) / 3 = 1600 mm.
+        control(self.app, "number_input", "S304-14: IEFaSa(0.2)").set_value(0.40)
+        control(self.app, "selectbox", "S304:24: Seismic Category").select("SC3")
+        control(self.app, "number_input", "Number of bars").set_value(4)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Seismic vertical reinforcement spacing", "Status"], "BLOCKED")
+        control(self.app, "checkbox", "Conventional construction shear wall (Rd = 1.5)").set_value(True)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Seismic vertical reinforcement spacing", "Status"], "PASS")
+            self.assertIn("= 2400 mm", checks.loc["Seismic vertical reinforcement spacing", "Result"])
+
+    def test_cutoff_area_ratio_reaches_the_cutoff_check(self):
+        # S304-14 12.4.8.5(b) (p102) / S304:24 13.4.8.5 b) (p116): s <= d / (8 beta_b), d = 4900 mm.
+        # beta_b = 1.0: 4900 / 8 = 612 mm; beta_b = 0.5: 4900 / 4 = 1225 mm.
+        control(self.app, "checkbox", "Vertical bars continuous over wall height").set_value(False)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertIn("4900/(8 x 1.00) = 612 mm", checks.loc["Bar cut-off in a tension zone", "Result"])
+        control(self.app, "number_input", "Cut-off area ratio beta_b").set_value(0.5)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertIn("4900/(8 x 0.50) = 1225 mm", checks.loc["Bar cut-off in a tension zone", "Result"])
+
+    def test_unreinforced_wall_blocks_until_not_combined_is_confirmed(self):
+        # S304-14 4.5.3 (p40) / S304:24 5.5.3 (p45): unreinforced shear walls shall not be combined
+        # with reinforced shear walls that share lateral load by rigidity.
+        title = "Unreinforced shear wall not combined with reinforced shear walls"
+        self.unreinforced_default_wall()
+        control(self.app, "number_input", "S304-14: IEFaSa(0.2)").set_value(0.20)
+        control(self.app, "selectbox", "S304:24: Seismic Category").select("SC1")
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc[title, "Status"], "BLOCKED")
+        control(self.app, "checkbox", "Unreinforced wall does not share load with reinforced shear walls").set_value(True)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc[title, "Status"], "PASS")
+
+    def test_lapped_bars_block_until_same_cell_is_confirmed(self):
+        # S304-14 12.5.2.2 (p104) / S304:24 13.5.2.2 (p119): non-contact lapped bars in the same cell,
+        # not farther apart than 1/5 of the required lap or 150 mm. 15M Class B lap = 1.3 x 411.44
+        # = 535 mm; 535 / 5 = 107 mm.
+        control(self.app, "checkbox", "Vertical tension lap splice present").set_value(True)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Lapped bars in the same cell", "Status"], "BLOCKED")
+            self.assertIn("= 107 mm", checks.loc["Lapped bars in the same cell", "Result"])
+        control(self.app, "checkbox", "Lapped bars in the same cell, within min(lap / 5, 150 mm)").set_value(True)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Lapped bars in the same cell", "Status"], "PASS")
+
+    def test_seismic_wall_blocks_until_the_sfrs_rules_are_confirmed(self):
+        # S304-14 16.3 to 16.11 (p115 on) / S304:24 17.3 to 17.11 (p131 on): the SFRS-type rules are
+        # outside the app, so a wall above the seismic threshold blocks until they are confirmed.
+        control(self.app, "number_input", "S304-14: IEFaSa(0.2)").set_value(0.40)
+        control(self.app, "selectbox", "S304:24: Seismic Category").select("SC3")
+        self.run_app()
+        titles = {1: "Clause 16 SFRS requirements", 2: "Clause 17 SFRS requirements"}
+        for index, title in titles.items():
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc[title, "Status"], "BLOCKED")
+        control(self.app, "checkbox", "Clause 16 / 17 SFRS requirements checked separately").set_value(True)
+        self.run_app()
+        for index, title in titles.items():
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc[title, "Status"], "PASS")
+
+    def test_vr_without_horizontal_steel_row_on_a_wall_with_credited_steel(self):
+        # C3 row "Vr without horizontal steel" must not be the full Vr. Default wall, 15M bond beams
+        # (Av = 200 mm2) at 600 mm, anchored and continuous, Pf 200, Mf 1000, Vf = 300 kN,
+        # Pd = 227.682 kN, dv = 4000 mm.
+        # S304-14 10.10.2.3 (p81): Mf/(Vf dv) = 1000 / 1200 = 0.8333; vm = 0.16 (2 - 0.8333) sqrt(7.5)
+        # = 0.51121 MPa; Vm = 0.6 (0.51121 x 190 x 4000 + 0.25 x 227682) = 267.26 kN.
+        # 10.10.2.1 (p80): Vs = 0.6 x 0.85 x 200 x 400 x 4000 / 600 = 272.00 kN; Vm + Vs = 539.26
+        # > Vr,max = 0.4 x 0.6 x sqrt(7.5) x 190 x 4000 = 499.52 kN, so Vr = 499.52 kN.
+        # S304:24 11.10.2.6 (p94-95): Mf taken as Vf dv = 1200 kN-m; eps_x = (300000 + 300000 - 100000)
+        # / (2 x 200000 x 600) = 0.00208333. Without the bond beams: ze = 1.4 x 4000 = 5600 mm,
+        # beta = 0.40 / 4.125 x 1300 / 6600 = 0.0191001, Vm = 0.6 x 0.0191001 x 3 x 190 x 4000 = 26.13 kN.
+        # With them (200 >= Av,min = 0.35 x 190 x 600 / 400 = 99.75 mm2): ze = 300 mm,
+        # beta = 0.40 / 4.125 = 0.0969697, Vm = 132.65 kN; theta = 29 + 7000 eps_x = 43.583 deg;
+        # Vs = 0.85 x 200 x 400 x 4000 / 600 x cot(43.583) = 476.33 kN; Vr = 608.98 kN (general, the lower).
+        control(self.app, "selectbox", "Horizontal reinforcement type").select("Bond beam bars")
+        self.run_app()
+        control(self.app, "number_input", "Area Av at each level (mm2)").set_value(200.0)
+        control(self.app, "number_input", "Vertical spacing s (mm)").set_value(600.0)
+        control(self.app, "selectbox", "Bond-beam bar size").select("15M")
+        control(
+            self.app,
+            "checkbox",
+            "Horizontal reinforcement anchored at both wall ends (hook around end bar or mechanical anchorage)",
+        ).set_value(True)
+        control(self.app, "checkbox", "Horizontal reinforcement continuous along wall and at top").set_value(True)
+        control(self.app, "number_input", "In-plane shear Vf (kN)").set_value(300.0)
+        self.run_app()
+        frame = self.app.dataframe[0].value.set_index("Quantity")
+        self.assertAlmostEqual(frame.loc["Vr without horizontal steel", "S304-14"], 267.26, delta=0.01)
+        self.assertAlmostEqual(frame.loc["Vr without horizontal steel", "S304:24"], 26.13, delta=0.01)
+        self.assertAlmostEqual(frame.loc["Diagonal shear resistance Vr", "S304-14"], 499.52, delta=0.01)
+        self.assertAlmostEqual(frame.loc["Diagonal shear resistance Vr", "S304:24"], 608.98, delta=0.01)
+
 
 @unittest.skipIf(AppTest is None, "Install requirements.txt to run UI checks")
 class ExportTests(unittest.TestCase):
