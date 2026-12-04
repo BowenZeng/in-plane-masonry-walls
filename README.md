@@ -49,7 +49,7 @@ Run the tests with the pinned requirements installed (for example in a virtual e
 - The 42-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures.
 - `verify_independent.py` checks 1,152 material, geometry, loading, flexural, and shear combinations independently of the production helpers.
 - `verification/cleanroom.py` is a second implementation written from the two standards without seeing the engine. `verification/compare_cleanroom.py` compares the two on about 3,100 walls (both editions, all wall types); every difference above 0.5 % must be explained by one of six documented, clause-cited readings (`tests/test_cleanroom_crosscheck.py` runs it).
-- `tests/test_s304_24_anchors.py` pins S304:24 values worked by hand from the clauses (fully grouted simplified and general, partially grouted, unreinforced shear as printed, sliding, squat flexure, Pr,max), because there is no S304:24 textbook.
+- `tests/test_s304_24_anchors.py` pins S304:24 values worked by hand from the clauses (fully grouted simplified and general, partially grouted, unreinforced shear with the sqrt(f'm) of 8.10.2.3 and its upper limits, sliding, squat flexure, Pr,max), because there is no S304:24 textbook.
 - `verification/mutation_test.py` applies 181 deliberate misreadings of the standard (and UI wiring slips) one at a time to a copy of the repository; every one must make the suite fail. Run it with the pinned requirements installed.
 - The regression suite includes real Streamlit input transitions and chart checks.
 
@@ -57,9 +57,28 @@ The app checks the entered wall-section actions; it does not solve a building or
 
 The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The app uses the supplied 2014 and April 2024 standards.
 
-**June 2025 errata: not applied; the decision is open.** S304:24 Cl. 8.10.2.3 is used as printed in April 2024 (vm without sqrt(f'm)), and the unreinforced shear result says so in the app. Whether to apply the June 2025 errata (which change 8.10.2.3 and 11.10.2.5, among others) is the owner's decision, still open; this release does not claim to include them.
-
 See [the 3 December 2026 audit fixes](docs/audit-2026-12-03.md) for what changed, with clauses and before/after numbers, and [the 11 September 2026 validation](docs/validation-2026-09-11.md) for the earlier basis.
+
+## Errata applied (S304:24, June 2025)
+
+The S304:24 side follows the current print of the standard, which has the June 2025 errata built in. Two clauses that the app uses changed:
+
+- **8.10.2.3, unreinforced diagonal shear.** vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm), with Mf/(Vf dv) not less than 0.25 nor more than 1. The first April 2024 print had no sqrt(f'm). The app uses this equation with the same f'm as S304-14 7.10.2.3, and the result names the clause and "(June 2025 errata)". The upper limit 0.4 phi_m sqrt(f'm) t dv gamma_g (8.10.2.1, with the squat increase of 8.10.2.2) did not change; it now governs under heavy axial load.
+- **11.10.2.5 a), partially grouted reinforced walls.** beta is taken as specified in 11.10.2.6.1 (the first print said 11.10.2.6.2). The app already used 11.10.2.6.1, so no number changes.
+
+11.10.3.2, 13.4.3.2 and 13.4.5.2 carry a change mark but read the same as before. S304-14 results and S304:24 reinforced-wall results are unchanged.
+
+S304:24 diagonal shear resistance Vr before and after (190 mm walls, 15 MPa units, Type S mortar):
+
+| Wall | Before | After |
+| --- | ---: | ---: |
+| Textbook Example 7.11 pier 2: hollow unreinforced, 3000 x 3000, Pd 31.6 kN, Vf 19.5 kN | 18.5 kN (blocked) | 59.6 kN (passes) |
+| Default wall as hollow unreinforced: 5000 x 5000, Pd 184.3 kN, Vf 200 kN | 38.3 kN (blocked) | 106.8 kN (blocked) |
+| Default wall as fully grouted unreinforced | 107.1 kN (blocked) | 253.0 kN (passes) |
+| Default wall as semi-solid (80 % net) unreinforced | 51.9 kN (blocked) | 124.8 kN (blocked) |
+| Default wall as partially grouted reinforced (11.10.2.5 a)) | 134.4 kN | 134.4 kN |
+
+The hand arithmetic and more walls are in [the audit note](docs/audit-2026-12-03.md#errata-applied-s30424-june-2025). The app has no partially grouted unreinforced wall type; a hollow unreinforced wall takes gamma_g = Ae/Ag (0.381 above) and a semi-solid one 0.5.
 
 ## Deployment
 

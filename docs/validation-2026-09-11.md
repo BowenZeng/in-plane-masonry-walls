@@ -1,5 +1,7 @@
 # Technical validation - 11 September 2026
 
+> Historical record. The June 2025 errata that this note deferred have since been applied: see [Errata applied](audit-2026-12-03.md#errata-applied-s30424-june-2025). S304:24 unreinforced shear values and S304:24 page numbers in this note are those of the first April 2024 print.
+
 Release build: `2026-09-11.01`. Baseline reviewed: `16869a04f1774191c7e9a2f0c17582acd2990da2`.
 
 ## Basis and boundary
