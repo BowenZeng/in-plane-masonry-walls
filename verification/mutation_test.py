@@ -99,7 +99,7 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      'horizontal_limit = 400.0 if horizontal_type == "Joint reinforcement" else 1500.0'),
     ("A1-13", ENGINE, "16.4.5.1 end bar 15M -> 10M", 'end_area >= BAR_AREAS["15M"] - 1.0e-8', 'end_area >= BAR_AREAS["10M"] - 1.0e-8'),
     ("A1-14", ENGINE, "seismic rho_h counts uncredited steel (16.4.5.4 continuous)",
-     "counted_av = _horizontal_area_credited(wall, section)", "counted_av = wall.horizontal_reinforcement_area"),
+     "counted_av = _horizontal_area_detailed(wall, section)", "counted_av = wall.horizontal_reinforcement_area"),
     ("A1-15", ENGINE, "seismic running-bond rule dropped (16.1.2 / 17.1.2)",
      'if wall.bond_pattern == "Stack pattern":\n        if applies and not unreinforced:',
      'if wall.bond_pattern == "Stack pattern" and False:\n        if applies and not unreinforced:'),
@@ -303,6 +303,13 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("RV-05", APP, "continuing-bar confirmation not passed",
      "seismic_vertical_continuous_confirmed=bool(seismic_vertical_continuous and not bars_continuous and reinforced),",
      "seismic_vertical_continuous_confirmed=False,"),
+    ("RV-06", ENGINE, "no warning for the computed Auc with out-of-plane load (Auc definition, 7.10.5.1 / 3.2)",
+     "if computed_auc_governs and wall.oop_check_provided and wall.oop_utilization > 0.0:", "if False:"),
+    ("RV-07", ENGINE, "computed-Auc caveat and warning also when the friction route governs",
+     "        and sliding.bond_route >= sliding.reinforced_route - 1.0e-9\n    )\n", "    )\n"),
+    ("RV-08", ENGINE, "computed Auc basis does not say in-plane only",
+     'uncracked_area, uncracked_basis = computed_area, AUC_IN_PLANE_ONLY + ": " + computed_basis',
+     'uncracked_area, uncracked_basis = computed_area, "computed: " + computed_basis'),
 ]
 
 COMMANDS = (

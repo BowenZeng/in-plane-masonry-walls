@@ -528,7 +528,7 @@ def main() -> None:
             step=0.05,
             placeholder="Computed",
             disabled=sliding_plane != "Between masonry courses",
-            help="Auc is the uncracked part of Ae that provides shear bond (S304-14 7.10.5.1; S304:24 8.10.5). Leave blank to use the computed value: unreinforced walls Ae when uncracked under Pf and Mf, otherwise 3(lw/2 - e) x effective thickness with e = Mf/Pf; reinforced walls the compression zone c at Pf. An entered value larger than the computed one is used but flagged for review.",
+            help="Auc is the uncracked part of Ae that provides shear bond (S304-14 7.10.5.1; S304:24 8.10.5). Leave blank to use the computed value: unreinforced walls Ae when uncracked under Pf and Mf, otherwise 3(lw/2 - e) x effective thickness with e = Mf/Pf; reinforced walls the compression zone c at Pf. The computed value covers the in-plane Pf and Mf only: the Auc definition also names out-of-plane loads as a cause of cracking, so enter a reduced value where they crack the wall (the app flags this when an OOP utilization is entered). An entered value larger than the computed one is used but flagged for review.",
         )
 
         with st.expander("Development, splices, and constructability"):

@@ -338,6 +338,68 @@ class UncrackedBondArea(unittest.TestCase):
         self.assertIsNone(result.sliding.bond_route)
         self.assertEqual(trace(result, "Auc").value, "-")
 
+    def test_computed_auc_says_in_plane_only_and_warns_with_out_of_plane_load(self):
+        # Review 2026-12-03. Auc definition, 7.10.5.1 (S304-14 p57) / 3.2
+        # (S304:24 p33): out-of-plane loads acting with the in-plane loads can
+        # crack the wall. The computed Auc has the in-plane Pf and Mf only.
+        # Wall from the review: hollow 3000 x 3000 x 190, 15 MPa, Type S,
+        # Pf 60, Mf 20, Vf 30, D = 50 kN, between courses (S304-14).
+        # 7.2.4: (0.6 x 0.4 + 60000 / 217200) x 108.6e6 = 56.06 kN-m >= 20:
+        # uncracked in-plane, so Auc = Ae = 217 200 mm2.
+        # Self-weight = 3 x 3 x 0.19 x 0.56 x 2100 x 9.81 / 1000 = 19.727 kN;
+        # Pd = 0.9 (50 + 19.727) = 62.755 kN.
+        # Vr = 0.16 x 0.6 x sqrt(10) x 217200 + 0.6 x 1.0 x 62755 = 65.94 + 37.65
+        # = 103.59 kN. With Auc = 0.5 Ae: 32.97 + 37.65 = 70.62 kN.
+        title = "Uncracked shear-bond area Auc"
+        wall = hollow_3000(
+            sliding_plane="Between masonry courses", factored_axial=60.0, factored_moment=20.0, factored_shear=30.0,
+            unfactored_dead_load_above=50.0,
+        )
+        plain = calculate_wall(wall)
+        self.assertAlmostEqual(plain.sliding.uncracked_area, 217_200.0, places=6)
+        self.assertAlmostEqual(plain.sliding.resistance, 103.59, delta=0.01)
+        self.assertIn("in-plane Pf and Mf only", trace(plain, "Auc").equation)
+        self.assertIn("in-plane Pf and Mf only", check(plain, "Sliding shear").detail)
+        # No out-of-plane utilization entered: the caveat is stated, no warning.
+        self.assertIsNone(level(plain, title))
+        self.assertIsNone(level(calculate_wall(replace(wall, oop_check_provided=True, oop_utilization=0.0)), title))
+        # An out-of-plane utilization is entered: same number, flagged for review.
+        loaded = calculate_wall(replace(wall, oop_check_provided=True, oop_utilization=0.30))
+        self.assertAlmostEqual(loaded.sliding.resistance, 103.59, delta=0.01)
+        self.assertEqual(level(loaded, title), "warning")
+        self.assertIn("out-of-plane", check(loaded, title).detail)
+        self.assertEqual(check(loaded, title).clause, "7.10.5.1")
+        # The designer enters the reduced Auc: used as entered, no warning, no caveat.
+        reduced = calculate_wall(replace(wall, oop_check_provided=True, oop_utilization=0.30, uncracked_area_fraction=0.5))
+        self.assertAlmostEqual(reduced.sliding.resistance, 70.62, delta=0.01)
+        self.assertIsNone(level(reduced, title))
+        self.assertNotIn("in-plane Pf and Mf only", check(reduced, "Sliding shear").detail)
+        # S304:24 (8.10.5 p63, friction printed without phi_m): 65.94 + 62.755 = 128.70 kN.
+        loaded24 = calculate_wall(replace(wall, edition="S304:24", oop_check_provided=True, oop_utilization=0.30))
+        self.assertEqual(level(loaded24, title), "warning")
+        self.assertEqual(check(loaded24, title).clause, "8.10.5")
+        # At the support joint Auc is not used: nothing to flag.
+        base = calculate_wall(replace(wall, sliding_plane="Base/support joint", oop_check_provided=True, oop_utilization=0.30))
+        self.assertIsNone(level(base, title))
+        self.assertNotIn("in-plane Pf and Mf only", check(base, "Sliding shear").detail)
+
+    def test_no_out_of_plane_warning_when_the_friction_route_governs(self):
+        # Reinforced default wall between courses (S304-14): 5-15M developed,
+        # reinforced route 0.6 x 1.0 x (Pd + 0.85 x 1000 x 400) = 0.6 x (227.682 +
+        # 340) = 340.61 kN (10.10.5.1). Shear-bond route (7.10.5.1 by 10.10.5
+        # Note 1): 0.16 x 0.6 x sqrt(7.5) x Auc + 0.6 x 227.682 kN; even with
+        # Auc = Ae = 950 000 mm2 the first term is 249.8 kN, and with the
+        # compression zone at Pf it is far less, so this route is the smaller
+        # one here. Auc does not set the resistance: no caveat, no warning.
+        wall = WallInput(sliding_plane="Between masonry courses", oop_check_provided=True, oop_utilization=0.30)
+        result = calculate_wall(wall)
+        self.assertGreater(result.sliding.reinforced_route, result.sliding.bond_route)
+        self.assertAlmostEqual(result.sliding.resistance, 340.609, delta=0.01)
+        self.assertIsNone(level(result, "Uncracked shear-bond area Auc"))
+        self.assertNotIn("in-plane Pf and Mf only", check(result, "Sliding shear").detail)
+        # The trace still says what the computed value covers.
+        self.assertIn("in-plane Pf and Mf only", trace(result, "Auc").equation)
+
 
 class UnitStrengthAbove30(unittest.TestCase):
     """B7. Table 4 (S304-14 p131; S304:24 p147): top row "30 or more"."""

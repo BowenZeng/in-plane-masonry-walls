@@ -2132,6 +2132,13 @@ def _shear_result(
     )
 
 
+# Auc definition, 7.10.5.1 (S304-14 PDF p57) / 3.2 (S304:24 p33): "the
+# uncracked portion of the effective cross-sectional area of the wall that
+# provides shear bond capacity (applied out-of-plane loads in addition to the
+# applied in-plane loads can cause cracking of the masonry wall)".
+AUC_IN_PLANE_ONLY = "computed from the in-plane Pf and Mf only (out-of-plane cracking not included)"
+
+
 def _sliding_result(
     wall: WallInput,
     section: SectionProperties,
@@ -2167,7 +2174,11 @@ def _sliding_result(
         if computed_area is None:
             uncracked_area, uncracked_basis = 0.0, "not used at the support joint"
         else:
-            uncracked_area, uncracked_basis = computed_area, "computed: " + computed_basis
+            # Review 2026-12-03: the Auc definition (7.10.5.1, S304-14 PDF
+            # p57; 3.2, S304:24 p33) names out-of-plane loads as a second
+            # cause of cracking. The app has in-plane loads only, so the
+            # basis says what the computed value covers.
+            uncracked_area, uncracked_basis = computed_area, AUC_IN_PLANE_ONLY + ": " + computed_basis
     else:
         uncracked_area = wall.uncracked_area_fraction * section.area
         uncracked_basis = f"entered Auc/Ae = {wall.uncracked_area_fraction:.3f}" + (
@@ -2463,16 +2474,46 @@ def _checks(
         ),
         diagonal_clause,
     )
+    # The computed (default) Auc is not zero and its between-course shear-bond
+    # route sets the sliding resistance (it is the greater of the two routes).
+    computed_auc_governs = (
+        sliding.bond_route is not None
+        and wall.uncracked_area_fraction is None
+        and sliding.uncracked_area > 0.0
+        and sliding.bond_route >= sliding.reinforced_route - 1.0e-9
+    )
     add(
         wall.factored_shear <= sliding.resistance + 1.0e-8,
         "Sliding shear",
-        f"Vf = {wall.factored_shear:.2f} kN; Vr,slide = {sliding.resistance:.2f} kN ({sliding.method}).",
+        f"Vf = {wall.factored_shear:.2f} kN; Vr,slide = {sliding.resistance:.2f} kN ({sliding.method})."
+        + (
+            f" Auc = {sliding.uncracked_area:.0f} mm2 is {AUC_IN_PLANE_ONLY}; where out-of-plane loads acting with them "
+            "crack the wall, enter a reduced Auc/Ae."
+            if computed_auc_governs
+            else ""
+        ),
         ("10.10.5.1" if wall.edition == "S304-14" else "11.10.5.1")
         if wall.wall_type != "Unreinforced masonry"
         else ("7.10.5.1" if wall.edition == "S304-14" else "8.10.5"),
     )
     if _urm_dowels_entered(wall):
         checks.append(_urm_dowel_check(wall, sliding, detailing, pd))
+    if computed_auc_governs and wall.oop_check_provided and wall.oop_utilization > 0.0:
+        # Review 2026-12-03: Auc definition, 7.10.5.1 (S304-14 PDF p57) / 3.2
+        # (S304:24 p33): out-of-plane loads acting with the in-plane loads can
+        # crack the wall. The computed Auc has the in-plane Pf and Mf only, so
+        # a wall with an entered out-of-plane utilization whose sliding
+        # resistance comes from the shear-bond route is flagged for review.
+        checks.append(
+            Check(
+                "warning",
+                "Uncracked shear-bond area Auc",
+                f"Auc = {sliding.uncracked_area:.0f} mm2 is {AUC_IN_PLANE_ONLY}, and the shear-bond route sets Vr,slide. "
+                f"An out-of-plane utilization of {wall.oop_utilization:.2f} is entered: out-of-plane loads acting with the "
+                "in-plane loads can crack the wall and reduce Auc. Enter the Auc/Ae from your own analysis of both.",
+                _bond_route_clause(wall),
+            )
+        )
     if (
         sliding.bond_route is not None
         and wall.uncracked_area_fraction is not None
