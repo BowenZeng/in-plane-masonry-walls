@@ -260,7 +260,7 @@ class StreamlitRegressionTests(unittest.TestCase):
     def test_developed_bars_at_sliding_plane_follow_bar_count(self):
         # B5: C = Pd + phi_s As fy of the vertical bars developed on both sides
         # of the sliding plane (S304-14 10.10.5.1, PDF p81-82; S304:24 11.10.5.1
-        # and symbol C, p96 / p33). The UI default is every bar, not min(5, n).
+        # and symbol C, p98 / p34). The UI default is every bar, not min(5, n).
         # Default wall: self-weight = 5 x 5 x 0.19 m3 x (0.56 x 2100 + 0.44 x 2350)
         # kg/m3 x 9.81 = 102.980 kN; Pd = 0.9 (150 + 102.980) = 227.682 kN.
         # 10-15M: phi_s As fy = 0.85 x 10 x 200 x 400 = 680.000 kN, C = 907.682 kN.
@@ -291,13 +291,13 @@ class StreamlitRegressionTests(unittest.TestCase):
         # S304-14 10.10.2.1 (p80): Vr,max = 0.4 x 0.6 x sqrt(7.5) x 190 x 4000 = 499.523 kN.
         # 10.10.2.3 (p81): Mf/(Vf dv) = 1.25 -> 1.0, vm = 0.16 x 1 x sqrt(7.5) = 0.43818 MPa.
         # Vm = 0.6 (0.43818 x 190 x 4000 + 0.25 x 227682) = 233.962 kN = Vr (no steel).
-        # S304:24 11.10.2.1 (p93): Vr,max = 0.25 x 0.6 x 9 x 190 x 4000 = 1026.000 kN.
-        # 11.10.2.7 (p95): Av,min = 0.35 t s / fy needs horizontal steel (its spacing s); the default
+        # S304:24 11.10.2.1 (p95): Vr,max = 0.25 x 0.6 x 9 x 190 x 4000 = 1026.000 kN.
+        # 11.10.2.7 (p97): Av,min = 0.35 t s / fy needs horizontal steel (its spacing s); the default
         # wall has none, so the row is blank (see the Av,min test below).
-        # 11.10.2.5 c) (p94): bars at 1200 mm, 200 < 0.002 x 190 x 1200 = 456 mm2,
+        # 11.10.2.5 c) (p96): bars at 1200 mm, 200 < 0.002 x 190 x 1200 = 456 mm2,
         # so d) does not apply: beta = 230 / (1000 + 1.4 x 4000) = 0.0348485, and
         # Vm = 0.6 x 0.0348485 x 3 x 190 x 4000 = 47.673 kN (simplified).
-        # 11.10.2.6 (p94-95): eps_x = (1000e6/4000 + 200e3 - 0.5 x 200e3) / (2 x 200000
+        # 11.10.2.6 (p96-97): eps_x = (1000e6/4000 + 200e3 - 0.5 x 200e3) / (2 x 200000
         # x 600) = 0.00145833 (bars at 2500, 3700, 4900 within 0.5 lw of the tension
         # face); ze = 1.4 x 4000 = 5600; beta = 0.40 / 3.1875 x 1300 / 6600 = 0.0247178;
         # Vm = 0.6 x 0.0247178 x 3 x 190 x 4000 = 33.814 kN (general).
@@ -358,7 +358,7 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "PASS")
 
     def test_cut_off_bars_in_a_seismic_wall_need_the_continuing_bar_confirmation(self):
-        # Review 2026-12-03. S304-14 16.4.5.3 (p117) / S304:24 17.4.5.3 (p134): only the vertical
+        # Review 2026-12-03. S304-14 16.4.5.3 (p117) / S304:24 17.4.5.3 (p136): only the vertical
         # seismic reinforcement must be continuous; other bars may be cut off under 12.4.8 /
         # 13.4.8. The app cannot tell which bars continue, so it blocks until the designer ticks
         # that the continuing bars alone meet the seismic ratios and spacing.
@@ -382,11 +382,11 @@ class StreamlitRegressionTests(unittest.TestCase):
     # Display rows and greyed-out inputs (review of 2026-12-03).
 
     def test_simplified_route_row_is_blank_under_net_axial_tension(self):
-        # S304:24 11.10.2.4 (p94): the simplified method shall not be used for walls under
+        # S304:24 11.10.2.4 (p96): the simplified method shall not be used for walls under
         # significant axial tension; the engine uses the general method for any net tension.
         # Wall: 3000 x 3000 x 190 fully grouted, 15 MPa Type S (f'm = 9 MPa), 8-15M at 400 mm,
         # Pf = -100 kN, Mf = 246.2 kN-m, Vf = 171 kN, no horizontal steel. dv = 2400 mm.
-        # General (11.10.2.6, p94-95): Mf >= Vf dv = 410.4 kN-m; eps_x = (171000 + 171000 + 50000)
+        # General (11.10.2.6, p96-97): Mf >= Vf dv = 410.4 kN-m; eps_x = (171000 + 171000 + 50000)
         # / (2 x 200000 x 800) = 0.001225 (4 bars within 0.5 lw of the tension face); face stress
         # -100000 / 570000 + 246.2e6 / 285e6 = +0.69 MPa, not cracked, not doubled; zs = 400 mm
         # (200 >= 0.002 x 190 x 400 = 152 mm2), ze = 1.4 x 400 = 560 mm;
@@ -411,7 +411,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(frame.loc["S304:24 simplified-method Vr (11.10.2.5)", "S304:24"], 121.02, delta=0.01)
 
     def test_av_min_row_only_for_fully_grouted_walls_with_horizontal_steel(self):
-        # S304:24 11.10.2.7 (p95), "for fully-grouted walls": Av = 0.35 t s / fy.
+        # S304:24 11.10.2.7 (p97), "for fully-grouted walls": Av = 0.35 t s / fy.
         quantity = "S304:24 minimum shear reinforcement Av,min (11.10.2.7)"
         frame = self.app.dataframe[0].value.set_index("Quantity")
         self.assertTrue(frame.loc[quantity, "S304:24"] != frame.loc[quantity, "S304:24"])  # no horizontal steel
@@ -431,7 +431,7 @@ class StreamlitRegressionTests(unittest.TestCase):
 
     def test_face_shell_stays_editable_with_joint_reinforcement(self):
         # The joint-wire Class B lap takes the wire cover from tf (dcs = tf/2; S304-14 12.4.2.3 p99,
-        # 12.5.4.2 p105, 10.15.3 p85; S304:24 13.4.2.3 p113, 13.5.4.2 p120, 11.15.3 p100), also in a
+        # 12.5.4.2 p105, 10.15.3 p85; S304:24 13.4.2.3 p115, 13.5.4.2 p122, 11.15.3 p102), also in a
         # fully grouted wall. The input must not be greyed out while it sets a result.
         label = "Effective face-shell thickness tf (mm)"
         self.assertTrue(control(self.app, "number_input", label).disabled)  # fully grouted, no wire: unused
@@ -460,7 +460,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertTrue(control(self.app, "number_input", label).disabled)
 
     def test_fy_is_editable_for_an_unreinforced_wall(self):
-        # S304-14 7.10.5.1 (p57) / S304:24 8.10.5 (p63): C = Pd + phi_s As fy of developed dowels.
+        # S304-14 7.10.5.1 (p57) / S304:24 8.10.5 (p64): C = Pd + phi_s As fy of developed dowels.
         # The "Required developed dowel area for sliding" row uses fy also with no dowels entered,
         # so fy must be editable. Hollow default wall: self-weight = 5 x 5 x 0.19 x 0.56 x 2100 x
         # 9.81 / 1000 = 54.799 kN; Pd = 0.9 (150 + 54.799) = 184.319 kN; Vf = 200 kN, mu = 1.0.
@@ -541,11 +541,11 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.run_app()
 
     def test_flashing_tick_sets_zero_tension_in_flexure(self):
-        # S304-14 5.2.1(a) (p47) / S304:24 6.2.1(a) (p53): ft = 0 where flashings go through the wall.
+        # S304-14 5.2.1(a) (p47) / S304:24 6.2.1(a) (p54): ft = 0 where flashings go through the wall.
         # Pf = 50 kN, Mf = 30 kN-m. No flashing (7.2.4 / 8.2.4): Mr = (phi_m ft + Pf/Ae) S
         # = (0.6 x 0.4 + 50000 / 362000) x 301.667e6 = 114.07 kN-m.
         # With flashing: uncracked limit (Pf/Ae) S = 41.67 kN-m; the cracked section is limited by
-        # e = 0.33 lw (7.2.1 Note 2, p50 / 8.2.1 Note 2, p56): Mr = 50 x 0.33 x 5.0 = 82.50 kN-m.
+        # e = 0.33 lw (7.2.1 Note 2, p50 / 8.2.1 Note 2, p57): Mr = 50 x 0.33 x 5.0 = 82.50 kN-m.
         self.unreinforced_default_wall()
         control(self.app, "number_input", "Axial load Pf (kN; compression +)").set_value(50.0)
         control(self.app, "number_input", "In-plane moment Mf (kN-m)").set_value(30.0)
@@ -563,7 +563,7 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(float(trace.loc["ft", "Value"]), 0.0)
 
     def test_entered_auc_fraction_reaches_sliding(self):
-        # S304-14 7.10.5.1 (p57) / S304:24 8.10.5 (p63), between courses. Pf = 200 kN, Mf = 0:
+        # S304-14 7.10.5.1 (p57) / S304:24 8.10.5 (p64), between courses. Pf = 200 kN, Mf = 0:
         # uncracked, computed Auc = Ae = 362 000 mm2. Self-weight = 5 x 5 x 0.19 x 0.56 x 2100 x 9.81
         # / 1000 = 54.799 kN; Pd = 0.9 (150 + 54.799) = 184.319 kN. f'm = 10 MPa (S304-14) / 12 MPa
         # (S304:24), Table 4 hollow.
@@ -606,8 +606,8 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertAlmostEqual(frame.loc["Computed uncracked area Auc", edition], 217_200.0, delta=0.5)
 
     def test_conventional_construction_tick_reaches_the_seismic_spacing_limit(self):
-        # S304-14 16.4.5.3 (p117) / S304:24 17.4.5.3 (p134): s <= min(6(t + 10), 1200) = 1200 mm.
-        # 16.5.2(a) (p118) / 17.5.2 a) (p134), Rd = 1.5: less than min(12(t + 10), 2400) = 2400 mm.
+        # S304-14 16.4.5.3 (p117) / S304:24 17.4.5.3 (p136): s <= min(6(t + 10), 1200) = 1200 mm.
+        # 16.5.2(a) (p118) / 17.5.2 a) (p136), Rd = 1.5: less than min(12(t + 10), 2400) = 2400 mm.
         # 4 bars, end bars 100 mm from the ends: s = (5000 - 200) / 3 = 1600 mm.
         control(self.app, "number_input", "S304-14: IEFaSa(0.2)").set_value(0.40)
         control(self.app, "selectbox", "S304:24: Seismic Category").select("SC3")
@@ -624,7 +624,7 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertIn("= 2400 mm", checks.loc["Seismic vertical reinforcement spacing", "Result"])
 
     def test_cutoff_area_ratio_reaches_the_cutoff_check(self):
-        # S304-14 12.4.8.5(b) (p102) / S304:24 13.4.8.5 b) (p116): s <= d / (8 beta_b), d = 4900 mm.
+        # S304-14 12.4.8.5(b) (p102) / S304:24 13.4.8.5 b) (p118): s <= d / (8 beta_b), d = 4900 mm.
         # beta_b = 1.0: 4900 / 8 = 612 mm; beta_b = 0.5: 4900 / 4 = 1225 mm.
         control(self.app, "checkbox", "Vertical bars continuous over wall height").set_value(False)
         self.run_app()
@@ -638,7 +638,7 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertIn("4900/(8 x 0.50) = 1225 mm", checks.loc["Bar cut-off in a tension zone", "Result"])
 
     def test_unreinforced_wall_blocks_until_not_combined_is_confirmed(self):
-        # S304-14 4.5.3 (p40) / S304:24 5.5.3 (p45): unreinforced shear walls shall not be combined
+        # S304-14 4.5.3 (p40) / S304:24 5.5.3 (p46): unreinforced shear walls shall not be combined
         # with reinforced shear walls that share lateral load by rigidity.
         title = "Unreinforced shear wall not combined with reinforced shear walls"
         self.unreinforced_default_wall()
@@ -655,7 +655,7 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(checks.loc[title, "Status"], "PASS")
 
     def test_lapped_bars_block_until_same_cell_is_confirmed(self):
-        # S304-14 12.5.2.2 (p104) / S304:24 13.5.2.2 (p119): non-contact lapped bars in the same cell,
+        # S304-14 12.5.2.2 (p104) / S304:24 13.5.2.2 (p121): non-contact lapped bars in the same cell,
         # not farther apart than 1/5 of the required lap or 150 mm. 15M Class B lap = 1.3 x 411.44
         # = 535 mm; 535 / 5 = 107 mm.
         control(self.app, "checkbox", "Vertical tension lap splice present").set_value(True)
@@ -671,7 +671,7 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(checks.loc["Lapped bars in the same cell", "Status"], "PASS")
 
     def test_seismic_wall_blocks_until_the_sfrs_rules_are_confirmed(self):
-        # S304-14 16.3 to 16.11 (p115 on) / S304:24 17.3 to 17.11 (p131 on): the SFRS-type rules are
+        # S304-14 16.3 to 16.11 (p115 on) / S304:24 17.3 to 17.11 (p133 on): the SFRS-type rules are
         # outside the app, so a wall above the seismic threshold blocks until they are confirmed.
         control(self.app, "number_input", "S304-14: IEFaSa(0.2)").set_value(0.40)
         control(self.app, "selectbox", "S304:24: Seismic Category").select("SC3")
@@ -694,7 +694,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         # = 0.51121 MPa; Vm = 0.6 (0.51121 x 190 x 4000 + 0.25 x 227682) = 267.26 kN.
         # 10.10.2.1 (p80): Vs = 0.6 x 0.85 x 200 x 400 x 4000 / 600 = 272.00 kN; Vm + Vs = 539.26
         # > Vr,max = 0.4 x 0.6 x sqrt(7.5) x 190 x 4000 = 499.52 kN, so Vr = 499.52 kN.
-        # S304:24 11.10.2.6 (p94-95): Mf taken as Vf dv = 1200 kN-m; eps_x = (300000 + 300000 - 100000)
+        # S304:24 11.10.2.6 (p96-97): Mf taken as Vf dv = 1200 kN-m; eps_x = (300000 + 300000 - 100000)
         # / (2 x 200000 x 600) = 0.00208333. Without the bond beams: ze = 1.4 x 4000 = 5600 mm,
         # beta = 0.40 / 4.125 x 1300 / 6600 = 0.0191001, Vm = 0.6 x 0.0191001 x 3 x 190 x 4000 = 26.13 kN.
         # With them (200 >= Av,min = 0.35 x 190 x 600 / 400 = 99.75 mm2): ze = 300 mm,

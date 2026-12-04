@@ -3,7 +3,8 @@ members, A11 construction confirmations).
 
 Every expected number below is worked by hand from the clause text; none is
 taken from an engine helper. PDF page numbers refer to the supplied S304-14
-(August 2014) and S304:24 (April 2024) files.
+(August 2014) file and to the current CSA S304:24 print (April 2024, incl.
+June 2025 errata; 182 PDF pages).
 """
 
 from dataclasses import replace
@@ -59,7 +60,7 @@ BOND_BEAM_15M = dict(
 
 
 class SeismicApplicability(unittest.TestCase):
-    """A1: 4.5.1 (p39), 16.2.1 (p115) / 5.5.1 (p44), 17.2.1 (p130)."""
+    """A1: 4.5.1 (p39), 16.2.1 (p115) / 5.5.1 (p45), 17.2.1 (p132)."""
 
     def test_missing_basis_blocks_each_edition(self):
         for edition in ("S304-14", "S304:24"):
@@ -94,7 +95,7 @@ class SeismicApplicability(unittest.TestCase):
             self.assertIsNone(level(result, "Seismic minimum vertical reinforcement"))
 
     def test_unreinforced_not_combined_gate(self):
-        # 4.5.3 (p40) / 5.5.3 (p45): applies to URM at any seismic level.
+        # 4.5.3 (p40) / 5.5.3 (p46): applies to URM at any seismic level.
         for edition, hazard in (("S304-14", {"ie_fa_sa02": 0.1}), ("S304:24", {"seismic_category": "SC1"})):
             urm = WallInput(edition=edition, wall_type="Unreinforced masonry", bar_count=0, **hazard)
             title = "Unreinforced shear wall not combined with reinforced shear walls"
@@ -116,7 +117,7 @@ class SeismicApplicability(unittest.TestCase):
 
 class SeismicMinimumReinforcement(unittest.TestCase):
     """A1: 16.4.5.1, 16.4.5.3, 16.4.5.4 (p117), 16.5.2 (p118) /
-    17.4.5.1 (p133), 17.4.5.3, 17.4.5.4, 17.5.2 (p134)."""
+    17.4.5.1 (p135), 17.4.5.3, 17.4.5.4, 17.5.2 (p136)."""
 
     def test_vertical_only_wall_fails_horizontal_and_total(self):
         # rho_v = 5 x 200 / (190 x 5000) = 1000 / 950000 = 0.105 %  >= 0.067 %
@@ -184,10 +185,10 @@ class SeismicMinimumReinforcement(unittest.TestCase):
 
     def test_seismic_horizontal_steel_does_not_need_the_shear_anchorage(self):
         # Review 2026-12-03. 16.4.5.1 / 16.4.5.4 (S304-14 p117) and 17.4.5.1
-        # (S304:24 p133) / 17.4.5.4 (p134): seismic horizontal steel is
+        # (S304:24 p135) / 17.4.5.4 (p136): seismic horizontal steel is
         # continuous over the wall length and develops fy at corners and
         # splices to Clause 12 / 13. The hook or mechanical anchorage of
-        # 12.4.11.2 (p103) / 13.4.11.2 (p118) is for "transverse reinforcement
+        # 12.4.11.2 (p103) / 13.4.11.2 (p120) is for "transverse reinforcement
         # provided for shear" only.
         # Reviewer's wall: 5000 x 5000 x 190 fully grouted, 6-15M (s = 4800 / 5
         # = 960 mm), 15M bond beams at 1200 mm, continuous, 600 mm development
@@ -285,7 +286,7 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             self.assertIsNone(level(plain, "Seismic vertical reinforcement spacing"))
 
     def test_conventional_spacing_cap_of_2400_governs_for_thick_walls(self):
-        # Review 2026-12-03. 16.5.2(a) (S304-14 p118) / 17.5.2 a) (S304:24 p134): less than the
+        # Review 2026-12-03. 16.5.2(a) (S304-14 p118) / 17.5.2 a) (S304:24 p136): less than the
         # lesser of 12(t + 10) and 2400 mm. For t = 240, 12 x 250 = 3000 mm, so 2400 mm governs.
         # L = 5200, 3 bars: s = (5200 - 200) / 2 = 2500 mm, not less than 2400: blocked.
         # L = 4800, 3 bars: s = (4800 - 200) / 2 = 2300 mm: pass. Only the spacing check is read.
@@ -308,9 +309,9 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             self.assertEqual(level(calculate_wall(seismic(edition)), "Seismic vertical reinforcement continuity"), "pass")
 
     def test_cut_off_bars_pass_once_the_continuing_bars_are_confirmed(self):
-        # Review 2026-12-03. 16.4.5.3 (S304-14 p117) / 17.4.5.3 (S304:24 p134):
+        # Review 2026-12-03. 16.4.5.3 (S304-14 p117) / 17.4.5.3 (S304:24 p136):
         # "this reinforcement shall be continuous" is the seismic reinforcement;
-        # bars beyond it may be cut off under 12.4.8 (p102) / 13.4.8 (p116).
+        # bars beyond it may be cut off under 12.4.8 (p102) / 13.4.8 (p118).
         # Wall from the review: 5000 x 5000 x 190, 13-15M at 400 mm, every second
         # bar cut off. The 7 continuing bars are at 800 mm <= min(6 x 200, 1200) =
         # 1200 mm and give rho_v = 7 x 200 / (190 x 5000) = 0.147 % >= 0.067 %;
@@ -331,7 +332,7 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             continuous = calculate_wall(replace(wall, vertical_bars_continuous=True))
             self.assertEqual(level(continuous, title), "pass")
             # Conventional construction below the threshold (16.5.2 p118 / 17.5.2
-            # p134): same rule, same confirmation.
+            # p136): same rule, same confirmation.
             low = seismic(edition, high=False, bar_count=4, vertical_bars_continuous=False,
                           seismic_conventional_construction=True)
             self.assertEqual(level(calculate_wall(low), title), "blocked")
@@ -351,7 +352,7 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             self.assertEqual(level(calculate_wall(seismic(edition, seismic_sfrs_confirmed=True)), title), "pass")
 
     def test_running_bond_for_seismic_shear_walls(self):
-        # 16.1.2 (p114) / 17.1.2 (p130).
+        # 16.1.2 (p114) / 17.1.2 (p132).
         for edition in ("S304-14", "S304:24"):
             stack = calculate_wall(seismic(edition, bond_pattern="Stack pattern"))
             self.assertEqual(level(stack, "Running bond for seismic shear wall"), "blocked")
@@ -372,9 +373,9 @@ class SeismicMinimumReinforcement(unittest.TestCase):
 
 
 class ColumnSizedMembers(unittest.TestCase):
-    """A2: definition 'Column' 2.2 (S304-14 p24) / 3.1 (S304:24 p27);
-    7.1.2 (p49) / 8.1.2 (p55); 10.1.2 (p72), 10.15.4 (p85) / 11.1.2 (p84),
-    11.15.4 (p100)."""
+    """A2: definition 'Column' 2.2 (S304-14 p24) / 3.1 (S304:24 p28);
+    7.1.2 (p49) / 8.1.2 (p56); 10.1.2 (p72), 10.15.4 (p85) / 11.1.2 (p86),
+    11.15.4 (p102)."""
 
     URM = dict(wall_type="Unreinforced masonry", bar_count=0, factored_axial=50.0, factored_moment=5.0, factored_shear=5.0)
 
@@ -426,7 +427,7 @@ class ColumnSizedMembers(unittest.TestCase):
 
 class ConstructionConfirmations(unittest.TestCase):
     """A11: 7.1.4 (p49), 10.1.3 (p72), 12.5.2.2 (p104), 12.2.5 (p98) -> 12.1.4
-    (p97) / 8.1.4 (p55), 11.1.3 (p85), 13.5.2.2 (p119), 13.2.5 -> 13.1.4 (p112)."""
+    (p97) / 8.1.4 (p56), 11.1.3 (p87), 13.5.2.2 (p121), 13.2.5 -> 13.1.4 (p114)."""
 
     def test_toothed_joint_confirmation_for_every_wall_type(self):
         cases = (

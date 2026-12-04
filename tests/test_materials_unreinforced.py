@@ -3,7 +3,10 @@ B3, A6, B7, B2/C1/C2, C4).
 
 Every expected number below is worked by hand from the clause text and the
 CSA tables; none is taken from an engine helper. PDF page numbers refer to the
-supplied S304-14 (August 2014) and S304:24 (April 2024) files.
+supplied S304-14 (August 2014) file and to the current CSA S304:24 print
+(April 2024, incl. June 2025 errata; 182 PDF pages). In that print Cl. 8.10.2.3
+has vm with sqrt(f'm) (group C4 below was written for the first April 2024
+print and now pins the errata equation).
 """
 
 from dataclasses import replace
@@ -55,9 +58,9 @@ def urm(**changes):
 
 
 class SemiSolidUnits(unittest.TestCase):
-    """A3. Definitions S304-14 2.2 (p26-27) / S304:24 3.1 (p30); Table 4 dagger
-    note (p131 / p147); Table 5 (p132 / p148); 7.10.2.1 (p55-56) /
-    8.10.2.1 (p62); 7.4 (p50) / 8.4 (p57)."""
+    """A3. Definitions S304-14 2.2 (p26-27) / S304:24 3.1 (p31); Table 4 dagger
+    note (p131 / p149); Table 5 (p132 / p150); 7.10.2.1 (p55-56) /
+    8.10.2.1 (p63); 7.4 (p50) / 8.4 (p58)."""
 
     def test_semi_solid_section_strength_and_shear_s304_14(self):
         result = calculate_wall(urm(unreinforced_condition=SEMI_SOLID, unit_solid_fraction=0.80))
@@ -89,7 +92,7 @@ class SemiSolidUnits(unittest.TestCase):
 
     def test_semi_solid_s304_24(self):
         result = calculate_wall(urm(edition="S304:24", unreinforced_condition=SEMI_SOLID, unit_solid_fraction=0.80))
-        # Table 4 (p147), Type S, 15 MPa, solid column: 9 MPa.
+        # Table 4 (p149), Type S, 15 MPa, solid column: 9 MPa.
         self.assertAlmostEqual(result.section.weighted_fm, 9.0)
         self.assertAlmostEqual(result.section.gamma_g, 0.5)
         # 8.4: 0.80 x 0.85 x 0.6 x 9 x 760000 = 2 790 720 N.
@@ -128,7 +131,7 @@ class SemiSolidUnits(unittest.TestCase):
         calculate_wall(urm(unreinforced_condition=FULL_SOLID, unit_solid_fraction=0.56))
 
     def test_ungrouted_semi_solid_column_is_not_permitted(self):
-        # 7.1.2 (p49) / 8.1.2 (p55): columns of fully solid block or grout-filled
+        # 7.1.2 (p49) / 8.1.2 (p56): columns of fully solid block or grout-filled
         # units. 400 x 3000 x 190: h > 5(190 + 10) = 1000, l < 3(200) = 600.
         for edition in ("S304-14", "S304:24"):
             base = urm(edition=edition, length=400.0, factored_axial=50.0, factored_moment=5.0, factored_shear=5.0)
@@ -156,9 +159,9 @@ def hollow_3000(**changes):
 
 
 class FlashingAtSection(unittest.TestCase):
-    """A4. 5.2.1(a) (S304-14 p47) / 6.2.1(a) (S304:24 p53): ft = 0 where
+    """A4. 5.2.1(a) (S304-14 p47) / 6.2.1(a) (S304:24 p54): ft = 0 where
     flashings go through the wall. Notes to 7.10.5.1 (p57), 10.10.5 (p81) /
-    8.10.5 (p63), 11.10.5 (p96): mu from the flashing material (informative)."""
+    8.10.5 (p64), 11.10.5 (p98): mu from the flashing material (informative)."""
 
     def test_flashing_sets_ft_to_zero_and_cuts_the_uncracked_moment(self):
         for edition in ("S304-14", "S304:24"):
@@ -209,9 +212,9 @@ class FlashingAtSection(unittest.TestCase):
 
 
 class UnreinforcedBaseDowels(unittest.TestCase):
-    """B3. 7.10.5.1 (S304-14 p57) / 8.10.5 (S304:24 p63), C in the symbols
-    (p29 / p33): C = Pd + factored yield force of developed dowels. ld from
-    12.4.2.3 (p99) / 13.4.2.3 (p113), not less than 300 mm."""
+    """B3. 7.10.5.1 (S304-14 p57) / 8.10.5 (S304:24 p64), C in the symbols
+    (p29 / p34): C = Pd + factored yield force of developed dowels. ld from
+    12.4.2.3 (p99) / 13.4.2.3 (p115), not less than 300 mm."""
 
     def base(self, **changes):
         return hollow_3000(dead_load_compression=40.0, factored_shear=40.0, factored_moment=20.0, factored_axial=40.0, **changes)
@@ -267,8 +270,8 @@ class UnreinforcedBaseDowels(unittest.TestCase):
 
 
 class UncrackedBondArea(unittest.TestCase):
-    """A6. Auc = uncracked portion of Ae (symbols S304-14 p29 / S304:24 p33;
-    7.10.5.1 p57 / 8.10.5 p63; 10.10.5 Note 1 p81 / 11.10.5 Note 1 p96).
+    """A6. Auc = uncracked portion of Ae (symbols S304-14 p29 / S304:24 p34;
+    7.10.5.1 p57 / 8.10.5 p64; 10.10.5 Note 1 p81 / 11.10.5 Note 1 p98).
     Unreinforced: linear elastic, no tension; textbook Ex 7.11 (p97): at
     e = lw/3 the crack depth is lw/2, so Auc = 2 tf lw / 2."""
 
@@ -345,7 +348,7 @@ class UncrackedBondArea(unittest.TestCase):
 
     def test_computed_auc_says_in_plane_only_and_warns_with_out_of_plane_load(self):
         # Review 2026-12-03. Auc definition, 7.10.5.1 (S304-14 p57) / 3.2
-        # (S304:24 p33): out-of-plane loads acting with the in-plane loads can
+        # (S304:24 p34): out-of-plane loads acting with the in-plane loads can
         # crack the wall. The computed Auc has the in-plane Pf and Mf only.
         # Wall from the review: hollow 3000 x 3000 x 190, 15 MPa, Type S,
         # Pf 60, Mf 20, Vf 30, D = 50 kN, between courses (S304-14).
@@ -379,7 +382,7 @@ class UncrackedBondArea(unittest.TestCase):
         self.assertAlmostEqual(reduced.sliding.resistance, 70.62, delta=0.01)
         self.assertIsNone(level(reduced, title))
         self.assertNotIn("in-plane Pf and Mf only", check(reduced, "Sliding shear").detail)
-        # S304:24 (8.10.5 p63, friction printed without phi_m): 65.94 + 62.755 = 128.70 kN.
+        # S304:24 (8.10.5 p64, friction printed without phi_m): 65.94 + 62.755 = 128.70 kN.
         loaded24 = calculate_wall(replace(wall, edition="S304:24", oop_check_provided=True, oop_utilization=0.30))
         self.assertEqual(level(loaded24, title), "warning")
         self.assertEqual(check(loaded24, title).clause, "8.10.5")
@@ -407,7 +410,7 @@ class UncrackedBondArea(unittest.TestCase):
 
 
 class UnitStrengthAbove30(unittest.TestCase):
-    """B7. Table 4 (S304-14 p131; S304:24 p147): top row "30 or more"."""
+    """B7. Table 4 (S304-14 p131; S304:24 p149): top row "30 or more"."""
 
     # (ungrouted hollow, solid or grouted hollow) for the "30 or more" row.
     ROW_30 = {
@@ -438,8 +441,8 @@ class UnitStrengthAbove30(unittest.TestCase):
 
 
 class UnreinforcedHorizontalSteel(unittest.TestCase):
-    """B2, C1, C2. 7.1.1 Note (S304-14 p49) / 8.1.1 Note (S304:24 p55): steel
-    not relied upon may be ignored. 7.10.4 (p56-57) / 8.10.4 (p63): stack
+    """B2, C1, C2. 7.1.1 Note (S304-14 p49) / 8.1.1 Note (S304:24 p56): steel
+    not relied upon may be ignored. 7.10.4 (p56-57) / 8.10.4 (p64): stack
     pattern needs continuous horizontal steel at <= 800 mm (bond beams) or
     400 mm (wire); Vr = phi_m mu Ch, mu = 0.7 (2014) or Vr = mu Ch, mu = 1.0
     (2024). The 2 %, 600 mm, lw/2 and anchorage limits are reinforced-wall

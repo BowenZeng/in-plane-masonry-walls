@@ -42,7 +42,7 @@ def _status(result: WallResult) -> str:
 
 
 def _simplified_route_shown(result: WallResult) -> float | None:
-    # Review 2026-12-03. S304:24 11.10.2.4 (PDF p94): the simplified method "shall not be used"
+    # Review 2026-12-03. S304:24 11.10.2.4 (PDF p96): the simplified method "shall not be used"
     # for walls under significant axial tension, and the engine uses the general method for any
     # net tension. The simplified value is then not an available resistance, so it is not shown.
     return None if result.wall.factored_axial < 0.0 else result.shear.simplified_resistance
@@ -327,7 +327,7 @@ def main() -> None:
             "Specified unit strength (MPa)",
             [10.0, 15.0, 20.0, 25.0, 30.0],
             index=1,
-            help="f'm from Table 4 (S304-14 p131 / S304:24 p147); 25 MPa is interpolated linearly, and the engine uses the '30 or more' row for stronger units.",
+            help="f'm from Table 4 (S304-14 p131 / S304:24 p149); 25 MPa is interpolated linearly, and the engine uses the '30 or more' row for stronger units.",
         )
         mortar = material[1].selectbox("Mortar", ["Type S", "Type N"])
         unreinforced_condition = st.selectbox(

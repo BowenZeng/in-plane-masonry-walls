@@ -77,7 +77,7 @@ _FM_TABLE: dict[Edition, dict[str, dict[float, tuple[float, float]]]] = {
 
 # Unreinforced section conditions. "Solid concrete block unit" covers both full
 # solid (100 % net) and semi-solid (>= 75 % and < 100 % net) units: S304-14
-# 2.2 (PDF p26-27), S304:24 3.1 (p30). The old "Solid units" label is kept as
+# 2.2 (PDF p26-27), S304:24 3.1 (p31). The old "Solid units" label is kept as
 # an alias of the full solid condition (audit 2026-12-03, A3).
 URM_HOLLOW = "Hollow ungrouted"
 URM_GROUTED = "Fully grouted hollow"
@@ -85,7 +85,7 @@ URM_FULL_SOLID = "Full solid units (100 % net)"
 URM_SEMI_SOLID = "Semi-solid units (full mortar bedding)"
 URM_CONDITION_ALIASES = {"Solid units": URM_FULL_SOLID}
 
-# Table 5, normal to the bed joints (S304-14 PDF p132; S304:24 p148): hollow,
+# Table 5, normal to the bed joints (S304-14 PDF p132; S304:24 p150): hollow,
 # full solid and semi-solid concrete block take the "Concrete brick and block"
 # row; grouted hollow block takes "Grouted hollow block and brick".
 _FT_TABLE = {
@@ -393,7 +393,7 @@ def _interpolate_strength(
     if strength < ordered[0][0]:
         raise CalculationError("Nominal unit strength below 10 MPa is outside Table 4.")
     if strength >= ordered[-1][0]:
-        # Table 4 (S304-14 PDF p131; S304:24 p147): the top row is "30 or
+        # Table 4 (S304-14 PDF p131; S304:24 p149): the top row is "30 or
         # more". Its footnote lets Clause 5.1.2 / 6.1.2 (tests) give more; the
         # app uses the table value.
         return ordered[-1][1]
@@ -552,7 +552,7 @@ def _validate(wall: WallInput) -> None:
         and not 0.75 <= wall.unit_solid_fraction < 1.0
     ):
         # Definition "Semi-solid concrete block unit": S304-14 2.2 (PDF p27),
-        # S304:24 3.1 (p30): net area at least 75 %, but less than 100 %.
+        # S304:24 3.1 (p31): net area at least 75 %, but less than 100 %.
         raise CalculationError(
             "A semi-solid concrete block unit has a net area of at least 75% but less than 100% of the gross area "
             "(S304-14 2.2, S304:24 3.1): enter its net-area fraction from 0.75 to below 1.0."
@@ -629,12 +629,12 @@ def section_properties(wall: WallInput, method: str | None = None) -> SectionPro
                 Segment(0.0, wall.length, 2.0 * wall.face_shell_thickness, fm_ungrouted, False),
             )
         elif wall.unreinforced_condition == URM_SEMI_SOLID:
-            # Table 4 dagger note (S304-14 PDF p131; S304:24 p147): semi-solid
+            # Table 4 dagger note (S304-14 PDF p131; S304:24 p149): semi-solid
             # units use the effective cross-sectional area with the f'm of the
             # "Solid units or grouted hollow units" column. With full mortar
             # bedding the bedded area is the unit net area, Ae = fraction x lw x t
-            # (7.3 p50 / 8.3 p57). Ungrouted, so gamma_g = min(Ae/Ag, 0.5) below
-            # (7.10.2.1 p56 / 8.10.2.1 p62 item b).
+            # (7.3 p50 / 8.3 p58). Ungrouted, so gamma_g = min(Ae/Ag, 0.5) below
+            # (7.10.2.1 p56 / 8.10.2.1 p63 item b).
             discrete_segments = (
                 Segment(0.0, wall.length, wall.unit_solid_fraction * wall.thickness, fm_grouted, False),
             )
@@ -721,9 +721,9 @@ def section_properties(wall: WallInput, method: str | None = None) -> SectionPro
 def _flexural_tensile_strength(wall: WallInput) -> float:
     """ft normal to the bed joints for the checked section.
 
-    5.2.1(a) (S304-14 PDF p47) / 6.2.1(a) (S304:24 p53): zero where flashings
+    5.2.1(a) (S304-14 PDF p47) / 6.2.1(a) (S304:24 p54): zero where flashings
     go through the wall (no test value is taken). Table 5 Note 1 (p132 /
-    p148): 0.1 MPa for free-standing cantilever walls. Otherwise Table 5.
+    p150): 0.1 MPa for free-standing cantilever walls. Otherwise Table 5.
     """
 
     if wall.flashing_at_section:
@@ -754,7 +754,7 @@ def _ft_clause(wall: WallInput) -> str:
 
 def _ties_required_in_grout(wall: WallInput) -> bool:
     """12.2.5 (S304-14 p98): ties in grout where IEFaSa(0.2) >= 0.75.
-    13.2.5 (S304:24 p112): ties in grout in Seismic Category SC4."""
+    13.2.5 (S304:24 p114): ties in grout in Seismic Category SC4."""
 
     if wall.edition == "S304-14":
         return wall.ie_fa_sa02 is not None and wall.ie_fa_sa02 >= 0.75
@@ -762,7 +762,7 @@ def _ties_required_in_grout(wall: WallInput) -> bool:
 
 
 def _tie_joint_limit(wall: WallInput) -> float:
-    # 12.1.4 (S304-14 p97) / 13.1.4 (S304:24 p112), applied to ties in mortar
+    # 12.1.4 (S304-14 p97) / 13.1.4 (S304:24 p114), applied to ties in mortar
     # joints by 12.2.5 / 13.2.5: d <= the lesser of half the joint and 5 mm.
     return min(5.0, wall.mortar_joint_thickness / 2.0)
 
@@ -848,7 +848,7 @@ def _dcs(
     developed. For a bar centred in a grouted cell the inside face of the cell
     is the closest masonry surface, so the app keeps cell/2 (the 2014 wording
     also allows the outside face; cell/2 is the conservative reading).
-    S304:24 3.2 (p34) and 13.4.2.3 (p113): (a) is measured from the OUTSIDE
+    S304:24 3.2 (p35) and 13.4.2.3 (p115): (a) is measured from the OUTSIDE
     masonry surface, so the cell term is dropped: t/2 for a bar centred in the
     wall thickness, and the end distance for the end vertical bar.
     Returns (dcs in mm, basis text). Ktr = 0 throughout: Av alone does not
@@ -876,7 +876,7 @@ def _development_factors(
     *,
     horizontal: bool,
 ) -> tuple[float, float, float]:
-    """k1, k2, k3 of 12.4.2.5 (S304-14 PDF p100) / 13.4.2.5 (S304:24 p114).
+    """k1, k2, k3 of 12.4.2.5 (S304-14 PDF p100) / 13.4.2.5 (S304:24 p116).
 
     k1 = 1.3 for horizontal bars with more than 300 mm of fresh grout cast
     below, else 1.0. k2 (coating) = 1.5 for epoxy-coated reinforcement with
@@ -948,7 +948,7 @@ def _development_length(
     )
 
 
-# 12.4.1.3 (S304-14 PDF p98) / 13.4.1.3 (S304:24 p113): in lieu of more
+# 12.4.1.3 (S304-14 PDF p98) / 13.4.1.3 (S304:24 p115): in lieu of more
 # detailed information, f'gr = 10 MPa for wire reinforcement in Type S mortar.
 WIRE_MORTAR_FGR_TYPE_S = 10.0
 
@@ -956,11 +956,11 @@ WIRE_MORTAR_FGR_TYPE_S = 10.0
 def _joint_wire_lap(wall: WallInput) -> tuple[float | None, float | None, str]:
     """Joint-wire ld and Class B lap (A10): (ld, lap, basis).
 
-    10.15.3 (S304-14 PDF p85) / 11.15.3 (S304:24 p100): wire in the mortar
+    10.15.3 (S304-14 PDF p85) / 11.15.3 (S304:24 p102): wire in the mortar
     joints counts as horizontal reinforcement where continuous and spliced to
-    Clause 12 / 13 with a Class B lap. 12.5.4.2 (p105) / 13.5.4.2 (p120): lap
+    Clause 12 / 13 with a Class B lap. 12.5.4.2 (p105) / 13.5.4.2 (p122): lap
     >= the greater of 300 mm and 1.3 ld. ld from 12.4.2.3 (p99) / 13.4.2.3
-    (p113) with f'gr = 10 MPa for Type S mortar (12.4.1.3 / 13.4.1.3), k1 = 1.0
+    (p115) with f'gr = 10 MPa for Type S mortar (12.4.1.3 / 13.4.1.3), k1 = 1.0
     (no grout cast below a wire in a mortar joint), k2 = 1.0 (uncoated),
     k3 = 0.8 (deformed wire), Ktr = 0, dcs = the smaller of tf/2 (wire centred
     on the face-shell bed) and 2/3 of the side-wire spacing t - tf, with
@@ -1019,11 +1019,11 @@ def _compression_development_length(wall: WallInput) -> float:
     """ld of deformed bars in compression (A8).
 
     12.4.3.1 / 12.4.3.2 (S304-14 PDF p100) and 13.4.3.1 / 13.4.3.2 (S304:24
-    p114): ld = ldb x modification factors, not less than 200 mm, with
+    p116): ld = ldb x modification factors, not less than 200 mm, with
     ldb = 0.24 db fy / sqrt(f'gr), not less than 0.044 db fy. The optional
     12.4.3.3 / 13.4.3.3 reduction (As required / As provided, >= 0.6) is not
     taken (conservative). Required on each side of the section by 12.4.1.1 /
-    13.4.1.1 (p98 / p113) where the bars are credited in compression.
+    13.4.1.1 (p98 / p115) where the bars are credited in compression.
     """
 
     diameter = BAR_PROPERTIES[wall.bar_size][1]
@@ -1045,9 +1045,9 @@ def _compression_tie_area(wall: WallInput) -> tuple[float, float]:
 def _compression_lap_length(wall: WallInput) -> tuple[float, bool]:
     """Compression lap splice length (A8) and whether the 0.83 factor applies.
 
-    12.5.5.1 (S304-14 PDF p105) / 13.5.5.1 (S304:24 p120): not less than
+    12.5.5.1 (S304-14 PDF p105) / 13.5.5.1 (S304:24 p122): not less than
     0.073 fy db, or (0.133 fy - 24) db for fy > 400 MPa, or 300 mm.
-    12.5.5.4 / 13.5.5.4 (p105 / p121): in tied compression members, where the
+    12.5.5.4 / 13.5.5.4 (p105 / p123): in tied compression members, where the
     ties throughout the lap have an effective area >= 0.0015 t s (tie legs
     perpendicular to t), the 12.5.5.1 length may be multiplied by 0.83. As
     printed, the 0.83 multiplies the 12.5.5.1 length including its 300 mm
@@ -1073,7 +1073,7 @@ def _detailing_result(
     compression = _compression_steel_credited(wall)
     compression_ld = _compression_development_length(wall) if compression else None
     vertical_ld = max(tension_ld, compression_ld or 0.0)
-    # 12.5.4.2 (S304-14 p105) / 13.5.4.2 (S304:24 p120): tension lap >= 300 mm
+    # 12.5.4.2 (S304-14 p105) / 13.5.4.2 (S304:24 p122): tension lap >= 300 mm
     # and 1.0 ld (Class A) or 1.3 ld (Class B), ld the tension length.
     tension_lap = (
         max(300.0, tension_ld * (1.0 if wall.splice_class == "A" else 1.3))
@@ -1092,7 +1092,7 @@ def _detailing_result(
     elif wall.horizontal_reinforcement_type == "Bond beam bars" and wall.horizontal_reinforcement_area > 0.0:
         horizontal_diameter = BAR_PROPERTIES[wall.horizontal_bar_size][1]
     extreme_depth = max(section.bar_positions) if section.bar_positions else 0.0
-    # A5: 12.4.8.4 (S304-14 PDF p102) / 13.4.8.4 (S304:24 p116): continuing
+    # A5: 12.4.8.4 (S304-14 PDF p102) / 13.4.8.4 (S304:24 p118): continuing
     # bars embedded ld plus the greater of d and 12 db. ld is the tension ld
     # of the checked bars (continuing bars taken as the same size and fy);
     # d is the depth to the extreme tension bar, as in 12.4.8.3.
@@ -1127,13 +1127,13 @@ def _urm_dowels_entered(wall: WallInput) -> bool:
 def _urm_dowel_area_credited(wall: WallInput, section: SectionProperties) -> float:
     """Dowel area in C for unreinforced base sliding (B3).
 
-    7.10.5.1 (S304-14 PDF p57) / 8.10.5 (S304:24 p63) with C in the symbols
-    (p29 / p33): C = Pd plus the factored tensile force at yield of vertical
+    7.10.5.1 (S304-14 PDF p57) / 8.10.5 (S304:24 p64) with C in the symbols
+    (p29 / p34): C = Pd plus the factored tensile force at yield of vertical
     dowels detailed to develop yield on both sides of the sliding plane. Only
     the support-joint equation (Vr = phi_m mu C / mu C) uses C. A dowel is
     credited only if the available development on each side >= ld (12.4.2.3
-    p99 / 13.4.2.3 p113) and it fits the grouted cell (12.1.3 p97 / 13.1.3
-    p112).
+    p99 / 13.4.2.3 p115) and it fits the grouted cell (12.1.3 p97 / 13.1.3
+    p114).
     """
 
     if not _urm_dowels_entered(wall) or wall.sliding_plane != "Base/support joint":
@@ -1155,10 +1155,10 @@ def _horizontal_area_detailed(wall: WallInput, section: SectionProperties) -> fl
     fitting the cell (12.1.3 / 13.1.3); joint wire within the size limits
     (12.1.4 / 13.1.4) and spliced with a Class B lap (10.15.3 / 11.15.3).
 
-    The anchorage of 12.4.11.2 (S304-14 PDF p103) / 13.4.11.2 (S304:24 p118)
+    The anchorage of 12.4.11.2 (S304-14 PDF p103) / 13.4.11.2 (S304:24 p120)
     is not part of it: that clause covers "transverse reinforcement provided
     for shear" and is added in _horizontal_area_credited. The seismic minimum
-    of 16.4.5 (p117) / 17.4.5 (p133-134) asks for steel continuous over the
+    of 16.4.5 (p117) / 17.4.5 (p135-136) asks for steel continuous over the
     wall length and detailed to develop fy at corners and splices to Clause
     12 / 13, so it counts this area.
     """
@@ -1188,7 +1188,7 @@ def _horizontal_area_detailed(wall: WallInput, section: SectionProperties) -> fl
 def _horizontal_area_credited(wall: WallInput, section: SectionProperties) -> float:
     """Horizontal steel credited as shear reinforcement (Vs, Ch): detailed as
     above and anchored by one of the means of 12.4.11.2 (S304-14 PDF p103) /
-    13.4.11.2 (S304:24 p118)."""
+    13.4.11.2 (S304:24 p120)."""
 
     if not wall.horizontal_anchorage_confirmed:
         return 0.0
@@ -1197,7 +1197,7 @@ def _horizontal_area_credited(wall: WallInput, section: SectionProperties) -> fl
 
 def _horizontal_spacing_limit(wall: WallInput) -> float:
     """10.15.1.4(b) (S304-14 PDF p84): bond beams <= lesser of 2400 mm and
-    0.5 lw; joint reinforcement <= 600 mm. 11.15.1.4 b) (S304:24 p99) adds
+    0.5 lw; joint reinforcement <= 600 mm. 11.15.1.4 b) (S304:24 p101) adds
     0.5 hw for bond beams."""
 
     if wall.horizontal_reinforcement_type == "Bond beam bars":
@@ -1217,13 +1217,13 @@ def _horizontal_steel_required(
 ) -> tuple[bool, float]:
     """B1: is horizontal reinforcement required to resist in-plane shear?
 
-    10.15.1.4 (S304-14 PDF p84) / 11.15.1.4 (S304:24 p99) apply "where
+    10.15.1.4 (S304-14 PDF p84) / 11.15.1.4 (S304:24 p101) apply "where
     horizontal reinforcement is required to resist in-plane shear forces", and
-    12.4.11.2 (p103) / 13.4.11.2 (p118) to "transverse reinforcement provided
+    12.4.11.2 (p103) / 13.4.11.2 (p120) to "transverse reinforcement provided
     for shear". It is required when Vf exceeds Vr of the same wall with no
     horizontal steel (S304:24: beta and ze then follow 11.10.2.5 c) and
     11.10.2.6.2 for Av < Av,min). A stack-pattern wall always needs it: 10.10.4
-    (p81) / 11.10.4 (p96) tie the head joints for in-plane shear with
+    (p81) / 11.10.4 (p98) tie the head joints for in-plane shear with
     continuous horizontal steel. Returns (required, Vr without steel in kN).
     """
 
@@ -1240,9 +1240,9 @@ def _seismic_provisions_apply(wall: WallInput) -> bool | None:
 
     S304-14: URM ban 4.5.1 (PDF p39) and 16.2.1 (p115), seismic minimum
     reinforcement 16.4.5.1 (p117): IEFaSa(0.2) >= 0.35.
-    S304:24: URM ban 5.5.1 (p44) and 17.2.1 (p130), seismic minimum
-    reinforcement 17.4.5.1 (p133): Seismic Category SC3 or SC4.
-    4.6 (p40) / 5.6 (p45) and 16.1 / 17.1 (p114 / p130) state no hazard
+    S304:24: URM ban 5.5.1 (p45) and 17.2.1 (p132), seismic minimum
+    reinforcement 17.4.5.1 (p135): Seismic Category SC3 or SC4.
+    4.6 (p40) / 5.6 (p46) and 16.1 / 17.1 (p114 / p132) state no hazard
     threshold of their own; the thresholds are those of the clauses above.
     """
 
@@ -1272,9 +1272,9 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
     threshold = "IEFaSa(0.2) >= 0.35" if s14 else "Seismic Category SC3 or SC4"
 
     def vertical_spacing_checks() -> None:
-        # 16.4.5.3 (p117) / 17.4.5.3 (p134): s <= min(6(t + 10), 1200) and the
+        # 16.4.5.3 (p117) / 17.4.5.3 (p136): s <= min(6(t + 10), 1200) and the
         # reinforcement continuous, except as permitted by 16.5.2 (p118) /
-        # 17.5.2 (p134) for conventional construction (Rd = 1.5): continuous
+        # 17.5.2 (p136) for conventional construction (Rd = 1.5): continuous
         # and "less than" min(12(t + 10), 2400) for IEFaSa(0.2) < 0.75 (SC1 to
         # SC3), or min(6(t + 10), 1200) for IEFaSa(0.2) >= 0.75 (SC4).
         assert section.bar_spacing is not None
@@ -1304,11 +1304,11 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
             continuity_detail = "Vertical bars are continuous over the wall height (laps permitted)."
         else:
             # Review 2026-12-03. 16.4.5.3 (S304-14 PDF p117) / 17.4.5.3
-            # (S304:24 p134), and 16.5.2 (p118) / 17.5.2 (p134) for
+            # (S304:24 p136), and 16.5.2 (p118) / 17.5.2 (p136) for
             # conventional construction: "this reinforcement", the vertical
             # seismic reinforcement at the maximum spacing, shall be
             # continuous. Bars beyond it may be cut off under 12.4.8 (p102) /
-            # 13.4.8 (p116). The app does not know which bars continue, so the
+            # 13.4.8 (p118). The app does not know which bars continue, so the
             # designer confirms that the continuing bars alone meet the
             # seismic rules; until then the result is blocked.
             continuity_ok = wall.seismic_vertical_continuous_confirmed
@@ -1338,7 +1338,7 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
         return checks
 
     if unreinforced:
-        # 4.5.1 (p39) and 16.2.1 (p115) / 5.5.1 (p44) and 17.2.1 (p130). The
+        # 4.5.1 (p39) and 16.2.1 (p115) / 5.5.1 (p45) and 17.2.1 (p132). The
         # exceptions 16.2.3 / 17.2.3 (partitions) and 16.2.4 / 17.2.4 (veneer)
         # do not cover shear walls.
         add(
@@ -1367,13 +1367,13 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
     else:
         thickness = wall.thickness
         assert section.bar_spacing is not None
-        # 16.4.5.1 (p117) / 17.4.5.1 (p133): ratio of the gross cross-sectional
+        # 16.4.5.1 (p117) / 17.4.5.1 (p135): ratio of the gross cross-sectional
         # area of the wall taken perpendicular to the reinforcement. Vertical:
         # all bars over t lw. Horizontal: Av per level over t s (the area per
         # unit height); it counts only if continuous over the wall length
         # (16.4.5.4 / 17.4.5.4) and detailed to develop fy at corners and
         # splices to Clause 12 / 13 (16.4.5.1 / 17.4.5.1). The shear-steel
-        # anchorage of 12.4.11.2 (p103) / 13.4.11.2 (p118) is not a condition
+        # anchorage of 12.4.11.2 (p103) / 13.4.11.2 (p120) is not a condition
         # here: it covers "transverse reinforcement provided for shear", and
         # 16.4.5.4 / 17.4.5.4 leave shear reinforcement to 10.15.1.4 /
         # 11.15.1.4, which the horizontal-steel checks apply where the steel
@@ -1415,7 +1415,7 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
         if s14:
             # 16.4.5.1 (p117): at least one 15M equivalent around each masonry
             # panel. The wall ends are panel edges; each end has one bar in the
-            # app's model. S304:24 17.4.5.1 (p133) keeps this only around
+            # app's model. S304:24 17.4.5.1 (p135) keeps this only around
             # openings over 1000 mm, which are outside the app's scope.
             end_area = BAR_AREAS[wall.bar_size]
             add(
@@ -1425,7 +1425,7 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
                 "16.4.5.1",
             )
         vertical_spacing_checks()
-        # 16.4.5.4 (p117) / 17.4.5.4 (p134): continuous over the wall length,
+        # 16.4.5.4 (p117) / 17.4.5.4 (p136): continuous over the wall length,
         # spacing <= 400 mm (joint reinforcement only) or 1200 mm (bond beams
         # only). The app has one horizontal type at a time, so item (c) does
         # not arise.
@@ -1467,7 +1467,7 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
     running_clause = "16.1.2" if s14 else "17.1.2"
     if wall.bond_pattern == "Stack pattern":
         if applies and not unreinforced:
-            # 16.1.2 (p114) / 17.1.2 (p130).
+            # 16.1.2 (p114) / 17.1.2 (p132).
             add(
                 False,
                 "Running bond for seismic shear wall",
@@ -1489,7 +1489,7 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
         add(True, "Running bond for seismic shear wall", "Running bond is entered; 50% running bond is required.", running_clause)
 
     if unreinforced:
-        # 4.5.3 (p40) and 16.2.2 (p115) / 5.5.3 (p45) and 17.2.2 (p130).
+        # 4.5.3 (p40) and 16.2.2 (p115) / 5.5.3 (p46) and 17.2.2 (p132).
         add(
             wall.urm_not_combined_confirmed,
             "Unreinforced shear wall not combined with reinforced shear walls",
@@ -1501,14 +1501,14 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
     return checks
 
 
-# Unreinforced conditions that 7.1.2 (S304-14 p49) / 8.1.2 (S304:24 p55) allow
+# Unreinforced conditions that 7.1.2 (S304-14 p49) / 8.1.2 (S304:24 p56) allow
 # for a column: solid units or grout-filled units. Any new unreinforced
 # condition must be added here only if it is solid or grout-filled.
 URM_COLUMN_CONDITIONS = (URM_GROUTED, URM_FULL_SOLID)
 
 
 def _column_sized(wall: WallInput) -> bool:
-    """Definition "Column": S304-14 2.2 (PDF p24); S304:24 3.1 (p27).
+    """Definition "Column": S304-14 2.2 (PDF p24); S304:24 3.1 (p28).
 
     A vertical member with a height greater than 5(t + 10) and a length less
     than 3(t + 10) (both strict, as printed).
@@ -1531,7 +1531,7 @@ def _column_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
     )
     definition = "2.2" if s14 else "3.1"
     if wall.wall_type == "Unreinforced masonry":
-        # 7.1.2 (p49) / 8.1.2 (p55): solid brick, fully solid block, or
+        # 7.1.2 (p49) / 8.1.2 (p56): solid brick, fully solid block, or
         # grout-filled hollow or semi-solid units.
         ok = wall.unreinforced_condition in URM_COLUMN_CONDITIONS
         return [
@@ -1545,8 +1545,8 @@ def _column_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
         ]
     column_clauses = "10.1.2 / 10.15.4.3" if s14 else "11.1.2 / 11.15.4.3"
     if wall.wall_type == "Partially grouted reinforced masonry":
-        # 10.1.2 (p72) / 11.1.2 (p84): columns fully grouted. 10.15.4.3 (p85) /
-        # 11.15.4.3 (p100): an element of column size that does not meet the
+        # 10.1.2 (p72) / 11.1.2 (p86): columns fully grouted. 10.15.4.3 (p85) /
+        # 11.15.4.3 (p102): an element of column size that does not meet the
         # column steel rules is designed as a wall element and grouted solid.
         return [
             Check(
@@ -1557,7 +1557,7 @@ def _column_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
                 f"{definition} / {column_clauses}",
             )
         ]
-    # Fully grouted. 10.15.4.2 (p85) / 11.15.4.2 (p100) needs at least four
+    # Fully grouted. 10.15.4.2 (p85) / 11.15.4.2 (p102) needs at least four
     # bars with one at each corner; the app models one bar per cell on the wall
     # centreline, so the entered member never meets it. By 10.15.4.3 /
     # 11.15.4.3 it is then designed as a wall element and grouted solid, which
@@ -1582,8 +1582,8 @@ def _construction_checks(wall: WallInput, detailing: DetailingResult) -> list[Ch
     checks: list[Check] = []
     s14 = wall.edition == "S304-14"
     reinforced = wall.wall_type != "Unreinforced masonry"
-    # 7.1.4 (S304-14 p49) / 8.1.4 (S304:24 p55) for unreinforced walls;
-    # 10.1.3 (p72) / 11.1.3 (p85) for reinforced walls.
+    # 7.1.4 (S304-14 p49) / 8.1.4 (S304:24 p56) for unreinforced walls;
+    # 10.1.3 (p72) / 11.1.3 (p87) for reinforced walls.
     checks.append(
         Check(
             "pass" if wall.no_toothed_joints_confirmed else "blocked",
@@ -1595,7 +1595,7 @@ def _construction_checks(wall: WallInput, detailing: DetailingResult) -> list[Ch
         )
     )
     if reinforced and wall.splice_present and detailing.lap_required is not None:
-        # 12.5.2.2 (S304-14 p104) / 13.5.2.2 (S304:24 p119): bars in the same
+        # 12.5.2.2 (S304-14 p104) / 13.5.2.2 (S304:24 p121): bars in the same
         # cell, not more than 1/5 of the required lap length or 150 mm apart.
         spacing_limit = min(detailing.lap_required / 5.0, 150.0)
         checks.append(
@@ -1847,7 +1847,7 @@ def _effective_shear_depth(wall: WallInput) -> tuple[float, str, str]:
     of 2.3 (p30): the greater of 0.9d and 0.72hb, with d = lw - end-bar
     distance (to the tension bar) and hb = lw. Walls with distributed bars,
     and unreinforced walls (7.10.2.1 p55-56), keep 0.8 lw.
-    S304:24 3.2 (p34): dv "need not be taken as less than 0.8 lw for walls",
+    S304:24 3.2 (p35): dv "need not be taken as less than 0.8 lw for walls",
     with no qualifier, so 0.8 lw for every wall.
     """
 
@@ -1896,10 +1896,10 @@ def _shear_result(
     gamma = section.gamma_g
     # Pd under net uplift: Pd is the "axial compressive load on the section
     # under consideration, based on 0.9 times dead load" (S304-14 10.10.2.1
-    # where-list, PDF p80; S304:24 3.2 symbol Pd, p37). With a net factored
+    # where-list, PDF p80; S304:24 3.2 symbol Pd, p38). With a net factored
     # tension (Pf < 0) there is no compressive load on the section, so Pd = 0
     # in diagonal shear: S304-14 10.10.2.1 and the S304:24 partially grouted
-    # beta of 11.10.2.6.1 (p94). Sliding keeps C = Pf + steel (_sliding_result).
+    # beta of 11.10.2.6.1 (p96). Sliding keeps C = Pf + steel (_sliding_result).
     pd_used_kN = 0.0 if wall.factored_axial < 0.0 else pd_kN
     pd = pd_used_kN * 1000.0
     spacing = wall.horizontal_reinforcement_spacing
@@ -1971,7 +1971,7 @@ def _shear_result(
             )
             theta_simplified = theta_general = 59.0
         else:
-            # Review 2026-12-03: 11.10.2.7 (S304:24 PDF p95), "Minimum area of
+            # Review 2026-12-03: 11.10.2.7 (S304:24 PDF p97), "Minimum area of
             # shear reinforcement for fully-grouted walls", Av = 0.35 t s / fy,
             # is used by 11.10.2.5 b) c) and 11.10.2.6.2 for fully grouted
             # masonry only, and it needs the spacing s of entered horizontal
@@ -2017,7 +2017,7 @@ def _shear_result(
             )
             epsilon_x = min(0.003, max(0.0, epsilon_x))
             if wall.factored_axial < 0.0:
-                # B4: 11.10.2.6.3 e) (S304:24 PDF p95): "If axial tension is
+                # B4: 11.10.2.6.3 e) (S304:24 PDF p97): "If axial tension is
                 # large enough to crack the flexural compression face of the
                 # section", account for the increase; in lieu of more accurate
                 # calculations, double eps_x. Stress at the flexural compression
@@ -2039,7 +2039,7 @@ def _shear_result(
         simplified_resistance = simplified[0] / 1000.0
         general_resistance = general[0] / 1000.0
         if wall.factored_axial < 0.0:
-            # 11.10.2.4 (p94): the simplified method "shall not be used" for
+            # 11.10.2.4 (p96): the simplified method "shall not be used" for
             # walls with significant axial tension. "Significant" is not
             # defined; any net tension is treated as significant
             # (conservative reading kept, audit 2026-12-03 B4).
@@ -2151,7 +2151,7 @@ def _shear_result(
     )
 
 
-# Auc definition, 7.10.5.1 (S304-14 PDF p57) / 3.2 (S304:24 p33): "the
+# Auc definition, 7.10.5.1 (S304-14 PDF p57) / 3.2 (S304:24 p34): "the
 # uncracked portion of the effective cross-sectional area of the wall that
 # provides shear bond capacity (applied out-of-plane loads in addition to the
 # applied in-plane loads can cause cracking of the masonry wall)".
@@ -2194,7 +2194,7 @@ def _sliding_result(
             uncracked_area, uncracked_basis = 0.0, "not used at the support joint"
         else:
             # Review 2026-12-03: the Auc definition (7.10.5.1, S304-14 PDF
-            # p57; 3.2, S304:24 p33) names out-of-plane loads as a second
+            # p57; 3.2, S304:24 p34) names out-of-plane loads as a second
             # cause of cracking. The app has in-plane loads only, so the
             # basis says what the computed value covers.
             uncracked_area, uncracked_basis = computed_area, AUC_IN_PLANE_ONLY + ": " + computed_basis
@@ -2206,7 +2206,7 @@ def _sliding_result(
     if wall.flashing_at_section:
         # Engineering judgment (A4): a flashing through the wall is a bond break,
         # so no uncracked shear-bond area is credited across it between courses
-        # (7.10.5.1 p57 / 8.10.5 p63 leave Auc to the designer; ft = 0 there by
+        # (7.10.5.1 p57 / 8.10.5 p64 leave Auc to the designer; ft = 0 there by
         # 5.2.1(a) / 6.2.1(a)). Friction from the flashing material remains.
         uncracked_area = 0.0
         uncracked_basis = (
@@ -2250,14 +2250,14 @@ def _sliding_result(
 
 def _bond_route_clause(wall: WallInput) -> str:
     """Between-course shear-bond route: 7.10.5.1 / 8.10.5, reached from a
-    reinforced wall through 10.10.5 Note 1 (p81) / 11.10.5 Note 1 (p96)."""
+    reinforced wall through 10.10.5 Note 1 (p81) / 11.10.5 Note 1 (p98)."""
 
     if wall.wall_type == "Unreinforced masonry":
         return "7.10.5.1" if wall.edition == "S304-14" else "8.10.5"
     return "10.10.5 Note 1 / 7.10.5.1" if wall.edition == "S304-14" else "11.10.5 Note 1 / 8.10.5"
 
 
-# A9: S304-14 5.5 (PDF p47) / S304:24 6.5 (p53): "The yield strength, fy, in
+# A9: S304-14 5.5 (PDF p47) / S304:24 6.5 (p54): "The yield strength, fy, in
 # reinforcing wire shall be as specified in CSA G30.3." Note: the minimum yield
 # strength specified in CSA G30.3 is 485 MPa. A larger design value is blocked;
 # a smaller one is conservative and accepted. (Bars: fy <= 400 MPa, _validate.)
@@ -2328,12 +2328,12 @@ def _bar_cutoff_checks(
     """A5: rules for vertical bars terminated within the wall height.
 
     Only for reinforced walls whose vertical bars are not continuous.
-    - 10.15.1.2 (a)/(b) (S304-14 PDF p84) / 11.15.1.2 a)/b) (S304:24 p99):
+    - 10.15.1.2 (a)/(b) (S304-14 PDF p84) / 11.15.1.2 a)/b) (S304:24 p101):
       where vertical steel resists flexural tension, the 10.15.1.1 / 11.15.1.1
       minimum is continuous between lateral supports (non-loadbearing walls)
       or over the wall height (loadbearing walls). The app does not model the
       bars above the cut-off, so this is a confirmation.
-    - 12.4.8.4 (S304-14 p102) / 13.4.8.4 (S304:24 p116): continuing bars are
+    - 12.4.8.4 (S304-14 p102) / 13.4.8.4 (S304:24 p118): continuing bars are
       embedded ld + max(d, 12 db) beyond the point where the terminated bars
       are no longer needed for flexure (see _detailing_result).
     - 12.4.8.5 / 13.4.8.5 (same pages): flexural steel is not terminated in a
@@ -2342,7 +2342,7 @@ def _bar_cutoff_checks(
       excess of that required for shear and tension is provided over 3/4 d
       from the cut-off, at least bw s/(3 fy) (S304-14; bw = overall web width
       = t for a wall, 2.3 p30) or t s/(3 fy) (S304:24), with s <= d/(8 beta_b)
-      (beta_b: S304-14 2.3 p34; S304:24 3.2 p40). Neither edition has a
+      (beta_b: S304-14 2.3 p34; S304:24 3.2 p41). Neither edition has a
       condition c). Taken: the cut-off is in a tension zone (in-plane load
       reverses); the entered Vf and this section's Vr apply at the cut-off;
       the horizontal steel is uniform over the height and acts as the
@@ -2476,8 +2476,8 @@ def _checks(
         ),
         flex_clause,
     )
-    # C1: 7.10.2 (S304-14 p55-56) / 8.10.2 (S304:24 p62) for unreinforced
-    # walls; 10.10.2 (p80-81) / 11.10.2 (p93-95) for reinforced walls.
+    # C1: 7.10.2 (S304-14 p55-56) / 8.10.2 (S304:24 p63) for unreinforced
+    # walls; 10.10.2 (p80-81) / 11.10.2 (p95-97) for reinforced walls.
     if wall.wall_type == "Unreinforced masonry":
         diagonal_clause = "7.10.2" if wall.edition == "S304-14" else "8.10.2"
     else:
@@ -2519,7 +2519,7 @@ def _checks(
         checks.append(_urm_dowel_check(wall, sliding, detailing, pd))
     if computed_auc_governs and wall.oop_check_provided and wall.oop_utilization > 0.0:
         # Review 2026-12-03: Auc definition, 7.10.5.1 (S304-14 PDF p57) / 3.2
-        # (S304:24 p33): out-of-plane loads acting with the in-plane loads can
+        # (S304:24 p34): out-of-plane loads acting with the in-plane loads can
         # crack the wall. The computed Auc has the in-plane Pf and Mf only, so
         # a wall with an entered out-of-plane utilization whose sliding
         # resistance comes from the shear-bond route is flagged for review.
@@ -2598,9 +2598,9 @@ def _checks(
         )
         s14 = wall.edition == "S304-14"
         if detailing.vertical_compression_development is not None:
-            # A8: 12.4.1.1 (S304-14 p98) / 13.4.1.1 (S304:24 p113): the calculated
+            # A8: 12.4.1.1 (S304-14 p98) / 13.4.1.1 (S304:24 p115): the calculated
             # compression in the credited tied bars is developed on each side of
-            # the section, ld per 12.4.3 (p100) / 13.4.3 (p114).
+            # the section, ld per 12.4.3 (p100) / 13.4.3 (p116).
             diameter = BAR_PROPERTIES[wall.bar_size][1]
             add(
                 wall.available_vertical_development >= detailing.vertical_compression_development - 1.0e-8,
@@ -2625,8 +2625,8 @@ def _checks(
                 "12.5.4.2" if wall.edition == "S304-14" else "13.5.4.2",
             )
             if detailing.compression_lap_required is not None:
-                # A8: 12.5.5.1 / 12.5.5.4 (S304-14 p105); 13.5.5.1 (p120) /
-                # 13.5.5.4 (p121).
+                # A8: 12.5.5.1 / 12.5.5.4 (S304-14 p105); 13.5.5.1 (p122) /
+                # 13.5.5.4 (p123).
                 diameter = BAR_PROPERTIES[wall.bar_size][1]
                 tie_area, tie_needed = _compression_tie_area(wall)
                 add(
@@ -2672,15 +2672,15 @@ def _checks(
         maximum_spacing = _horizontal_spacing_limit(wall)
         if wall.horizontal_reinforcement_type != "None":
             s14 = wall.edition == "S304-14"
-            # B1: 10.15.1.4 (S304-14 p84) / 11.15.1.4 (S304:24 p99) apply where
+            # B1: 10.15.1.4 (S304-14 p84) / 11.15.1.4 (S304:24 p101) apply where
             # horizontal steel is required to resist in-plane shear; 12.4.11.2
-            # (p103) / 13.4.11.2 (p118) to steel provided for shear; development
+            # (p103) / 13.4.11.2 (p120) to steel provided for shear; development
             # (12.4.2.3 / 13.4.2.3) only where the steel's yield is relied on.
             # When Vf <= Vr without horizontal steel, a failed rule is
             # information ("warning") and the steel is not credited. Bar fit
             # (12.1.3 / 13.1.3), wire size (12.1.4 / 13.1.4) and the 2 % maximum
             # (10.15.2 / 11.15.2) apply to all reinforcement in the wall
-            # (12.1.6 p97 / 13.1.6 p112) and stay blocking.
+            # (12.1.6 p97 / 13.1.6 p114) and stay blocking.
             steel_required = shear.horizontal_steel_required is not False
             if wall.bond_pattern == "Stack pattern":
                 required_basis = (
@@ -2730,7 +2730,7 @@ def _checks(
                 + (" " + required_basis if required_basis else ""),
                 "10.15.1.4" if s14 else "11.15.1.4",
             )
-            # 12.4.11.2 (S304-14 p103) / 13.4.11.2 (S304:24 p118): transverse
+            # 12.4.11.2 (S304-14 p103) / 13.4.11.2 (S304:24 p120): transverse
             # reinforcement provided for shear shall be anchored by (a) for 15M
             # and smaller bars, a standard stirrup hook (12.3 / 13.3) around
             # longitudinal reinforcement, or (b) mechanical anchorage capable of
@@ -2802,7 +2802,7 @@ def _checks(
                     "12.1.4" if wall.edition == "S304-14" else "13.1.4",
                 )
                 checks.append(_wire_fy_check(wall))
-                # A10: Class B lap (10.15.3 p85 / 11.15.3 p100). Blocking where
+                # A10: Class B lap (10.15.3 p85 / 11.15.3 p102). Blocking where
                 # the wire is required for in-plane shear (B1); otherwise the
                 # wire is not counted and the result is information only.
                 lap_ok = _joint_wire_lap_ok(wall)
@@ -2835,8 +2835,8 @@ def _checks(
         # horizontal steel in an unreinforced wall; the 2 %, 600 mm, 0.5 lw and
         # anchorage rules are reinforced-wall rules (10.15.1.4 / 10.15.2,
         # 11.15.1.4 / 11.15.2). Running bond: the steel is not relied upon
-        # (7.1.1 Note p49 / 8.1.1 Note p55). Stack pattern: only the 800 / 400 mm
-        # spacing and development of 7.10.4 (p56-57) / 8.10.4 (p63), checked
+        # (7.1.1 Note p49 / 8.1.1 Note p56). Stack pattern: only the 800 / 400 mm
+        # spacing and development of 7.10.4 (p56-57) / 8.10.4 (p64), checked
         # with the stack-pattern checks below. The general size rules of
         # 12.1.3 / 12.1.4 (13.1.3 / 13.1.4) apply to any reinforcement placed in
         # masonry (12.1.6 p97 / 13.1.6).
@@ -2893,8 +2893,8 @@ def _checks(
                 )
 
     if wall.bond_pattern == "Stack pattern":
-        # C1: 7.10.4 (S304-14 p56-57) / 8.10.4 (S304:24 p63) for unreinforced
-        # walls; 10.10.4 (p81) / 11.10.4 (p96) for reinforced walls. Same rule:
+        # C1: 7.10.4 (S304-14 p56-57) / 8.10.4 (S304:24 p64) for unreinforced
+        # walls; 10.10.4 (p81) / 11.10.4 (p98) for reinforced walls. Same rule:
         # continuous horizontal steel at <= 800 mm (bond beams) or 400 mm (wire).
         if wall.wall_type == "Unreinforced masonry":
             stack_clause = "7.10.4" if wall.edition == "S304-14" else "8.10.4"
@@ -3040,10 +3040,10 @@ def _computed_uncracked_area(wall: WallInput, section: SectionProperties) -> tup
     """Auc of the between-course shear-bond route (A6), from the section state.
 
     Auc = the uncracked portion of Ae (symbols, S304-14 PDF p29 / S304:24
-    p33; 7.10.5.1 p57 / 8.10.5 p63). The standard gives no method; the app
+    p34; 7.10.5.1 p57 / 8.10.5 p64). The standard gives no method; the app
     uses the section state at the entered Pf and Mf:
     * unreinforced, uncracked (linear elastic tension <= phi_m ft, 7.2.4 p50 /
-      8.2.4 p56): Auc = Ae;
+      8.2.4 p57): Auc = Ae;
     * unreinforced, cracked (linear elastic, no tension): compressed length
       3(lw/2 - e), e = Mf/Pf, clipped to [0, lw]; Pf <= 0 gives 0. At
       e = lw/3 this is lw/2 (textbook Ex 7.11, Auc = 2 tf lw/2);
@@ -3148,7 +3148,7 @@ def calculate_wall(wall: WallInput) -> WallResult:
         "8.10" if wall.wall_type == "Unreinforced masonry" else "11.10"
     )
     # C1: diagonal-shear quantities belong to 7.10.2 / 8.10.2 (unreinforced,
-    # S304-14 p55-56, S304:24 p62) or 10.10.2 / 11.10.2 (reinforced, p80 / p93).
+    # S304-14 p55-56, S304:24 p63) or 10.10.2 / 11.10.2 (reinforced, p80 / p95).
     diagonal_clause = shear_clause + ".2"
     trace = (
         TraceEntry(

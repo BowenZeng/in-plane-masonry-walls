@@ -26,22 +26,22 @@ X1  S304-14 dv of reinforced walls with only the two end bars.  10.10.2.1 (PDF p
     only two end bars the steel is not distributed, so dv is the 2.3 definition (p30): the greater of
     0.9d and 0.72hb, d = lw - end distance, hb = lw.  Clean room: 0.8 lw for every wall.
 X2  Pd = 0 in diagonal shear under net uplift (Pf < 0).  Pd is the "axial compressive load on the
-    section" (S304-14 10.10.2.1 where-list p80; S304:24 3.2 symbol Pd p37), used in S304-14 Vm and the
-    S304:24 partially grouted beta (11.10.2.6.1 p94).  Clean room: Pd as entered.
+    section" (S304-14 10.10.2.1 where-list p80; S304:24 3.2 symbol Pd p38), used in S304-14 Vm and the
+    S304:24 partially grouted beta (11.10.2.6.1 p96).  Clean room: Pd as entered.
 X3  S304:24 fully grouted walls in net axial tension use the general method even when the simplified one
-    is requested: 11.10.2.4 (p94) forbids the simplified method under "significant" axial tension, which
+    is requested: 11.10.2.4 (p96) forbids the simplified method under "significant" axial tension, which
     is not defined; the engine treats any net tension as significant.  Clean room: computes the requested
     method and adds a note.
 X4  Sliding under net uplift: C = Pf + phi_s As fy and Auc = 0.  C is the "compressive force in the
     masonry acting normal to the sliding plane, normally taken as Pd plus ..." (S304-14 10.10.5.1 p81-82;
-    S304:24 3.2 symbol C p33, 11.10.5.1 p96); axial tensile strength of masonry is zero (S304-14 5.2.3 p47;
-    S304:24 6.2.3 p53).  Clean room: C = Pd + phi_s As fy.  Both are permitted readings.
+    S304:24 3.2 symbol C p34, 11.10.5.1 p98); axial tensile strength of masonry is zero (S304-14 5.2.3 p47;
+    S304:24 6.2.3 p54).  Clean room: C = Pd + phi_s As fy.  Both are permitted readings.
 X5  Horizontal steel that is not required for in-plane shear (Vf <= Vr with no horizontal steel) and is
-    spaced beyond the 10.15.1.4 b) (S304-14 p84) / 11.15.1.4 b) (S304:24 p99) limit is not credited
+    spaced beyond the 10.15.1.4 b) (S304-14 p84) / 11.15.1.4 b) (S304:24 p101) limit is not credited
     (audit finding B1: the spacing rule applies "where horizontal reinforcement is required to resist
     in-plane shear", so such steel is not shear reinforcement).  Clean room: always credits Av.
 X6  Partially grouted discrete flexure where the hollow and grouted f'm fall on different sides of 20 MPa:
-    each part takes its own beta1 (S304-14 10.2.6 p73; S304:24 11.2.6.1 p86; Table 4 Note 3 p131 / p148,
+    each part takes its own beta1 (S304-14 10.2.6 p73; S304:24 11.2.6.1 p88; Table 4 Note 3 p131 / p150,
     parts treated separately with compatibility).  Clean room: the smallest beta1 for one block depth.
     Both are permitted readings.
 
@@ -51,7 +51,7 @@ vm = 0.16 (2 - Mf/(Vf dv)) sqrt(f'm) in both calculators.  The clean room first 
 agreement on this clause shows only that both now apply the same printed equation.
 
 Shared readings (agreement does not prove these; they are listed so nobody mistakes them for checks):
-- S304:24 friction terms without phi_m (8.10.5 p63, 11.10.5.1 p96), as printed.
+- S304:24 friction terms without phi_m (8.10.5 p64, 11.10.5.1 p98), as printed.
 - dv = 0.8 lw (except X1), bw = t, partial-grout f'm area-weighted in shear, gamma_g = min(Ae/Ag, 0.5).
 - S304:24 11.10.2.6.3 e): face stress Pf/Ae + Mf/S with the entered Mf; 0.003 limit kept after doubling.
 - S304:24 11.2.8 dew uses the geometric centroid of the bars in tension.
@@ -147,7 +147,7 @@ def engine_wall(**kw):
 # Reinforced walls
 # ---------------------------------------------------------------------------------------------
 def _bond_beam_spacing_limit(ed: str, L: float, H: float) -> float:
-    # 10.15.1.4 b) (S304-14 p84): lesser of 2400 mm and 0.5 lw; 11.15.1.4 b) (S304:24 p99) adds 0.5 hw.
+    # 10.15.1.4 b) (S304-14 p84): lesser of 2400 mm and 0.5 lw; 11.15.1.4 b) (S304:24 p101) adds 0.5 hw.
     limit = min(2400.0, 0.5 * L)
     return min(limit, 0.5 * H) if ed == "S304-24" else limit
 
@@ -300,14 +300,14 @@ def reinforced_grid(tally: Tally, variants_per_case: int = 1) -> None:
 def reinforced_targeted(tally: Tally) -> None:
     cases = []
     for ed in ("S304-14", "S304-24"):
-        # Interpolated and above-30 MPa units (Table 4 "30 or more" row, S304-14 p131, S304:24 p147).
+        # Interpolated and above-30 MPa units (Table 4 "30 or more" row, S304-14 p131, S304:24 p149).
         for unit in (12.5, 25.0, 35.0):
             for grout in ("full", "partial"):
                 cases.append(dict(ed=ed, mort="S", unit=unit, t=190.0, L=3000.0, H=3000.0, grout=grout,
                                   bar="15M", nb=8, Pf=150.0, Pd=90.0, pm="Discrete", ratio=0.6,
                                   hname="15M@400", meth="Simplified", plane="Base/support joint", mu=1.0,
                                   squat_conf=False))
-        # Squat walls: S304-14 10.2.8 (p74), S304:24 11.2.8 (p86); H/L = 0.5, 0.8, 0.95.
+        # Squat walls: S304-14 10.2.8 (p74), S304:24 11.2.8 (p88); H/L = 0.5, 0.8, 0.95.
         for H in (3000.0, 4800.0, 5700.0):
             for grout in ("full", "partial"):
                 for Pf, Pd in ((0.0, 0.0), (300.0, 180.0), (-150.0, 40.0)):
@@ -324,7 +324,7 @@ def reinforced_targeted(tally: Tally) -> None:
                 cases.append(dict(ed=ed, mort="N", unit=20.0, t=190.0, L=3000.0, H=6000.0, grout=grout, bar="15M",
                                   nb=8, Pf=Pf, Pd=Pd, pm="Smeared", ratio=0.6, hname="15M@400", meth="General",
                                   plane="Between masonry courses", mu=0.7, squat_conf=False))
-        # Vf = 0 (Mf/(Vf dv) taken as 1), fine grout (ze = 1.7 zs, 11.10.2.6.2 p95), 10M bars.
+        # Vf = 0 (Mf/(Vf dv) taken as 1), fine grout (ze = 1.7 zs, 11.10.2.6.2 p96-97), 10M bars.
         cases.append(dict(ed=ed, mort="S", unit=20.0, t=240.0, L=4000.0, H=6000.0, grout="full", bar="10M",
                           nb=9, Pf=100.0, Pd=60.0, pm="Discrete", ratio=0.6, hname="none", meth="General",
                           plane="Base/support joint", mu=1.0, squat_conf=False, Vf=0.0))

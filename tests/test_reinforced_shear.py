@@ -1,8 +1,9 @@
 """Group 3 of the 2026-12-03 audit: reinforced shear and sliding.
 
 Every expected value is worked by hand from the clause text (page numbers are
-PDF pages of the supplied S304-14 and S304:24 April 2024 prints), not by
-calling engine helpers.
+PDF pages of the supplied S304-14 file and of the current CSA S304:24 print:
+April 2024, incl. June 2025 errata, 182 PDF pages), not by calling engine
+helpers.
 """
 
 from dataclasses import replace
@@ -30,11 +31,11 @@ def trace(result, variable):
 
 
 class HorizontalSteelRequiredForShear(unittest.TestCase):
-    """B1: 10.15.1.4 (S304-14 p84) and 11.15.1.4 (S304:24 p99) apply "where
+    """B1: 10.15.1.4 (S304-14 p84) and 11.15.1.4 (S304:24 p101) apply "where
     horizontal reinforcement is required to resist in-plane shear forces";
-    12.4.11.2 (p103) / 13.4.11.2 (p118) to "transverse reinforcement provided
+    12.4.11.2 (p103) / 13.4.11.2 (p120) to "transverse reinforcement provided
     for shear". Bar fit 12.1.3 / 13.1.3, wire size 12.1.4 / 13.1.4 (all
-    reinforcement, 12.1.6 p97 / 13.1.6 p112) and the 2 % limit 10.15.2 /
+    reinforcement, 12.1.6 p97 / 13.1.6 p114) and the 2 % limit 10.15.2 /
     11.15.2 apply whether or not the steel is required.
 
     Audit wall: lw = hw = 4000, t = 190, fully grouted, 15 MPa units, Type S,
@@ -181,11 +182,11 @@ class HorizontalSteelRequiredForShear(unittest.TestCase):
         self.assertEqual(level(heavy, "Maximum horizontal reinforcement"), "blocked")
 
     def test_s304_24_needs_the_steel_on_the_same_wall(self):
-        # S304:24: f'm = 9.0 MPa (Table 4 p147). Fully grouted, Av = 0 <
-        # Av,min, so 11.10.2.5 c) (p94): zs = dv = 3200 mm because one 15M
-        # (200 mm2) < 0.002 x 190 x 1266.7 = 481 mm2 (11.10.2.6.2 p95);
+        # S304:24: f'm = 9.0 MPa (Table 4 p149). Fully grouted, Av = 0 <
+        # Av,min, so 11.10.2.5 c) (p96): zs = dv = 3200 mm because one 15M
+        # (200 mm2) < 0.002 x 190 x 1266.7 = 481 mm2 (11.10.2.6.2 p96-97);
         # beta = 230 / (1000 + 1.4 x 3200) = 0.041971; Vm = phi_m beta sqrt(f'm)
-        # t dv = 0.6 x 0.041971 x 3 x 190 x 3200 = 45.93 kN (11.10.2.2 p93).
+        # t dv = 0.6 x 0.041971 x 3 x 190 x 3200 = 45.93 kN (11.10.2.2 p95).
         # General: As = 2 bars = 400 mm2 (bars at 2633 and 3900 mm);
         # eps_x = (400e6/3200 + 100e3 + 0.5 x (-200e3)) / (2 x 200000 x 400)
         # = 0.00078125; ze = 1.4 x 3200 = 4480; beta = 0.40/(1 + 1.171875) x
@@ -247,12 +248,12 @@ class HorizontalSteelRequiredForShear(unittest.TestCase):
 
 
 class EpsilonXDoublingUnderTension(unittest.TestCase):
-    """B4: S304:24 11.10.2.6.3 e) (p95) doubles eps_x only if the axial
+    """B4: S304:24 11.10.2.6.3 e) (p97) doubles eps_x only if the axial
     tension is large enough to crack the flexural compression face. The
-    general method stays required for any net tension (11.10.2.4, p94).
+    general method stays required for any net tension (11.10.2.4, p96).
 
     Audit wall: 3000 x 3000 x 190, fully grouted, 15 MPa units, Type S
-    (f'm = 9.0 MPa, Table 4 p147), 8-15M at 100 mm from the ends (s = 400),
+    (f'm = 9.0 MPa, Table 4 p149), 8-15M at 100 mm from the ends (s = 400),
     Pf = -100 kN, Pd = 60 kN, Vf = 171 kN, no horizontal steel.
     """
 
@@ -269,7 +270,7 @@ class EpsilonXDoublingUnderTension(unittest.TestCase):
             horizontal_reinforcement_type="None",
             horizontal_reinforcement_area=0.0,
         )
-        # dv = 0.8 x 3000 = 2400 (3.2 p34). zs = min(dv, 400) = 400 because
+        # dv = 0.8 x 3000 = 2400 (3.2 p35). zs = min(dv, 400) = 400 because
         # 200 >= 0.002 x 190 x 400 = 152 mm2; ze = 1.4 x 400 = 560 (11.10.2.6.2).
         # As = 4 bars within 0.5 lw of the tension face (1700, 2100, 2500,
         # 2900 mm) = 800 mm2 (11.10.2.6.3 b). Mf is taken not less than
@@ -280,7 +281,7 @@ class EpsilonXDoublingUnderTension(unittest.TestCase):
 
     @staticmethod
     def vm(eps):
-        # 11.10.2.6.1 (p94) and 11.10.2.2 (p93): beta = 0.40/(1 + 1500 eps) x
+        # 11.10.2.6.1 (p96) and 11.10.2.2 (p95): beta = 0.40/(1 + 1500 eps) x
         # 1300/(1000 + ze); Vm = phi_m beta sqrt(f'm) t dv gamma_g.
         beta = 0.40 / (1.0 + 1500.0 * eps) * 1300.0 / (1000.0 + 560.0)
         return 0.6 * beta * math.sqrt(9.0) * 190.0 * 2400.0 / 1000.0
@@ -334,7 +335,7 @@ class EpsilonXDoublingUnderTension(unittest.TestCase):
 class PdUnderNetUplift(unittest.TestCase):
     """Pd is the "axial compressive load on the section under consideration,
     based on 0.9 times dead load" (S304-14 10.10.2.1 where-list, p80; S304:24
-    3.2 symbol, p37). Under net uplift (Pf < 0) there is none, so diagonal
+    3.2 symbol, p38). Under net uplift (Pf < 0) there is none, so diagonal
     shear uses Pd = 0 in both editions; sliding keeps C = Pf + phi_s As fy.
 
     Textbook Ex 7.4(a) wall: 5000 x 5000 x 190, 15 MPa, Type S, 5-15M,
@@ -379,11 +380,11 @@ class PdUnderNetUplift(unittest.TestCase):
     def test_s304_24_partially_grouted_beta(self):
         # Discrete section: 5 grouted cells 200 mm wide (1000 mm x 190) at
         # f'm 9.0 and 4000 mm of face shells (2 x 36.2 = 72.4 mm) at 12.0 MPa
-        # (Table 4 p147): Ae = 190000 + 289600 = 479600 mm2, f'm,eff =
+        # (Table 4 p149): Ae = 190000 + 289600 = 479600 mm2, f'm,eff =
         # (190000 x 9 + 289600 x 12) / 479600 = 10.8115 MPa, gamma_g = min(
-        # 479600 / 950000, 0.5) = 0.5. 11.10.2.6.1 (p94): beta = 0.16 (2 -
+        # 479600 / 950000, 0.5) = 0.5. 11.10.2.6.1 (p96): beta = 0.16 (2 -
         # 0.75) + 0.25 Pd / (sqrt(f'm) t dv); Vm = phi_m beta sqrt(f'm) t dv
-        # gamma_g (11.10.2.2 p93).
+        # gamma_g (11.10.2.2 p95).
         wall = replace(self.wall, edition="S304:24", wall_type="Partially grouted reinforced masonry")
         fm = (190_000.0 * 9.0 + 289_600.0 * 12.0) / 479_600.0
         base = math.sqrt(fm) * 190.0 * 4000.0
@@ -402,7 +403,7 @@ class S304_14ShearDepthForTwoBarWalls(unittest.TestCase):
     0.8 lw for walls with flexural reinforcement distributed along the
     length". With only the two end bars that floor does not apply, and dv is
     the effective depth of 2.3 (p30): the greater of 0.9d and 0.72hb (hb = lw,
-    d to the tension bar = lw - end distance). S304:24 3.2 (p34) has no
+    d to the tension bar = lw - end distance). S304:24 3.2 (p35) has no
     qualifier: 0.8 lw for every wall.
     """
 
@@ -473,7 +474,7 @@ class S304_14ShearDepthForTwoBarWalls(unittest.TestCase):
 
 
 class ShearSteelAnchorageMeans(unittest.TestCase):
-    """12.4.11.2 (S304-14 p103) / 13.4.11.2 (S304:24 p118): transverse
+    """12.4.11.2 (S304-14 p103) / 13.4.11.2 (S304:24 p120): transverse
     reinforcement provided for shear shall be anchored by (a) for 15M and
     smaller bars, a standard stirrup hook (12.3 / 13.3) around longitudinal
     reinforcement, or (b) mechanical anchorage developing the yield strength

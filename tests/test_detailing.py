@@ -2,10 +2,11 @@
 
 Every expected number below is worked by hand from the clause text; none is
 taken from an engine helper. PDF page numbers refer to the supplied S304-14
-(August 2014) and S304:24 (April 2024) files.
+(August 2014) file and to the current CSA S304:24 print (April 2024, incl.
+June 2025 errata; 182 PDF pages).
 
 Development length, both editions (S304-14 12.4.2.3 p99; S304:24 13.4.2.3
-p113), with the square root on f'gr of the S304:24 print (the S304-14 print
+p115), with the square root on f'gr of the S304:24 print (the S304-14 print
 omits it; the app keeps the root for both editions, which is conservative):
     ld = 1.15 k1 k2 k3 fy Ab / ((dcs + Ktr) sqrt(f'gr)) >= 300 mm,
     (dcs + Ktr) <= 2.5 db, Ktr = 0.
@@ -44,7 +45,7 @@ def trace(result, variable):
 
 class DcsFromOutsideSurface(unittest.TestCase):
     """B6: dcs (S304-14 2.3 p30 / 12.4.2.3 p99: "closest masonry surface";
-    S304:24 3.2 p34 / 13.4.2.3 p113: "outside masonry surface")."""
+    S304:24 3.2 p35 / 13.4.2.3 p115: "outside masonry surface")."""
 
     def wall(self, edition, **changes):
         # 5000 mm wall, 5 bars at e = 100: s = (5000 - 200) / 4 = 1200 mm.
@@ -131,7 +132,7 @@ def bond_beam(edition="S304-14", **changes):
 
 class EpoxyCoatedBondBeamBars(unittest.TestCase):
     """A7: coating factor k2 for bond-beam bars (S304-14 12.4.2.5(b) p100;
-    S304:24 13.4.2.5 b) p114): 1.5 with clear cover < 3 db or clear spacing
+    S304:24 13.4.2.5 b) p116): 1.5 with clear cover < 3 db or clear spacing
     < 6 db, 1.2 for other epoxy-coated bars; k1 k2 need not exceed 1.7.
     Clear cover to the cell face = (cell - db)/2, clear spacing = s - db."""
 
@@ -228,8 +229,8 @@ def tied(edition="S304-14", **changes):
 class CompressionDevelopmentAndLap(unittest.TestCase):
     """A8: where tied compression steel is credited, the bars are also
     developed in compression (S304-14 12.4.1.1 p98, 12.4.3.1-12.4.3.2 p100;
-    S304:24 13.4.1.1 p113, 13.4.3.1-13.4.3.2 p114) and spliced in compression
-    (S304-14 12.5.5.1, 12.5.5.4 p105; S304:24 13.5.5.1 p120, 13.5.5.4 p121)."""
+    S304:24 13.4.1.1 p115, 13.4.3.1-13.4.3.2 p116) and spliced in compression
+    (S304-14 12.5.5.1, 12.5.5.4 p105; S304:24 13.5.5.1 p122, 13.5.5.4 p123)."""
 
     def test_20m_compression_development_governs_at_high_grout_strength(self):
         # 20M (db 19.5, Ab 300), f'gr 50, fy 400.
@@ -358,7 +359,7 @@ def wire(edition="S304-14", **changes):
 
 
 class JointWireYieldStrength(unittest.TestCase):
-    """A9: S304-14 5.5 (p47) / S304:24 6.5 (p53): fy of reinforcing wire as
+    """A9: S304-14 5.5 (p47) / S304:24 6.5 (p54): fy of reinforcing wire as
     specified in CSA G30.3; the Note gives 485 MPa. Above it: blocked."""
 
     def test_limit_is_485_mpa_in_both_editions(self):
@@ -383,11 +384,11 @@ class JointWireYieldStrength(unittest.TestCase):
 
 class JointWireClassBLap(unittest.TestCase):
     """A10: wire counts as horizontal reinforcement only where spliced with a
-    Class B lap (S304-14 10.15.3 p85 / S304:24 11.15.3 p100): lap >= max(300,
-    1.3 ld) (12.5.4.2 p105 / 13.5.4.2 p120). ld by 12.4.2.3 / 13.4.2.3 with
-    f'gr = 10 MPa for Type S mortar (12.4.1.3 p98 / 13.4.1.3 p113), k3 = 0.8,
+    Class B lap (S304-14 10.15.3 p85 / S304:24 11.15.3 p102): lap >= max(300,
+    1.3 ld) (12.5.4.2 p105 / 13.5.4.2 p122). ld by 12.4.2.3 / 13.4.2.3 with
+    f'gr = 10 MPa for Type S mortar (12.4.1.3 p98 / 13.4.1.3 p115), k3 = 0.8,
     ld >= 300 mm (12.4.2.1 / 13.4.2.1); smooth wire 2 x (12.4.2.2 p99 /
-    13.4.2.2 p113).
+    13.4.2.2 p115).
 
     3.65 mm wire, fy 485: Ab = pi x 3.65^2 / 4 = 10.4635 mm2; dcs = min(tf/2 =
     18.1, 2(190 - 36.2)/3 = 102.5) = 18.1 > 2.5 db = 9.125, so 9.125 governs.
@@ -481,15 +482,15 @@ BOND_BEAM_15M = dict(
 class TerminatedVerticalBars(unittest.TestCase):
     """A5: vertical bars that are not continuous over the height.
 
-    10.15.1.2 (a)/(b) (S304-14 p84) / 11.15.1.2 a)/b) (S304:24 p99): the
+    10.15.1.2 (a)/(b) (S304-14 p84) / 11.15.1.2 a)/b) (S304:24 p101): the
     10.15.1.1 / 11.15.1.1 minimum is continuous over the height (loadbearing)
     or between lateral supports (non-loadbearing).
-    12.4.8.4 (S304-14 p102) / 13.4.8.4 (S304:24 p116): continuing bars embedded
+    12.4.8.4 (S304-14 p102) / 13.4.8.4 (S304:24 p118): continuing bars embedded
     ld + max(d, 12 db) past the point where the cut-off bars are not needed.
     12.4.8.5 / 13.4.8.5 (same pages): no cut-off in a tension zone unless
     a) V <= 2/3 Vr, or b) excess stirrup area >= bw s/(3 fy) (S304-14) or
     t s/(3 fy) (S304:24) with s <= d/(8 beta_b) (beta_b: S304-14 2.3 p34;
-    S304:24 3.2 p40). Neither edition prints a condition c).
+    S304:24 3.2 p41). Neither edition prints a condition c).
 
     Default wall: lw = 5000, 5-15M at e = 100, so d = 4900 mm, s = 1200 mm.
     15M: Ab = 200, db = 16.0, k3 = 0.8 (20M and smaller), 2.5 db = 40.
