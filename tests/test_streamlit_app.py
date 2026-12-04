@@ -356,6 +356,28 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(checks.loc["Continuity of minimum vertical reinforcement", "Status"], "PASS")
             self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "PASS")
 
+    def test_cut_off_bars_in_a_seismic_wall_need_the_continuing_bar_confirmation(self):
+        # Review 2026-12-03. S304-14 16.4.5.3 (p117) / S304:24 17.4.5.3 (p134): only the vertical
+        # seismic reinforcement must be continuous; other bars may be cut off under 12.4.8 /
+        # 13.4.8. The app cannot tell which bars continue, so it blocks until the designer ticks
+        # that the continuing bars alone meet the seismic ratios and spacing.
+        control(self.app, "number_input", "S304-14: IEFaSa(0.2)").set_value(0.40)
+        control(self.app, "selectbox", "S304:24: Seismic Category").select("SC3")
+        control(self.app, "checkbox", "Vertical bars continuous over wall height").set_value(False)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Seismic vertical reinforcement continuity", "Status"], "BLOCKED")
+        control(
+            self.app,
+            "checkbox",
+            "Bars that continue over the full height meet the seismic minimum ratios and spacing",
+        ).set_value(True)
+        self.run_app()
+        for index in (1, 2):
+            checks = self.app.dataframe[index].value.set_index("Check")
+            self.assertEqual(checks.loc["Seismic vertical reinforcement continuity", "Status"], "PASS")
+
     # Wiring checks found by verification/mutation_test.py (UI-01, UI-04, UI-09, UI-11): each
     # sidebar value must change the engine result it feeds.
 

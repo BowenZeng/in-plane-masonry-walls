@@ -191,6 +191,11 @@ class WallInput:
     seismic_category: str | None = None
     seismic_conventional_construction: bool = False
     seismic_sfrs_confirmed: bool = False
+    # Review 2026-12-03: used only when vertical bars are cut off within the
+    # height and a seismic spacing rule applies. 16.4.5.3 / 17.4.5.3 (16.5.2 /
+    # 17.5.2): the seismic reinforcement shall be continuous; the designer
+    # confirms that the continuing bars alone meet the seismic rules.
+    seismic_vertical_continuous_confirmed: bool = False
     urm_not_combined_confirmed: bool = False
     # Construction confirmations (audit 2026-12-03, A11).
     no_toothed_joints_confirmed: bool = False
@@ -1294,14 +1299,33 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
             )
             clause = "16.4.5.3" if s14 else "17.4.5.3"
         add(ok, "Seismic vertical reinforcement spacing", text, clause)
-        add(
-            wall.vertical_bars_continuous,
-            "Seismic vertical reinforcement continuity",
-            "Vertical bars are continuous over the wall height (laps permitted)."
-            if wall.vertical_bars_continuous
-            else "The vertical seismic reinforcement shall be continuous; the bars are entered as cut off within the height.",
-            clause,
-        )
+        if wall.vertical_bars_continuous:
+            continuity_ok = True
+            continuity_detail = "Vertical bars are continuous over the wall height (laps permitted)."
+        else:
+            # Review 2026-12-03. 16.4.5.3 (S304-14 PDF p117) / 17.4.5.3
+            # (S304:24 p134), and 16.5.2 (p118) / 17.5.2 (p134) for
+            # conventional construction: "this reinforcement", the vertical
+            # seismic reinforcement at the maximum spacing, shall be
+            # continuous. Bars beyond it may be cut off under 12.4.8 (p102) /
+            # 13.4.8 (p116). The app does not know which bars continue, so the
+            # designer confirms that the continuing bars alone meet the
+            # seismic rules; until then the result is blocked.
+            continuity_ok = wall.seismic_vertical_continuous_confirmed
+            continuing = (
+                f"the bars that continue over the full height alone give the {'16.4.5.1' if s14 else '17.4.5.1'} ratios "
+                "and meet the spacing limit above"
+                if applies
+                else "the bars that continue over the full height meet the spacing limit above"
+            )
+            continuity_detail = (
+                "Some vertical bars are cut off within the height. The vertical seismic reinforcement shall be continuous; "
+                f"bars beyond it may be cut off under {'12.4.8' if s14 else '13.4.8'}. The app cannot tell which bars continue"
+                + (" (the ratios above count every bar at the checked section)" if applies else "")
+                + f", so the designer confirms that {continuing}. "
+                + ("Confirmed." if continuity_ok else "Not yet confirmed.")
+            )
+        add(continuity_ok, "Seismic vertical reinforcement continuity", continuity_detail, clause)
 
     if applies is None:
         add(

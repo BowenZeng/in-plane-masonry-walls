@@ -290,6 +290,36 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             self.assertEqual(level(result, "Seismic vertical reinforcement continuity"), "blocked")
             self.assertEqual(level(calculate_wall(seismic(edition)), "Seismic vertical reinforcement continuity"), "pass")
 
+    def test_cut_off_bars_pass_once_the_continuing_bars_are_confirmed(self):
+        # Review 2026-12-03. 16.4.5.3 (S304-14 p117) / 17.4.5.3 (S304:24 p134):
+        # "this reinforcement shall be continuous" is the seismic reinforcement;
+        # bars beyond it may be cut off under 12.4.8 (p102) / 13.4.8 (p116).
+        # Wall from the review: 5000 x 5000 x 190, 13-15M at 400 mm, every second
+        # bar cut off. The 7 continuing bars are at 800 mm <= min(6 x 200, 1200) =
+        # 1200 mm and give rho_v = 7 x 200 / (190 x 5000) = 0.147 % >= 0.067 %;
+        # with 15M bond beams at 1200 mm (0.088 %) the sum is 0.235 % >= 0.2 %.
+        # The app cannot see which bars continue, so it asks for a confirmation.
+        for edition in ("S304-14", "S304:24"):
+            wall = seismic(edition, height=5000.0, bar_count=13, vertical_bars_continuous=False,
+                           horizontal_reinforcement_spacing=1200.0, **BOND_BEAM_15M)
+            title = "Seismic vertical reinforcement continuity"
+            unconfirmed = calculate_wall(wall)
+            self.assertEqual(level(unconfirmed, title), "blocked")
+            self.assertIn("Not yet confirmed", detail(unconfirmed, title))
+            self.assertIn("12.4.8" if edition == "S304-14" else "13.4.8", detail(unconfirmed, title))
+            confirmed = calculate_wall(replace(wall, seismic_vertical_continuous_confirmed=True))
+            self.assertEqual(level(confirmed, title), "pass")
+            self.assertIn("16.4.5.1" if edition == "S304-14" else "17.4.5.1", detail(confirmed, title))
+            # The confirmation is not used when the bars are continuous.
+            continuous = calculate_wall(replace(wall, vertical_bars_continuous=True))
+            self.assertEqual(level(continuous, title), "pass")
+            # Conventional construction below the threshold (16.5.2 p118 / 17.5.2
+            # p134): same rule, same confirmation.
+            low = seismic(edition, high=False, bar_count=4, vertical_bars_continuous=False,
+                          seismic_conventional_construction=True)
+            self.assertEqual(level(calculate_wall(low), title), "blocked")
+            self.assertEqual(level(calculate_wall(replace(low, seismic_vertical_continuous_confirmed=True)), title), "pass")
+
     def test_2014_panel_edge_15m_rule(self):
         # 16.4.5.1 (2014): one 15M equivalent around each masonry panel.
         # S304:24 17.4.5.1 keeps it only around openings > 1000 mm.

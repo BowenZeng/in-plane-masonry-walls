@@ -561,6 +561,12 @@ def main() -> None:
                 disabled=bars_continuous,
                 help="S304-14 10.15.1.2 (a)/(b) / S304:24 11.15.1.2 a)/b): where vertical reinforcement resists flexural tension, the minimum of 10.15.1.1 / 11.15.1.1 shall be continuous over the height of a loadbearing wall, or between lateral supports of a non-loadbearing wall. Only steel above that minimum may be terminated (Note to the clause). Used only when the bars are not continuous.",
             )
+            seismic_vertical_continuous = st.checkbox(
+                "Bars that continue over the full height meet the seismic minimum ratios and spacing",
+                value=False,
+                disabled=bars_continuous or not reinforced,
+                help="S304-14 16.4.5.3 / S304:24 17.4.5.3 (16.5.2 / 17.5.2 for conventional construction): the vertical seismic reinforcement shall be continuous. Bars beyond it may be cut off under 12.4.8 / 13.4.8. The app cannot tell which bars continue: tick when the continuing bars alone give the 16.4.5.1 / 17.4.5.1 ratios (0.067% vertical, 0.2% vertical plus horizontal) and meet the seismic spacing limit. Used only when the bars are not continuous and a seismic spacing rule applies.",
+            )
             continuing_embedment = st.number_input(
                 "Embedment of continuing bars past the point where the cut-off bars are no longer needed (mm)",
                 min_value=0.0,
@@ -697,6 +703,7 @@ def main() -> None:
         seismic_category=seismic_category,
         seismic_conventional_construction=bool(seismic_conventional and reinforced),
         seismic_sfrs_confirmed=bool(seismic_sfrs_confirmed and reinforced),
+        seismic_vertical_continuous_confirmed=bool(seismic_vertical_continuous and not bars_continuous and reinforced),
         urm_not_combined_confirmed=bool(urm_not_combined and not reinforced),
         no_toothed_joints_confirmed=bool(no_toothed_joints),
         lap_bars_same_cell_confirmed=bool(lap_same_cell and splice_present and reinforced),

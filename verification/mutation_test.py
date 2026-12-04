@@ -293,6 +293,16 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     # ---- Review of the fix branch (2026-12-03) ----------------------------------------------------------
     ("RV-01", ENGINE, "seismic rho_h needs the shear-anchorage tick (16.4.5.1 / 17.4.5.1 against 12.4.11.2 / 13.4.11.2)",
      "counted_av = _horizontal_area_detailed(wall, section)", "counted_av = _horizontal_area_credited(wall, section)"),
+    ("RV-02", ENGINE, "cut-off bars in a seismic wall pass without the confirmation (16.4.5.3 / 17.4.5.3)",
+     "continuity_ok = wall.seismic_vertical_continuous_confirmed", "continuity_ok = True"),
+    ("RV-03", ENGINE, "cut-off bars in a seismic wall always blocked (16.4.5.3 / 17.4.5.3)",
+     "continuity_ok = wall.seismic_vertical_continuous_confirmed", "continuity_ok = False"),
+    ("RV-04", APP, "continuing-bar confirmation always ticked",
+     "seismic_vertical_continuous_confirmed=bool(seismic_vertical_continuous and not bars_continuous and reinforced),",
+     "seismic_vertical_continuous_confirmed=True,"),
+    ("RV-05", APP, "continuing-bar confirmation not passed",
+     "seismic_vertical_continuous_confirmed=bool(seismic_vertical_continuous and not bars_continuous and reinforced),",
+     "seismic_vertical_continuous_confirmed=False,"),
 ]
 
 COMMANDS = (
