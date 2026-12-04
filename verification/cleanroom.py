@@ -54,16 +54,18 @@ Misprints / ambiguities noticed (implemented as printed unless stated):
   S304-14 10.10.2.2 (p80): squat limit printed with "d_b" (bar diameter) - read as dv.
   S304-14 7.10.5.1 (Update No.1, PDF p5): course equation uses "P1" (undefined here; P1 is the Annex E
           failure load) - read as Pd (as the textbook Eq. 7.19 and S304-24 8.10.5 do).  Auc unit "mm" -> mm2.
-  S304-24 8.10.2.3 (new PDF p63): the first April 2024 print had vm = 0.16(2 - Mf/(Vf dv)) WITHOUT
-          sqrt(f'm).  The June 2025 errata added sqrt(f'm) (delta mark in the margin of the current
-          print), and that is what is implemented.  apply_errata=False gives the first print.
-  S304-24 11.10.2.5 a) (new PDF p96): the first April 2024 print sent the partially grouted beta to
-          "Clause 11.10.2.6.2" (which is ze).  The June 2025 errata corrected the reference to
-          11.10.2.6.1, where the beta equation is.  That is what was implemented from the start, so no
-          number changes.
   S304-24 8.10.4, 8.10.5 (p64), 11.10.4, 11.10.5.1 (p98), 17.11.10 (p146): friction terms printed WITHOUT
           phi_m (S304-14 has phi_m mu C).  Consistent in five places, so implemented as printed; it raises
           friction resistance by 1/0.6 relative to S304-14.
+
+Corrected by the June 2025 errata (not misprints in the current print; implemented as the current print reads):
+  S304-24 8.10.2.3 (new PDF p63, delta mark in the margin): vm = 0.16 (2 - Mf/(Vf dv)) sqrt(f'm).  The
+          first April 2024 print had no sqrt(f'm); the errata added it.  apply_errata=False gives the
+          first print, for before/after comparisons only (change 4 above).
+  S304-24 11.10.2.5 a) (new PDF p96, delta mark in the margin): the partially grouted beta "shall be taken
+          as that specified in Clause 11.10.2.6.1".  The first April 2024 print said 11.10.2.6.2 (which
+          is ze); the errata corrected the reference.  The beta equation of 11.10.2.6.1 is what was
+          implemented from the start, so no number changes.
 """
 
 import math
