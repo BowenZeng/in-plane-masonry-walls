@@ -68,6 +68,10 @@ def reference(wall):
     elif not reinforced and wall.unreinforced_condition == "Hollow ungrouted":
         segments = [(0, length, 2 * tf, ug)]
         filled_fraction = 0.0
+    elif not reinforced and wall.unreinforced_condition == "Semi-solid units (full mortar bedding)":
+        # Table 4 dagger note: effective (net, fully bedded) area with the solid-unit f'm (A3).
+        segments = [(0, length, wall.unit_solid_fraction * thickness, fg)]
+        filled_fraction = 0.0
     else:
         segments = [(0, length, thickness, fg)]
         filled_fraction = 1.0
@@ -128,7 +132,12 @@ def reference(wall):
         mr = max(elastic, cracked) / 1e6
 
     volume = length * height * thickness / 1e9
-    density = 2100 if not reinforced and wall.unreinforced_condition == "Solid units" else 0.56 * 2100 + 0.44 * filled_fraction * 2350
+    if not reinforced and wall.unreinforced_condition == "Full solid units (100 % net)":
+        density = 2100
+    elif not reinforced and wall.unreinforced_condition == "Semi-solid units (full mortar bedding)":
+        density = wall.unit_solid_fraction * 2100
+    else:
+        density = 0.56 * 2100 + 0.44 * filled_fraction * 2350
     weight = volume * density * 9.81 / 1000
     if partial and wall.horizontal_reinforcement_area > 0:
         # Declared bond-beam courses: (1 - s_f)(1 - glf) t lw (n x 200 mm) rho_g g (F-042).
@@ -178,7 +187,9 @@ def main():
         ("Fully grouted reinforced masonry", "Discrete", "Hollow ungrouted"),
         ("Partially grouted reinforced masonry", "Discrete", "Hollow ungrouted"),
         ("Partially grouted reinforced masonry", "Smeared", "Hollow ungrouted"),
-        *[("Unreinforced masonry", "Discrete", condition) for condition in ("Hollow ungrouted", "Fully grouted hollow", "Solid units")],
+        *[("Unreinforced masonry", "Discrete", condition)
+          for condition in ("Hollow ungrouted", "Fully grouted hollow", "Full solid units (100 % net)",
+                            "Semi-solid units (full mortar bedding)")],
     ]
     count = 0
     undefined = 0
@@ -190,6 +201,7 @@ def main():
         wall = WallInput(
             edition=edition, mortar_type=mortar, nominal_unit_strength=strength,
             wall_type=kind, partial_grout_method=method, unreinforced_condition=condition,
+            unit_solid_fraction=0.8 if condition.startswith("Semi-solid") else 0.56,
             thickness=thickness, face_shell_thickness={140: 26, 190: 36.2, 240: 38.6, 290: 41.4}[thickness],
             minimum_face_shell_thickness={140: 25, 190: 30, 240: 35, 290: 35}[thickness],
             least_clear_cell_dimension=min(100.0, thickness - 2 * {140: 26, 190: 36.2, 240: 38.6, 290: 41.4}[thickness]),

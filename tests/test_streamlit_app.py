@@ -5,6 +5,7 @@ the load layer; none is a recorded engine output. The class is skipped below
 the pinned Streamlit 1.61.1 (plan 7.3, F-148).
 """
 import json
+import math
 from pathlib import Path
 import unittest
 
@@ -712,6 +713,81 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertIn("Cl. 8.10.2.3 (June 2025 errata): vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm)",
                       s304_24.loc["Diagonal shear", "Result"])
         self.assertNotIn("8.10.2.3", s304_14.loc["Diagonal shear", "Result"])
+
+    def test_semi_solid_units_reach_the_engine(self):
+        """G3 (A3, ND-M3): S304-14 2.2 / S304:24 3.1; Table 4 note dagger; 7.10.2.1 b) / 8.10.2.1 b).
+
+        Default sidebar wall made unreinforced with semi-solid units, 80 % net: 5000 x 5000 x 190,
+        15 MPa Type S, case P 300 / M 150 / V 30 kN, N_lat 0. Ae = 0.80 x 5000 x 190 = 760 000 mm2;
+        gamma_g = min(0.80, 0.5) = 0.5. SW = 5000 x 5000 x 190 mm3 x 0.80 x 2100 kg/m3 x 9.81
+        = 78.284 kN (the net-area fraction replaces the unit solid fraction, no cell grout);
+        Pd = 0.9 (150 + 78.284) = 205.455 kN. dv = 4000 mm; Mf/(Vf dv) = 150e6 / (30e3 x 4000)
+        = 1.25 -> 1.0. Solid-column f'm (Table 4): 7.5 MPa (S304-14), 9.0 MPa (S304:24).
+        S304-14: vm = 0.16 x 1.0 x sqrt(7.5) = 0.438178 MPa;
+          Vr = 0.6 (0.438178 x 190 x 4000 + 0.25 x 205 455) x 0.5 = 115 314 N.
+        S304:24: vm = 0.16 x 1.0 x sqrt(9) = 0.48 MPa;
+          Vr = 0.6 (0.48 x 190 x 4000 + 0.25 x 205 455) x 0.5 = 124 849 N.
+        Caps 0.4 x 0.6 sqrt(f'm) x 190 x 4000 x 0.5 = 249.8 / 273.6 kN do not govern.
+        """
+        self.set_cases([case_row("U", p=300.0, m=150.0, v=30.0)])
+        self.set_input("selectbox", "Wall type", "Unreinforced masonry")
+        self.assertTrue(control(self.app, "number_input", "Semi-solid unit net-area fraction").disabled)
+        self.set_input("selectbox", "Unreinforced section condition", "Semi-solid units (full mortar bedding)")
+        self.set_input("number_input", "Semi-solid unit net-area fraction", 0.80)
+        self.assertTrue(control(self.app, "number_input", "Unit solid fraction").disabled)
+        trace = table(self.app, "variable", "value", "equation").set_index("variable")
+        self.assertAlmostEqual(float(trace.loc["gamma_g", "value"]), 0.5)
+        self.assertAlmostEqual(float(trace.loc["Ae", "value"]), 0.80 * 5000 * 190)
+        sw = 5.0 * 5.0 * 0.19 * 0.80 * 2100.0 * 9.81 / 1000.0
+        pd = 0.9 * (150.0 + sw)
+        weights = table(self.app, "Calculated self-weight (kN)", "D_cnt (kN)").set_index(["Case ID", "Edition"])
+        for edition, fm in (("S304-14", 7.5), ("S304:24", 9.0)):
+            row = self.result("U", edition)
+            self.assertAlmostEqual(weights.loc[("U", edition), "Calculated self-weight (kN)"], sw, places=6)
+            self.assertAlmostEqual(row["Pd (kN)"], pd, places=6)
+            vr = 0.6 * (0.16 * math.sqrt(fm) * 190.0 * 4000.0 + 0.25 * pd * 1000.0) * 0.5 / 1000.0
+            self.assertAlmostEqual(row["Vr diagonal (kN)"], vr, places=6)
+        self.assertAlmostEqual(self.result("U", "S304-14")["Vr diagonal (kN)"], 115.314, places=3)
+        self.assertAlmostEqual(self.result("U", "S304:24")["Vr diagonal (kN)"], 124.849, places=3)
+
+    def test_flashing_sets_zero_tension_and_needs_the_flashing_friction(self):
+        """G3 (A4, ERV-3): S304-14 5.2.1(a) / S304:24 6.2.1 a): ft = 0 where a flashing goes through the
+        wall; Notes to 7.10.5.1 / 10.10.5 and 8.10.5 / 11.10.5: mu of the flashing material, no default.
+
+        Default wall made unreinforced hollow: 5000 x 5000 x 190, 15 MPa Type S, case P 50 / M 30 /
+        V 10 kN, N_lat 0. SW = 5 x 5 x 0.19 x 0.56 x 2100 x 9.81 = 54.799 kN; Pd = 0.9 (150 + 54.799)
+        = 184.3189 kN. S304-14 Ae = 2 x 36.2 x 5000 = 362 000 mm2, S = 72.4 x 5000^2 / 6 = 301.667e6 mm3;
+        S304:24 uses the undeclared 3.1 minimum face shell 30 mm: Ae = 300 000 mm2, S = 250.0e6 mm3.
+        No flashing (7.2.4 / 8.2.4): S304-14 Mr = (0.6 x 0.40 + 50 000 / 362 000) x 301.667e6 = 114.067
+        kN-m; S304:24 Mr = (0.24 + 50 000 / 300 000) x 250.0e6 = 101.667 kN-m.
+        With the flashing ft = 0: uncracked (Pf/Ae) S = 41.67 kN-m in both; the cracked value is capped
+        at Pf e_limit = 50 x 0.33 x 5.0 = 82.50 kN-m (7.2.1 / 8.2.1 Note 2), which governs.
+        Base joint, mu = 0.5 entered: S304-14 Vr = 0.6 x 0.5 x 184.3189 = 55.296 kN; S304:24 (no phi_m,
+        register I-4) Vr = 0.5 x 184.3189 = 92.159 kN.
+        """
+        self.set_cases([case_row("F", p=50.0, m=30.0, v=10.0)])
+        self.set_input("selectbox", "Wall type", "Unreinforced masonry")
+        self.assertTrue(control(self.app, "number_input", "Friction coefficient mu of the flashing material").disabled)
+        self.assertAlmostEqual(self.result("F", "S304-14")["Mr(Pf) (kN-m)"], 114.067, places=3)
+        self.assertAlmostEqual(self.result("F", "S304:24")["Mr(Pf) (kN-m)"], 101.667, places=3)
+        self.set_input("checkbox", "Flashing goes through the wall at the checked section", True)
+        self.assertTrue(control(self.app, "selectbox", "Sliding surface roughness").disabled)
+        for edition in ("S304-14", "S304:24"):
+            row = self.result("F", edition)
+            self.assertAlmostEqual(row["Mr(Pf) (kN-m)"], 82.50, places=6)
+            self.assertEqual(row["IP resistance"], "INCOMPLETE")
+        for checks in tables(self.app, "Check", "Category", "Clause"):
+            sliding = checks.set_index("Check").loc["Sliding shear"]
+            self.assertEqual(sliding["Status"], "INCOMPLETE")
+            self.assertIn("friction coefficient of the flashing material is not entered", sliding["Result"])
+        trace = table(self.app, "variable", "value", "equation").set_index("variable")
+        self.assertEqual(float(trace.loc["ft", "value"]), 0.0)
+        self.set_input("number_input", "Friction coefficient mu of the flashing material", 0.5)
+        pd = 0.9 * (150.0 + self_weight(5000.0, glf=0.0))
+        self.assertAlmostEqual(self.result("F", "S304-14")["Vr sliding (kN)"], 0.6 * 0.5 * pd, places=6)
+        self.assertAlmostEqual(self.result("F", "S304:24")["Vr sliding (kN)"], 0.5 * pd, places=6)
+        self.assertAlmostEqual(self.result("F", "S304-14")["Vr sliding (kN)"], 55.296, places=3)
+        self.assertAlmostEqual(self.result("F", "S304:24")["Vr sliding (kN)"], 92.159, places=3)
 
     def test_tie_arrangement_checkbox_names_the_review_item(self):
         """F-070: the checkbox confirms the 12.2.6 / 13.2.6 arrangement review item."""

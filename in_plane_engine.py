@@ -3,7 +3,8 @@
 The engine is independent of Streamlit.  It covers rectangular, solid wall
 segments without openings for the three public routes in the UI:
 
-* unreinforced hollow concrete masonry;
+* unreinforced concrete block masonry (hollow, fully grouted, full solid or
+  semi-solid units);
 * fully grouted reinforced concrete masonry; and
 * partially grouted reinforced concrete masonry.
 
@@ -152,7 +153,7 @@ INTERPRETATIONS = {
                       "total As >= 0.00125 t lw (C); end-bar tributary rule (P)", "C + P",
                       "none; both named in the detail", "F-075"),
     "I-19": _register("Column definition h > 5(t+10) and lw < 3(t+10)",
-                      "partially grouted or hollow elements blocked", "C",
+                      "partially grouted, hollow or ungrouted semi-solid elements blocked (7.1.2 / 8.1.2)", "C",
                       "ip.column_dimension_limits FAIL", "F-089, R08"),
     "I-20": _register("Minimum-steel continuity with terminated bars", "not modelled", "G",
                       "ip.minimum_vertical_reinforcement_continuity UNSUPPORTED when bars are not continuous",
@@ -228,10 +229,27 @@ _FM_TABLE: dict[Edition, dict[str, dict[float, tuple[float, float]]]] = {
     },
 }
 
+# Unreinforced section conditions (audit A3, ND-M3). A "solid concrete block
+# unit" is either a full solid unit (net area 100 % of gross) or a semi-solid
+# unit (net area at least 75 % but less than 100 %): S304-14 2.2 (PDF p26-27),
+# S304:24 3.1 (PDF p31). Only fully solid block takes gamma_g = 1 (S304-14
+# 7.10.2.1 a), PDF p56; S304:24 8.10.2.1 a), PDF p63). The pre-2026-12 label
+# "Solid units" is kept as an alias of the full solid condition.
+URM_HOLLOW = "Hollow ungrouted"
+URM_GROUTED = "Fully grouted hollow"
+URM_FULL_SOLID = "Full solid units (100 % net)"
+URM_SEMI_SOLID = "Semi-solid units (full mortar bedding)"
+URM_CONDITION_ALIASES = {"Solid units": URM_FULL_SOLID}
+
+# Table 5, normal to the bed joints (S304-14 PDF p132; S304:24 PDF p150):
+# hollow, full solid and semi-solid concrete block take the "Concrete brick and
+# block" row (Note 4 names it for grouted semi-solid units too); grouted hollow
+# block takes "Grouted hollow block and brick".
 _FT_TABLE = {
-    "Hollow ungrouted": {"Type S": 0.40, "Type N": 0.30},
-    "Fully grouted hollow": {"Type S": 0.65, "Type N": 0.50},
-    "Solid units": {"Type S": 0.40, "Type N": 0.30},
+    URM_HOLLOW: {"Type S": 0.40, "Type N": 0.30},
+    URM_GROUTED: {"Type S": 0.65, "Type N": 0.50},
+    URM_FULL_SOLID: {"Type S": 0.40, "Type N": 0.30},
+    URM_SEMI_SOLID: {"Type S": 0.40, "Type N": 0.30},
 }
 
 
@@ -246,7 +264,7 @@ class WallInput:
     mortar_type: str = "Type S"
     bond_pattern: str = "Running bond"
     free_standing: bool = False
-    unreinforced_condition: str = "Hollow ungrouted"
+    unreinforced_condition: str = URM_HOLLOW
     unreinforced_precracked: bool = False
     # Partially grouted flexure: the discrete model of Table 4 Note 3 (grouted
     # and ungrouted parts treated separately) by default; "Smeared" is a tool
@@ -325,6 +343,15 @@ class WallInput:
     sliding_plane: str = "Base/support joint"
     # No bond credit unless the case's uncracked fraction is entered (F-045).
     uncracked_area_fraction: float = 0.0
+    # A flashing goes through the wall at the checked section (audit A4,
+    # ERV-3): ft = 0 there (S304-14 5.2.1(a), PDF p47; S304:24 6.2.1 a), PDF
+    # p54), no uncracked shear-bond area is credited across it, and the
+    # sliding friction is that of the flashing material (Notes to S304-14
+    # 7.10.5.1 / 10.10.5, PDF p57 / p81; S304:24 8.10.5 / 11.10.5, PDF p64 /
+    # p98). flashing_friction: the entered coefficient of the flashing
+    # material; None = not entered, so the sliding check is INCOMPLETE.
+    flashing_at_section: bool = False
+    flashing_friction: float | None = None
     vertical_bars_developed_at_base: bool = True
     developed_vertical_bar_count: int | None = None
     in_situ_grout_strength: float = 20.0
@@ -372,6 +399,11 @@ class WallInput:
         levels = self.bond_beam_levels_above_section
         if isinstance(levels, list):  # keep the frozen input hashable
             object.__setattr__(self, "bond_beam_levels_above_section", tuple(levels))
+        # A3: saved inputs with the old label "Solid units" run as full solid
+        # units; the result carries the current label.
+        condition = self.unreinforced_condition
+        if isinstance(condition, str) and condition in URM_CONDITION_ALIASES:
+            object.__setattr__(self, "unreinforced_condition", URM_CONDITION_ALIASES[condition])
 
 
 @dataclass(frozen=True)
@@ -474,6 +506,8 @@ class SlidingResult:
     method: str
     # Development factor kdev applied to the S304:24 dowel force (register I-13).
     development_factor: float = 1.0
+    # Basis of uncracked_area (entered fraction, net tension, flashing) (A4).
+    uncracked_area_basis: str = ""
 
 
 @dataclass(frozen=True)
@@ -754,6 +788,16 @@ def _validate(wall: WallInput) -> None:
         raise CalculationError("The minimum face-shell thickness cannot exceed the mortar-bedded face-shell thickness.")
     if not 0.0 < wall.sliding_friction <= 1.0:
         raise CalculationError("Sliding friction must be greater than zero and no greater than 1.0.")
+    if type(wall.flashing_at_section) is not bool:
+        raise CalculationError("Flashing at the checked section must be True or False.")
+    if wall.flashing_friction is not None:
+        if not wall.flashing_at_section:
+            raise CalculationError("A flashing friction coefficient was entered, but no flashing goes through the "
+                                   "wall at the checked section.")
+        if (isinstance(wall.flashing_friction, bool) or not isinstance(wall.flashing_friction, (int, float))
+                or not math.isfinite(wall.flashing_friction) or not 0.0 < wall.flashing_friction <= 1.0):
+            raise CalculationError("The friction coefficient of the flashing material must be greater than zero "
+                                   "and no greater than 1.0.")
     if wall.fy > 400.0:
         raise CalculationError("This release limits reinforcement to fy <= 400 MPa.")
     if wall.bar_size not in BAR_AREAS:
@@ -803,6 +847,13 @@ def _validate(wall: WallInput) -> None:
             raise CalculationError("Grouted cells overlap; reduce their width or the bar count.")
     if not 0.0 < wall.unit_solid_fraction <= 1.0:
         raise CalculationError("Unit solid fraction must be greater than zero and no greater than 1.0.")
+    if (wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == URM_SEMI_SOLID
+            and not 0.75 <= wall.unit_solid_fraction < 1.0):
+        # Definition "semi-solid concrete block unit": S304-14 2.2 (PDF p27),
+        # S304:24 3.1 (PDF p31): net area at least 75 %, but less than 100 %.
+        raise CalculationError(
+            "A semi-solid concrete block unit has a net cross-sectional area of at least 75% but less than 100% of "
+            "the gross area (S304-14 2.2; S304:24 3.1): enter its net-area fraction from 0.75 to below 1.0.")
     if not 0.0 <= wall.uncracked_area_fraction <= 1.0:
         raise CalculationError("Uncracked area fraction must lie between zero and one.")
     if wall.horizontal_reinforcement_type == "None" and wall.horizontal_reinforcement_area > 0.0:
@@ -915,7 +966,7 @@ def section_properties(wall: WallInput, method: str | None = None) -> SectionPro
     fm_ungrouted, fm_grouted = masonry_strengths(wall)
     positions = _bar_positions(wall)
     uses_face_shell = wall.wall_type == "Partially grouted reinforced masonry" or (
-        wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == "Hollow ungrouted")
+        wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == URM_HOLLOW)
     tf, tf_source, tf_declared = _section_tf(wall) if uses_face_shell else (None, "", True)
     if wall.wall_type == "Fully grouted reinforced masonry":
         discrete_segments = (Segment(0.0, wall.length, wall.thickness, fm_grouted, True),)
@@ -924,11 +975,23 @@ def section_properties(wall: WallInput, method: str | None = None) -> SectionPro
         if all(s.grouted for s in discrete_segments):
             tf, tf_source, tf_declared = None, "", True  # cells fill the length: no face shell in Ae
     else:
-        if wall.unreinforced_condition == "Hollow ungrouted":
+        if wall.unreinforced_condition == URM_HOLLOW:
             discrete_segments = (
                 Segment(0.0, wall.length, 2.0 * tf, fm_ungrouted, False),
             )
+        elif wall.unreinforced_condition == URM_SEMI_SOLID:
+            # Table 4 dagger note (S304-14 PDF p131; S304:24 PDF p149): semi-solid
+            # units use the effective cross-sectional area with the f'm of the
+            # "Solid units or grouted hollow units" column. With full mortar
+            # bedding the bedded area is the unit net area, Ae = fraction x lw x t
+            # (7.3, PDF p50 / 8.3, PDF p58). Ungrouted, so gamma_g = min(Ae/Ag,
+            # 0.5) below (7.10.2.1 b), PDF p56 / 8.10.2.1 b), PDF p63).
+            discrete_segments = (
+                Segment(0.0, wall.length, wall.unit_solid_fraction * wall.thickness, fm_grouted, False),
+            )
         else:
+            # Fully grouted hollow or full solid units: whole thickness, solid /
+            # grouted f'm, gamma_g = 1 (7.10.2.1 a) / 8.10.2.1 a)).
             discrete_segments = (
                 Segment(0.0, wall.length, wall.thickness, fm_grouted, True),
             )
@@ -1001,12 +1064,47 @@ def section_properties(wall: WallInput, method: str | None = None) -> SectionPro
         bar_spacing=bar_spacing,
         fm_ungrouted=fm_ungrouted,
         fm_grouted=fm_grouted,
-        ft=0.1 if wall.free_standing else _FT_TABLE[wall.unreinforced_condition][wall.mortar_type],
+        ft=_flexural_tensile_strength(wall),
         segments=segments,
         face_shell_thickness=tf,
         face_shell_source=tf_source,
         face_shell_declared=tf_declared,
     )
+
+
+def _flexural_tensile_strength(wall: WallInput) -> float:
+    """ft normal to the bed joints at the checked section, MPa (audit A4, ERV-3).
+
+    Zero where a flashing goes through the wall, as no test value is taken
+    (S304-14 5.2.1(a), PDF p47; S304:24 6.2.1 a), PDF p54); this also
+    overrides the free-standing limit. Free-standing cantilever walls: 0.1 MPa
+    (Table 5 Note 1, PDF p132 / p150). Otherwise Table 5.
+    """
+    if wall.flashing_at_section:
+        return 0.0
+    if wall.free_standing:
+        return 0.1
+    return _FT_TABLE[wall.unreinforced_condition][wall.mortar_type]
+
+
+def _ft_basis(wall: WallInput) -> str:
+    if wall.flashing_at_section:
+        text = "0: a flashing goes through the wall at the checked section (no test value)"
+    elif wall.free_standing:
+        text = "free-standing cantilever wall: limited to 0.1 MPa"
+    else:
+        row = ("Grouted hollow block and brick" if wall.unreinforced_condition == URM_GROUTED
+               else "Concrete brick and block")
+        text = f"Table 5, normal to the bed joints, {row}, {wall.mortar_type}"
+    if wall.wall_type != "Unreinforced masonry":
+        text += " (not used in reinforced flexure)"
+    return text
+
+
+def _ft_clause(wall: WallInput) -> str:
+    if wall.flashing_at_section:
+        return _edition_clause(wall, "5.2.1(a)", "6.2.1 a)")
+    return "Table 5 Note 1" if wall.free_standing else "Table 5"
 
 
 def _ties_qualify(wall: WallInput) -> bool:
@@ -1077,7 +1175,7 @@ def _bond_beam_grout(wall: WallInput, section: SectionProperties) -> tuple[float
     "undeclared" (no default course height: the grout is not added).
     """
     if (wall.horizontal_reinforcement_type != "Bond beam bars" or wall.horizontal_reinforcement_area <= 0.0
-            or (wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == "Solid units")
+            or (wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == URM_FULL_SOLID)
             or wall.unit_solid_fraction == 1.0 or section.grouted_length_fraction >= 1.0 - 1.0e-8):
         return 0.0, None, ""
     levels, course = wall.bond_beam_levels_above_section, wall.bond_beam_course_height
@@ -1102,9 +1200,12 @@ def _bond_beam_grout(wall: WallInput, section: SectionProperties) -> tuple[float
 def _wall_self_weight(wall: WallInput, section: SectionProperties) -> float:
     height = wall.height if wall.height_above_section is None else wall.height_above_section
     gross_volume = wall.length * height * wall.thickness * 1.0e-9
-    if wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == "Solid units":
+    if wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == URM_FULL_SOLID:
         mass = gross_volume * wall.masonry_density
     else:
+        # Hollow, grouted and semi-solid units: unit material by the unit solid
+        # fraction (for semi-solid units the declared net-area fraction, A3)
+        # plus the grout of the grouted cells (none for semi-solid units).
         unit_mass = gross_volume * wall.unit_solid_fraction * wall.masonry_density
         grout_mass = (
             gross_volume
@@ -1138,7 +1239,7 @@ def wall_weight_between(wall: WallInput, lower_elevation: float, upper_elevation
     section = section_properties(wall, "Discrete")
     if high - low <= 1.0e-9:
         return WallWeightInterval(0.0, 0.0, 0.0, low, high)
-    solid = wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == "Solid units"
+    solid = wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == URM_FULL_SOLID
     density = (wall.masonry_density if solid else wall.unit_solid_fraction * wall.masonry_density
                + (1.0 - wall.unit_solid_fraction) * section.grouted_length_fraction * wall.grout_density)
     volume_per_mm = wall.length * wall.thickness * 1.0e-9
@@ -2107,22 +2208,41 @@ def _sliding_result(
     # The bond route's uncracked area keeps the sign of Pf: a joint under net
     # tension has no uncracked bond area.
     uncracked_area = wall.uncracked_area_fraction * section.area if wall.factored_axial >= 0.0 else 0.0
+    uncracked_basis = (f"entered Auc/Ae = {wall.uncracked_area_fraction:.3f}" if wall.factored_axial >= 0.0
+                       else "0: net axial tension on the joint")
+    friction, friction_text = wall.sliding_friction, ""
+    if wall.flashing_at_section:
+        # A4 / ERV-3. A flashing through the wall is a bond break: ft = 0 there
+        # (5.2.1(a) / 6.2.1 a)), so no uncracked shear-bond area is credited
+        # across it (engineering judgment; 7.10.5.1 / 8.10.5 leave Auc to the
+        # designer). The friction coefficient is that of the flashing material
+        # (Notes to 7.10.5.1 and 10.10.5 / 8.10.5 and 11.10.5): entered, never
+        # defaulted to the masonry value.
+        uncracked_area = 0.0
+        uncracked_basis = ("0: a flashing goes through the wall at this joint; no shear-bond credit across a "
+                           f"flashing (engineering judgment; ft = 0 there by {_ft_clause(wall)})")
+        notes = _edition_clause(wall, "Notes to 7.10.5.1 and 10.10.5", "Notes to 8.10.5 and 11.10.5")
+        friction = wall.flashing_friction
+        friction_text = (f"; mu = {friction:.2f} of the flashing material (entered; {notes})" if friction is not None
+                         else f"; flashing at the checked section: the friction coefficient of the flashing material "
+                              f"is not entered ({notes})")
     between_courses = wall.sliding_plane == "Between masonry courses"
     method = ("greater of separate reinforced-friction and uncracked-bond routes" if between_courses
               else "support-joint shear friction")
-    if pd_kN is None:
+    if pd_kN is None or friction is None:
         return SlidingResult(None, None, None, uncracked_area, None, developed_area,
-                             f"{method}; {PD_REQUIRED}{development_text}", kdev)
+                             f"{method}{friction_text}" + (f"; {PD_REQUIRED}" if pd_kN is None else "")
+                             + development_text, kdev, uncracked_basis)
     # The clamping force is the case Pd (0.9 D_cnt plus the signed lateral
     # axial load), never Pf: live and snow loads never clamp (register I-3).
     pd = pd_kN * 1000.0
     clamping = max(0.0, pd + PHI_S * developed_area * wall.fy)
-    reinforced_route = edition_factor * wall.sliding_friction * clamping
+    reinforced_route = edition_factor * friction * clamping
     bond_route: float | None = None
     if between_courses:
         bond_route = (
             0.16 * PHI_M * math.sqrt(section.weighted_fm) * uncracked_area
-            + edition_factor * wall.sliding_friction * max(0.0, pd)
+            + edition_factor * friction * max(0.0, pd)
         )
         resistance = max(reinforced_route, bond_route)
     else:
@@ -2133,7 +2253,7 @@ def _sliding_result(
             0.0,
             (
                 wall.factored_shear * 1000.0
-                / (edition_factor * wall.sliding_friction)
+                / (edition_factor * friction)
                 - pd
             )
             / (PHI_S * wall.fy),
@@ -2145,8 +2265,9 @@ def _sliding_result(
         uncracked_area=uncracked_area,
         required_dowel_area=required_area,
         developed_vertical_area=developed_area,
-        method=f"{method}; {basis}; C = max(0, Pd + phi_s As,dev fy){development_text}",
+        method=f"{method}; {basis}{friction_text}; C = max(0, Pd + phi_s As,dev fy){development_text}",
         development_factor=kdev,
+        uncracked_area_basis=uncracked_basis,
     )
 
 
@@ -2283,6 +2404,8 @@ def _checks(
     else:
         resistance_text = "no resistance is defined at this axial load."
     pm_detail = f"Mf = {wall.factored_moment:.2f} kN-m; {resistance_text}"
+    if not reinforced and wall.flashing_at_section:
+        pm_detail += f" ft = 0: a flashing goes through the wall at the checked section ({_ft_clause(wall)})."
     if squat:
         pm_detail += " " + _squat_text(wall, flexure.point)
     pm_detail += development_text
@@ -2804,21 +2927,25 @@ def _checks(
         )
 
     # Column definition (S304-14 2.2; S304:24 3.1): h > 5(t + 10) and lw < 3(t + 10).
-    # Partially grouted and hollow elements are not permitted as columns; a
-    # fully grouted element is checked as a grouted-solid wall element (I-19).
+    # Partially grouted, hollow and ungrouted semi-solid elements are not
+    # permitted as columns: 7.1.2 (S304-14 PDF p49) / 8.1.2 (S304:24 PDF p56)
+    # allow fully solid block or grout-filled units (A3). A fully grouted or
+    # full solid element is checked as a solid wall element (I-19).
     column_t = wall.thickness + 10.0
     column_height = wall.height if wall.unsupported_height is None else wall.unsupported_height
     tall = column_height > 5.0 * column_t + 1.0e-9
     column_sized = tall and wall.length < 3.0 * column_t - 1.0e-9
     restricted = wall.wall_type == "Partially grouted reinforced masonry" or (
-        wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == "Hollow ungrouted")
+        wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition in (URM_HOLLOW, URM_SEMI_SOLID))
     geometry_text = (f"unsupported height h = {column_height:.0f} mm vs 5(t + 10) = {5.0 * column_t:.0f} mm; "
                      f"lw = {wall.length:.0f} mm vs 3(t + 10) = {3.0 * column_t:.0f} mm")
     if not column_sized:
         column_text = f"{geometry_text}: not column-sized."
     elif restricted:
-        column_text = (f"{geometry_text}: column-sized element; partially grouted or hollow elements are not "
-                       "permitted as columns (register I-19).")
+        column_text = (f"{geometry_text}: column-sized element; partially grouted, hollow or ungrouted semi-solid "
+                       "elements are not permitted as columns (register I-19).")
+    elif wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == URM_FULL_SOLID:
+        column_text = f"{geometry_text}: column-sized; full solid units, checked as a solid wall element."
     else:
         column_text = f"{geometry_text}: column-sized; fully grouted, checked as a grouted-solid wall element."
     if wall.wall_type == "Unreinforced masonry":
@@ -3383,6 +3510,7 @@ def calculate_wall(wall: WallInput) -> WallResult:
         "8.10" if wall.wall_type == "Unreinforced masonry" else "11.10"
     )
     table4_row = "; Table 4 row '30 or more'" if wall.nominal_unit_strength >= 30.0 else ""
+    semi_solid = wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == URM_SEMI_SOLID
     if not reinforced:
         mr_equation = "elastic/cracked section envelope"
     else:
@@ -3408,12 +3536,18 @@ def calculate_wall(wall: WallInput) -> WallResult:
         TraceEntry("f'm,ug", f"{section.fm_ungrouted:.3f}", "MPa", "CSA Table 4 concrete-block value" + table4_row, "Table 4"),
         TraceEntry("f'm,g", f"{section.fm_grouted:.3f}", "MPa", "CSA Table 4 grouted-block value" + table4_row, "Table 4"),
         TraceEntry("f'm,eff", f"{section.weighted_fm:.3f}", "MPa", "sum(f'm,i Ai) / Ae", "Table 4 partial-grout note"),
-        TraceEntry("Ae", f"{section.area:.1f}", "mm2", "mortar-bedded area plus grouted void area", f"{flex_clause}.3"),
+        TraceEntry("Ae", f"{section.area:.1f}", "mm2",
+                   "mortar-bedded area plus grouted void area"
+                   + (f"; semi-solid units with full mortar bedding: net-area fraction {wall.unit_solid_fraction:g} "
+                      "x lw x t, with the solid-unit f'm (Table 4 note dagger)" if semi_solid else ""),
+                   f"{flex_clause}.3"),
         TraceEntry("tf (Ae)", _fmt(section.face_shell_thickness, 1), "mm",
                    section.face_shell_source or "no ungrouted segment in this section", f"{flex_clause}.3"),
         TraceEntry("least clear cell", _fmt(wall.least_clear_cell_dimension, 1), "mm", "declared least clear dimension of the reinforced cell",
                    "12.1.3" if wall.edition == "S304-14" else "13.1.3"),
-        TraceEntry("gamma_g", f"{section.gamma_g:.4f}", "-", "1.0 fully grouted; otherwise min(Ae/Ag, 0.5)", shear_clause),
+        TraceEntry("gamma_g", f"{section.gamma_g:.4f}", "-",
+                   "1.0 fully grouted or full solid block; otherwise (hollow, partially grouted, semi-solid) "
+                   "min(Ae/Ag, 0.5)", shear_clause),
         TraceEntry("Pr,max", f"{cap:.3f}", "kN", "0.80 [sum(0.85 phi_m f'm,i Ai) + eligible compression-steel net force]", f"{flex_clause}.4"),
         TraceEntry("Mr(Pf)", "-" if moment_resistance is None else f"{moment_resistance:.3f}", "kN-m", mr_equation, f"{flex_clause}.2"),
     ]
@@ -3459,7 +3593,13 @@ def calculate_wall(wall: WallInput) -> WallResult:
                    "S304:24 general shear method" + (f"; {shear.epsilon_x_basis}" if shear.epsilon_x_basis else ""), shear_clause),
         TraceEntry("ze", "-" if shear.ze is None else f"{shear.ze:.3f}", "mm",
                    "S304:24 general shear method" + (f"; {shear.ze_basis}" if shear.ze_basis else ""), shear_clause),
+        TraceEntry("ft", f"{section.ft:.3f}", "MPa", _ft_basis(wall), _ft_clause(wall)),
         TraceEntry("Vr,slide", _fmt(sliding.resistance), "kN", sliding.method, shear_clause + ".5"),
+        TraceEntry("Auc", "-" if wall.sliding_plane != "Between masonry courses" else f"{sliding.uncracked_area:.1f}",
+                   "mm2",
+                   ("between-course shear-bond area: " + sliding.uncracked_area_basis
+                    if wall.sliding_plane == "Between masonry courses" else "not used at the support joint"),
+                   _edition_clause(wall, "7.10.5.1", "8.10.5")),
         TraceEntry("Vr,vertical joint", "-" if shear.stack_vertical_resistance is None else f"{shear.stack_vertical_resistance:.3f}", "kN", "stack-pattern vertical joint resistance; checked separately from horizontal Vf", shear_clause + ".4"),
         TraceEntry("vertical ld", f"{detailing.vertical_development_required:.3f}", "mm",
                    "CSA straight deformed-bar development" + (f"; {detailing.vertical_development_basis}"
@@ -3518,6 +3658,11 @@ __all__ = [
     "TABLE_LD_OTHER_CASES",
     "TENSION_HALF_BOUNDARY_BAR",
     "UNIT_FACE_SHELL_REFERENCE",
+    "URM_CONDITION_ALIASES",
+    "URM_FULL_SOLID",
+    "URM_GROUTED",
+    "URM_HOLLOW",
+    "URM_SEMI_SOLID",
     "WALL_ROLES",
     "CalculationError",
     "MissingWeightDeclaration",

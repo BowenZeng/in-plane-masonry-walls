@@ -1,8 +1,9 @@
 """Materials and unreinforced walls from the 2026-12-03 audit, ported onto PR #1.
 
-G1 ports the S304:24 8.10.2.3 errata class (audit E1/E3 and C4). Later groups add
-the other audit classes of this file (semi-solid units, flashing, dowels, Auc,
-units above 30 MPa, horizontal steel) with their items.
+G1 ports the S304:24 8.10.2.3 errata class (audit E1/E3 and C4). G3 ports the
+semi-solid units (A3), flashing (A4) and units above 30 MPa (B7) classes and adds
+the PR #1 findings ND-M3 and ERV-3. Later groups add the other audit classes of
+this file (dowels, Auc, horizontal steel) with their items.
 
 Every expected number below is worked by hand from the clause text and the CSA
 tables; none is taken from an engine helper. PDF page numbers refer to the
@@ -22,8 +23,12 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from in_plane_engine import UNIT_FACE_SHELL_REFERENCE, calculate_wall  # noqa: E402
+import batch_reporting  # noqa: E402
+from in_plane_engine import UNIT_FACE_SHELL_REFERENCE, CalculationError, calculate_wall  # noqa: E402
 from in_plane_engine import WallInput as _EngineWallInput  # noqa: E402
+
+FULL_SOLID = "Full solid units (100 % net)"
+SEMI_SOLID = "Semi-solid units (full mortar bedding)"
 
 
 def WallInput(**values):  # noqa: N802 - fixture with the engine's signature
@@ -42,6 +47,19 @@ def check(result, title):
 
 def trace(result, variable):
     return next(t for t in result.trace if t.variable == variable)
+
+
+def level(result, title):
+    matches = [c for c in result.checks if c.title == title]
+    if not matches:
+        return None
+    assert len(matches) == 1, (title, matches)
+    return matches[0].level
+
+
+def status(result, check_id):
+    """Batch/UI status (PASS, BLOCKED, INCOMPLETE, UNSUPPORTED, INFO) of one check."""
+    return batch_reporting.check_status(next(c for c in result.checks if c.check_id == check_id))
 
 
 def urm(**changes):
@@ -142,6 +160,299 @@ class S304_24UnreinforcedShearErrata(unittest.TestCase):
         # S304:24 11.10.2 (beta routes): no vm.
         self.assertIsNone(reinforced_24.shear.masonry_shear_strength)
         self.assertEqual(trace(reinforced_24, "vm").value, "-")
+
+
+class SemiSolidUnits(unittest.TestCase):
+    """A3 (audit 65a37f6, final tests 25d2474). Definitions S304-14 2.2 (PDF
+    p26-27) / S304:24 3.1 (PDF p31): a solid concrete block unit is full solid
+    (net area 100 % of gross) or semi-solid (at least 75 %, less than 100 %).
+    Table 4 dagger note (S304-14 PDF p131 / S304:24 PDF p149): semi-solid units
+    use the effective area with the f'm of the solid column. Table 5 (PDF p132 /
+    p150): "Concrete brick and block". gamma_g: 7.10.2.1 (PDF p56) / 8.10.2.1
+    (PDF p63), item a) only for fully solid block. Pr,max: 7.4 (PDF p50) / 8.4
+    (PDF p58). Columns: 7.1.2 (PDF p49) / 8.1.2 (PDF p56)."""
+
+    def test_semi_solid_section_strength_and_shear_s304_14(self):
+        result = calculate_wall(urm(unreinforced_condition=SEMI_SOLID, unit_solid_fraction=0.80))
+        # Ae = 0.80 x 5000 x 190 = 760 000 mm2 (full mortar bedding of the net area).
+        self.assertAlmostEqual(result.section.area, 760_000.0, places=6)
+        # Table 4, Type S, 15 MPa, "Solid units or grouted hollow units": 7.5 MPa.
+        self.assertAlmostEqual(result.section.weighted_fm, 7.5)
+        # 7.10.2.1 b): gamma_g = Ae/Ag = 0.80, but not greater than 0.5.
+        self.assertAlmostEqual(result.section.gamma_g, 0.5)
+        # Table 5, concrete brick and block, normal to bed joints, Type S.
+        self.assertAlmostEqual(result.section.ft, 0.40)
+        # 7.4: Pr,max = 0.80 (0.85 x 0.6 x 7.5 x 760 000) = 2 325 600 N.
+        self.assertAlmostEqual(result.axial_cap, 2325.6, places=6)
+        # Mf/(Vf dv) = 150e6 / (150e3 x 4000) = 0.25.
+        # vm = 0.16 (2 - 0.25) sqrt(7.5) = 0.766812 MPa.
+        # Vr = 0.6 (0.766812 x 190 x 4000 + 0.25 x 100 000) x 0.5 = 182 333 N.
+        vm = 0.16 * 1.75 * math.sqrt(7.5)
+        self.assertAlmostEqual(result.shear.resistance, 0.6 * (vm * 190 * 4000 + 25_000) * 0.5 / 1000, places=6)
+        self.assertAlmostEqual(result.shear.resistance, 182.333, places=3)
+        # Cap 0.4 x 0.6 x sqrt(7.5) x 190 x 4000 x 0.5 = 249.76 kN does not govern.
+        self.assertAlmostEqual(result.shear.maximum_resistance, 0.4 * 0.6 * math.sqrt(7.5) * 190 * 4000 * 0.5 / 1000, places=6)
+        self.assertAlmostEqual(result.shear.maximum_resistance, 249.76, delta=0.01)
+        # Self-weight = 5 x 3 x 0.19 m3 x 0.80 x 2100 kg/m3 x 9.81 = 46.97 kN (no cell grout).
+        self.assertAlmostEqual(result.self_weight, 2.85 * 0.80 * 2100 * 9.81 / 1000, places=9)
+        # Linear elastic uncracked limit at Pf = 150 kN (7.2.4): S/Ae = lw/6 =
+        # 833.3 mm, S = 152 x 5000^2 / 6. Mr = (0.6 x 0.40 + 150000/760000) S
+        # = 0.24 x 633.33e6 + 150000 x 833.33 = 152.0e6 + 125.0e6 = 277.0 kN-m
+        # (the cracked value is capped at Pf x 0.33 lw = 247.5 kN-m).
+        self.assertAlmostEqual(result.moment_resistance, 277.0, places=6)
+        self.assertIn("semi-solid", trace(result, "Ae").equation)
+        self.assertIn("semi-solid", trace(result, "gamma_g").equation)
+
+    def test_semi_solid_s304_24(self):
+        result = calculate_wall(urm(edition="S304:24", unreinforced_condition=SEMI_SOLID, unit_solid_fraction=0.80))
+        # Table 4 (PDF p149), Type S, 15 MPa, solid column: 9 MPa.
+        self.assertAlmostEqual(result.section.weighted_fm, 9.0)
+        self.assertAlmostEqual(result.section.gamma_g, 0.5)
+        # 8.4: 0.80 x 0.85 x 0.6 x 9 x 760 000 = 2 790 720 N.
+        self.assertAlmostEqual(result.axial_cap, 2790.72, places=6)
+        # 8.10.2.3 (PDF p63, June 2025 errata): Mf/(Vf dv) = 150e6 / (150e3 x 4000) = 0.25;
+        # vm = 0.16 (2 - 0.25) sqrt(9) = 0.28 x 3 = 0.84 MPa.
+        # 8.10.2.1 (PDF p63): Vr = 0.6 (0.84 x 190 x 4000 + 0.25 x 100 000) x 0.5
+        #   = 0.6 x (638 400 + 25 000) x 0.5 = 199 020 N.
+        self.assertAlmostEqual(result.shear.masonry_shear_strength, 0.84, places=12)
+        self.assertAlmostEqual(result.shear.resistance, 199.02, places=6)
+        # Upper limit 0.4 x 0.6 x sqrt(9) x 190 x 4000 x 0.5 = 273 600 N does not govern.
+        self.assertAlmostEqual(result.shear.maximum_resistance, 273.6, places=6)
+
+    def test_full_solid_keeps_gamma_one_and_the_old_label_is_an_alias(self):
+        full = calculate_wall(urm(unreinforced_condition=FULL_SOLID))
+        self.assertAlmostEqual(full.section.area, 950_000.0)
+        self.assertAlmostEqual(full.section.gamma_g, 1.0)
+        # 7.4: 0.80 x 0.85 x 0.6 x 7.5 x 950 000 = 2 907 000 N.
+        self.assertAlmostEqual(full.axial_cap, 2907.0, places=6)
+        # Self-weight of 100 % solid block: 2.85 m3 x 2100 x 9.81 = 58.71 kN.
+        self.assertAlmostEqual(full.self_weight, 2.85 * 2100 * 9.81 / 1000, places=9)
+        old = WallInput(wall_type="Unreinforced masonry", bar_count=0, unreinforced_condition="Solid units")
+        self.assertEqual(old.unreinforced_condition, FULL_SOLID)
+        legacy = calculate_wall(urm(unreinforced_condition="Solid units"))
+        self.assertEqual(legacy.wall.unreinforced_condition, FULL_SOLID)
+        self.assertEqual(legacy.shear.resistance, full.shear.resistance)
+        self.assertEqual(legacy.axial_cap, full.axial_cap)
+
+    def test_semi_solid_net_fraction_limits(self):
+        for fraction in (0.74, 1.0, 0.56):
+            with self.subTest(fraction=fraction), self.assertRaises(CalculationError):
+                calculate_wall(urm(unreinforced_condition=SEMI_SOLID, unit_solid_fraction=fraction))
+        calculate_wall(urm(unreinforced_condition=SEMI_SOLID, unit_solid_fraction=0.75))
+        calculate_wall(urm(unreinforced_condition=SEMI_SOLID, unit_solid_fraction=0.99))
+        # The fraction rule binds only the semi-solid route.
+        calculate_wall(urm(unreinforced_condition=FULL_SOLID, unit_solid_fraction=0.56))
+
+    def test_ungrouted_semi_solid_column_is_not_permitted(self):
+        # 7.1.2 (PDF p49) / 8.1.2 (PDF p56): columns of solid brick, fully solid
+        # block, grout-filled hollow or grout-filled semi-solid units.
+        # 400 x 3000 x 190: h = 3000 > 5(190 + 10) = 1000 and lw = 400 < 3(200) = 600.
+        # PR #1 check: ip.column_dimension_limits (audit title "Column-sized member").
+        for edition in ("S304-14", "S304:24"):
+            base = urm(edition=edition, length=400.0, factored_axial=50.0, factored_moment=5.0, factored_shear=5.0)
+            semi = calculate_wall(replace(base, unreinforced_condition=SEMI_SOLID, unit_solid_fraction=0.8))
+            full = calculate_wall(replace(base, unreinforced_condition=FULL_SOLID))
+            self.assertEqual(status(semi, "ip.column_dimension_limits"), "BLOCKED")
+            self.assertIn("semi-solid", check(semi, "Column dimension limits").detail)
+            self.assertEqual(status(full, "ip.column_dimension_limits"), "PASS")
+            self.assertIn("full solid units", check(full, "Column dimension limits").detail)
+
+
+class SemiSolidFindingNDM3(unittest.TestCase):
+    """PR #1 finding ND-M3: the one "Solid units" option gave semi-solid block
+    the full-solid values. Verifier's wall: S304-14 unreinforced 5000 x 3000 x
+    190, 15 MPa Type S, Pf 200, Pd 180, Mf 300, Vf 150 kN. 7.10.2.1 (PDF
+    p55-56), 7.10.2.3 (PDF p56), 7.4 (PDF p50); f'm = 7.5 MPa (Table 4 solid
+    column, PDF p131)."""
+
+    def wall(self, **changes):
+        return urm(factored_axial=200.0, factored_moment=300.0, factored_shear=150.0, dead_load_compression=180.0,
+                   **changes)
+
+    def test_semi_solid_block_gets_half_the_full_solid_shear(self):
+        # Mf/(Vf dv) = 300e6 / (150e3 x 4000) = 0.5; vm = 0.16 (2 - 0.5) sqrt(7.5)
+        # = 0.24 x 2.738613 = 0.657267 MPa; vm t dv = 0.657267 x 190 x 4000 = 499 523 N.
+        vm_t_dv = 0.16 * 1.5 * math.sqrt(7.5) * 190 * 4000
+        full = calculate_wall(self.wall(unreinforced_condition=FULL_SOLID))
+        semi = calculate_wall(self.wall(unreinforced_condition=SEMI_SOLID, unit_solid_fraction=0.80))
+        # Full solid: Ae = 950 000 mm2, gamma_g = 1 (7.10.2.1 a));
+        # Vr = 0.6 (499 523 + 0.25 x 180 000) x 1.0 = 326 714 N (cap 499.5 kN does not govern).
+        self.assertAlmostEqual(full.section.area, 950_000.0)
+        self.assertAlmostEqual(full.section.gamma_g, 1.0)
+        self.assertAlmostEqual(full.shear.resistance, 0.6 * (vm_t_dv + 45_000) / 1000, places=6)
+        self.assertAlmostEqual(full.shear.resistance, 326.714, places=3)
+        self.assertAlmostEqual(full.axial_cap, 2907.0, places=6)
+        # Semi-solid, 80 % net: Ae = 760 000 mm2, gamma_g = min(0.8, 0.5) = 0.5 (7.10.2.1 b));
+        # Vr = 0.6 (499 523 + 45 000) x 0.5 = 163 357 N (cap 249.8 kN does not govern);
+        # Pr,max = 0.80 x 0.85 x 0.6 x 7.5 x 760 000 = 2 325 600 N.
+        self.assertAlmostEqual(semi.section.gamma_g, 0.5)
+        self.assertAlmostEqual(semi.shear.resistance, 0.6 * (vm_t_dv + 45_000) * 0.5 / 1000, places=6)
+        self.assertAlmostEqual(semi.shear.resistance, 163.357, places=3)
+        self.assertAlmostEqual(semi.axial_cap, 2325.6, places=6)
+
+
+def hollow_3000(**changes):
+    """Hollow URM 3000 x 3000 x 190, tf = 36.2 declared in both editions:
+    Ae = 72.4 x 3000 = 217 200 mm2, S = 72.4 x 3000^2 / 6 = 108.6e6 mm3,
+    S / Ae = lw / 6 = 500 mm. f'm = 10 MPa (S304-14) / 12 MPa (S304:24), Table 4
+    hollow, 15 MPa Type S. Case Pd 18 kN unless a test gives another."""
+    base = WallInput(
+        wall_type="Unreinforced masonry",
+        bar_count=0,
+        length=3000.0,
+        height=3000.0,
+        thickness=190.0,
+        face_shell_thickness=36.2,
+        minimum_face_shell_thickness=36.2,
+        factored_axial=20.0,
+        factored_moment=30.0,
+        factored_shear=10.0,
+        dead_load_compression=18.0,
+        pd_basis="audit fixture: case Pd given by the test",
+    )
+    return replace(base, **changes)
+
+
+class FlashingAtSection(unittest.TestCase):
+    """A4 (audit e7d3bf6, final tests 25d2474). S304-14 5.2.1(a) (PDF p47) /
+    S304:24 6.2.1 a) (PDF p54): ft = 0 where flashings go through the wall.
+    Notes to 7.10.5.1 (PDF p57), 10.10.5 (PDF p81) / 8.10.5 (PDF p64), 11.10.5
+    (PDF p98): mu from the flashing material. PR #1 port: the flashing mu is the
+    separate input flashing_friction (no default), not sliding_friction."""
+
+    def test_flashing_sets_ft_to_zero_and_cuts_the_uncracked_moment(self):
+        for edition in ("S304-14", "S304:24"):
+            plain = calculate_wall(hollow_3000(edition=edition))
+            flashed = calculate_wall(hollow_3000(edition=edition, flashing_at_section=True))
+            self.assertAlmostEqual(plain.section.ft, 0.40)
+            self.assertEqual(flashed.section.ft, 0.0)
+            # Without flashing (7.2.4 / 8.2.4): Mr = (0.6 x 0.40 + 20000/217200) S
+            # = 0.24 x 108.6e6 + 20000 x 500 = 26.064e6 + 10.0e6 = 36.064 kN-m.
+            self.assertAlmostEqual(plain.moment_resistance, 36.064, places=6)
+            # With ft = 0: uncracked 20000 x 500 = 10.0 kN-m; cracked (7.2.2 / 8.2.2)
+            # capped at Pf e_limit = 20 x 0.33 x 3.0 = 19.8 kN-m (7.2.1 / 8.2.1 Note 2) governs.
+            self.assertAlmostEqual(flashed.moment_resistance, 19.8, places=6)
+            self.assertEqual(level(plain, "Axial load plus in-plane moment"), "pass")
+            self.assertEqual(level(flashed, "Axial load plus in-plane moment"), "blocked")
+            ft_row = trace(flashed, "ft")
+            self.assertEqual(ft_row.clause, "5.2.1(a)" if edition == "S304-14" else "6.2.1 a)")
+            self.assertEqual(ft_row.value, "0.000")
+            self.assertEqual(trace(plain, "ft").clause, "Table 5")
+            self.assertIn("ft = 0", check(flashed, "Axial load plus in-plane moment").detail)
+
+    def test_flashing_overrides_free_standing_limit(self):
+        # Table 5 Note 1: 0.1 MPa for free-standing walls; 5.2.1(a) sets 0 at a flashing.
+        result = calculate_wall(hollow_3000(free_standing=True, flashing_at_section=True))
+        self.assertEqual(result.section.ft, 0.0)
+        self.assertAlmostEqual(calculate_wall(hollow_3000(free_standing=True)).section.ft, 0.1)
+
+    def test_no_bond_credit_across_a_flashing_between_courses(self):
+        # Textbook Ex 7.11 pier 2 geometry: Pd = 31.6 kN, Auc entered 0.5 Ae = 108 600 mm2.
+        # f'm = 10 MPa (Table 4, 15 MPa Type S, ungrouted, S304-14).
+        base = hollow_3000(sliding_plane="Between masonry courses", dead_load_compression=31.6, uncracked_area_fraction=0.5)
+        plain = calculate_wall(base)
+        # 7.10.5.1: 0.16 x 0.6 x sqrt(10) x 108600 + 0.6 x 1.0 x 31600 = 32 969 + 18 960 = 51 929 N.
+        self.assertAlmostEqual(plain.sliding.resistance, (0.16 * 0.6 * math.sqrt(10.0) * 108_600 + 0.6 * 31_600) / 1000, places=6)
+        self.assertAlmostEqual(plain.sliding.resistance, 51.93, delta=0.01)
+        flashed = calculate_wall(replace(base, flashing_at_section=True, flashing_friction=0.5))
+        # Across the flashing: Auc = 0 and mu = 0.5 from the flashing material:
+        # 0.6 x 0.5 x 31.6 = 9.48 kN.
+        self.assertEqual(flashed.sliding.uncracked_area, 0.0)
+        self.assertAlmostEqual(flashed.sliding.resistance, 9.48, places=6)
+        self.assertIn("flashing", trace(flashed, "Auc").equation)
+        self.assertEqual(trace(flashed, "Auc").value, "0.0")
+        self.assertEqual(trace(plain, "Auc").value, "108600.0")
+        # S304:24 8.10.5 has no phi_m on mu Pd: 0.5 x 31.6 = 15.8 kN.
+        flashed24 = calculate_wall(replace(base, edition="S304:24", flashing_at_section=True, flashing_friction=0.5))
+        self.assertAlmostEqual(flashed24.sliding.resistance, 15.8, places=6)
+
+    def test_flashing_does_not_change_reinforced_flexure(self):
+        wall = WallInput(factored_axial=200.0)
+        self.assertEqual(
+            calculate_wall(wall).moment_resistance,
+            calculate_wall(replace(wall, flashing_at_section=True)).moment_resistance,
+        )
+
+
+class FlashingFrictionERV3(unittest.TestCase):
+    """PR #1 finding ERV-3 (no flashing input) with the PR #1 no-silent-default
+    rule: a flashing at the checked section with no friction coefficient for the
+    flashing material leaves the sliding check INCOMPLETE; the masonry mu (1.0 /
+    0.7) is never used across a flashing. Notes to S304-14 7.10.5.1 / 10.10.5
+    (PDF p57 / p81), S304:24 8.10.5 / 11.10.5 (PDF p64 / p98)."""
+
+    def test_flashing_without_its_friction_coefficient_is_incomplete(self):
+        for edition, notes in (("S304-14", "Notes to 7.10.5.1 and 10.10.5"), ("S304:24", "Notes to 8.10.5 and 11.10.5")):
+            for wall in (hollow_3000(edition=edition, flashing_at_section=True),
+                         WallInput(edition=edition, dead_load_compression=200.0, pd_basis="test case Pd",
+                                   flashing_at_section=True)):
+                result = calculate_wall(wall)
+                self.assertIsNone(result.sliding.resistance)
+                self.assertIsNone(result.sliding.required_dowel_area)
+                self.assertEqual(status(result, "ip.sliding_shear"), "INCOMPLETE")
+                self.assertIn("friction coefficient of the flashing material is not entered",
+                              check(result, "Sliding shear").detail)
+                self.assertIn(notes, check(result, "Sliding shear").detail)
+
+    def test_entered_flashing_friction_sets_the_reinforced_base_route(self):
+        # Default reinforced wall, 5-15M developed at the base (kdev = 1: ld 411 mm < 1200 mm),
+        # case Pd 200 kN, Vf 200 kN, mu = 0.5 of the flashing material.
+        # C = Pd + phi_s As fy = 200 + 0.85 x 1000 x 400 / 1000 = 540 kN.
+        # S304-14 10.10.5.1: Vr = 0.6 x 0.5 x 540 = 162.0 kN;
+        #   required As = (200 000 / (0.6 x 0.5) - 200 000) / (0.85 x 400) = 1372.549 mm2.
+        # S304:24 11.10.5.1 (no phi_m, register I-4): Vr = 0.5 x 540 = 270.0 kN;
+        #   required As = (200 000 / 0.5 - 200 000) / 340 = 588.235 mm2.
+        for edition, vr, required, verdict in (("S304-14", 162.0, 1372.549, "BLOCKED"),
+                                               ("S304:24", 270.0, 588.235, "PASS")):
+            wall = WallInput(edition=edition, dead_load_compression=200.0, pd_basis="test case Pd",
+                             flashing_at_section=True, flashing_friction=0.5)
+            result = calculate_wall(wall)
+            self.assertAlmostEqual(result.sliding.resistance, vr, places=6)
+            self.assertAlmostEqual(result.sliding.required_dowel_area, required, places=3)
+            self.assertEqual(status(result, "ip.sliding_shear"), verdict)  # Vf = 200 kN
+            self.assertIn("mu = 0.50 of the flashing material", check(result, "Sliding shear").detail)
+            # Without the flashing the masonry mu = 1.0 gives 0.6 x 540 = 324 kN / 540 kN.
+            plain = calculate_wall(replace(wall, flashing_at_section=False, flashing_friction=None))
+            self.assertAlmostEqual(plain.sliding.resistance, vr / 0.5, places=6)
+
+    def test_flashing_friction_needs_a_flashing_and_a_valid_value(self):
+        with self.assertRaises(CalculationError):
+            calculate_wall(hollow_3000(flashing_friction=0.5))
+        for value in (0.0, -0.2, 1.2, float("nan"), True):
+            with self.subTest(value=value), self.assertRaises(CalculationError):
+                calculate_wall(hollow_3000(flashing_at_section=True, flashing_friction=value))
+        calculate_wall(hollow_3000(flashing_at_section=True, flashing_friction=1.0))
+
+
+class UnitStrengthAbove30(unittest.TestCase):
+    """B7 (audit 446d3e5; PR #1 already the same, F-041). Table 4 (S304-14
+    PDF p131; S304:24 PDF p149): top row "30 or more"."""
+
+    # (ungrouted hollow, solid or grouted hollow) for the "30 or more" row.
+    ROW_30 = {
+        ("S304-14", "Type S"): (17.5, 13.5),
+        ("S304-14", "Type N"): (12.0, 9.0),
+        ("S304:24", "Type S"): (20.5, 16.0),
+        ("S304:24", "Type N"): (14.0, 10.5),
+    }
+
+    def test_stronger_units_use_the_30_or_more_row(self):
+        for (edition, mortar), (ug, g) in self.ROW_30.items():
+            for strength in (30.0, 35.0, 45.0):
+                with self.subTest(edition=edition, mortar=mortar, strength=strength):
+                    result = calculate_wall(WallInput(edition=edition, mortar_type=mortar, nominal_unit_strength=strength))
+                    self.assertEqual(result.section.fm_ungrouted, ug)
+                    self.assertEqual(result.section.fm_grouted, g)
+        traced = calculate_wall(WallInput(nominal_unit_strength=35.0))
+        self.assertIn("30 or more", trace(traced, "f'm,ug").equation)
+
+    def test_interpolation_and_lower_limit_unchanged(self):
+        # 25 MPa, S304-14 Type S: halfway between 20 (13, 10) and 30 (17.5, 13.5).
+        result = calculate_wall(WallInput(nominal_unit_strength=25.0))
+        self.assertAlmostEqual(result.section.fm_ungrouted, 15.25)
+        self.assertAlmostEqual(result.section.fm_grouted, 11.75)
+        with self.assertRaises(CalculationError):
+            calculate_wall(WallInput(nominal_unit_strength=9.9))
 
 
 if __name__ == "__main__":

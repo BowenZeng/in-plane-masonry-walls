@@ -84,7 +84,7 @@ conventions, second-order analysis, exports, and the Python batch API.
 
 ## Validated-draft scope
 
-- Unreinforced hollow, fully grouted hollow, or solid-unit masonry.
+- Unreinforced hollow, fully grouted hollow, full solid (100 % net) or semi-solid (75 % to under 100 % net, full mortar bedding) concrete block masonry; a flashing through the wall at the checked section sets ft = 0, removes the shear-bond credit across it and takes the entered friction coefficient of the flashing material.
 - Fully grouted reinforced masonry.
 - Partially grouted reinforced masonry using discrete and smeared methods with a lower-result option.
 - Strain-compatible P-M interaction diagrams with multiple vertical bars, with direct force-equilibrium solutions at the entered axial load.
@@ -119,7 +119,7 @@ python verify_independent.py
 python -m py_compile in_plane_engine.py load_combinations.py batch_reporting.py batch_ui.py streamlit_app.py
 ```
 
-The 40-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures. A separate solver checks 1,056 material, geometry, loading, flexural, and shear combinations independently of the production helpers. The regression suite includes real Streamlit input transitions and chart checks.
+The 42-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures. A separate solver checks 1,152 material, geometry, loading, flexural, and shear combinations independently of the production helpers. The regression suite includes real Streamlit input transitions and chart checks.
 
 The app checks the entered wall-section actions; it does not solve a building or derive member actions from support conditions. Enter concurrent factored actions, including applicable second-order effects. Generated actions assume linear superposition; copy them to direct mode when final combination-specific analysis is needed. OOP stability, connection force transfer, and detailed reinforcement layout remain explicit designer inputs. Sampled P-M CSV points describe plotted curves; the design check uses direct equilibrium. For the partial-grout lower option, the governing method is evaluated at each case's Pf; both discrete and smeared curves are identified on the chart.
 

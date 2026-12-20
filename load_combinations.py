@@ -35,9 +35,12 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # stale. 2026-12 G1: S304:24 8.10.2.3 June 2025 errata (vm with sqrt(f'm)) and
 # WallInput.apply_proposed_8_10_2_3_correction removed (register I-5). G2:
 # squat walls, S304:24 11.2.8 dew at the area centroid of the bars in tension
-# (ND-1) and no a >= d cut-off (ND-4) (register I-10).
+# (ND-1) and no a >= d cut-off (ND-4) (register I-10). G3: full solid and
+# semi-solid units (A3, ND-M3) and a flashing at the checked section (A4,
+# ERV-3: ft = 0, no Auc across it, entered flashing friction).
 CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); audit port 2026-12 G1 (S304:24 8.10.2.3 errata); "
-                         "G2 (squat dew at the tension-steel centroid; no a >= d cut-off)")
+                         "G2 (squat dew at the tension-steel centroid; no a >= d cut-off); "
+                         "G3 (full solid / semi-solid units; flashing at the checked section)")
 
 
 @dataclass(frozen=True)

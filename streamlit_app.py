@@ -151,10 +151,35 @@ def main() -> None:
         mortar = material[1].selectbox("Mortar", ["Type S", "Type N"])
         unreinforced_condition = st.selectbox(
             "Unreinforced section condition",
-            ["Hollow ungrouted", "Fully grouted hollow", "Solid units"],
+            [engine.URM_HOLLOW, engine.URM_GROUTED, engine.URM_FULL_SOLID, engine.URM_SEMI_SOLID],
             disabled=wall_type != URM,
+            help="S304-14 2.2 / S304:24 3.1: a solid concrete block unit is full solid (net area 100% of gross) or "
+                 "semi-solid (at least 75% but less than 100%). Full solid block: gamma_g = 1 (7.10.2.1 a) / "
+                 "8.10.2.1 a)). Semi-solid block with full mortar bedding: Ae = net-area fraction x lw x t with the "
+                 "solid-unit f'm (Table 4 note dagger), gamma_g = min(Ae/Ag, 0.5) (7.10.2.1 b) / 8.10.2.1 b)), ft "
+                 "from the 'Concrete brick and block' row of Table 5; not permitted as a column (7.1.2 / 8.1.2).",
+        )
+        semi_solid = wall_type == URM and unreinforced_condition == engine.URM_SEMI_SOLID
+        semi_solid_fraction = st.number_input(
+            "Semi-solid unit net-area fraction",
+            min_value=0.75,
+            max_value=0.99,
+            value=0.75,
+            step=0.01,
+            disabled=not semi_solid,
+            help="Net cross-sectional area / gross area of the semi-solid unit, 0.75 to below 1.0 (S304-14 2.2; "
+                 "S304:24 3.1). Used for Ae and for the unit self-weight. 0.75 is the lowest value the definition "
+                 "allows, which gives the smallest Ae; enter the unit's value.",
         )
         precracked = st.checkbox("Treat unreinforced wall as cracked under all combinations", value=False, disabled=wall_type != URM)
+        flashing = st.checkbox(
+            "Flashing goes through the wall at the checked section",
+            value=False,
+            help="S304-14 5.2.1(a) / S304:24 6.2.1 a): ft = 0 where flashings go through the wall (no test value is "
+                 "taken). No uncracked shear-bond area (Auc) is credited across the flashing between courses "
+                 "(engineering judgment), and the sliding friction is the entered coefficient of the flashing material "
+                 "(Notes to 7.10.5.1 / 10.10.5 and 8.10.5 / 11.10.5).",
+        )
         # S304:24 unreinforced shear follows 8.10.2.3 of the current print (PDF p63, June 2025 errata):
         # vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm). There is no option for the first April 2024 print (register I-5).
         partial_method = st.selectbox(
@@ -166,7 +191,7 @@ def main() -> None:
         )
         references = engine.UNIT_FACE_SHELL_REFERENCE
         uses_face_shell = wall_type == PARTIAL_GROUT or (
-            wall_type == URM and unreinforced_condition == "Hollow ungrouted")
+            wall_type == URM and unreinforced_condition == engine.URM_HOLLOW)
         face_shell_limit = float(thickness / 2.0 - 0.1)
         # 7.4 / WP-unit: keyed face-shell inputs; an untouched reference value
         # follows the unit thickness, an entered value is kept and clamped once.
@@ -301,7 +326,7 @@ def main() -> None:
             help="Required for two or more bars per bond beam: dcs = 2/3 of their c/c spacing (12.4.2.3 / 13.4.2.3). "
                  "Blank / not declared = no credit (the bond-beam Vs is not credited).",
         )
-        grout_courses = not (wall_type == FULL_GROUT or (wall_type == URM and unreinforced_condition == "Solid units"))
+        grout_courses = not (wall_type == FULL_GROUT or (wall_type == URM and unreinforced_condition == engine.URM_FULL_SOLID))
         beam_courses = beam_layout[0].number_input(
             "Bond-beam courses above the checked section",
             min_value=0,
@@ -375,6 +400,21 @@ def main() -> None:
         sliding_surface = st.selectbox(
             "Sliding surface roughness",
             ["Masonry / roughened concrete (mu = 1.0)", "Smooth concrete / bare steel (mu = 0.7)"],
+            disabled=bool(flashing),
+            help="mu = 1.0 or 0.7 (S304-14 7.10.5.1 / 10.10.5.1; S304:24 8.10.5 / 11.10.5.1). With a flashing at the "
+                 "checked section the entered flashing coefficient below is used instead.",
+        )
+        flashing_mu = st.number_input(
+            "Friction coefficient mu of the flashing material",
+            min_value=0.01,
+            max_value=1.0,
+            value=None,
+            step=0.05,
+            placeholder="Required with a flashing",
+            disabled=not flashing,
+            help="Notes to S304-14 7.10.5.1 and 10.10.5 / S304:24 8.10.5 and 11.10.5: where flashings reduce the "
+                 "friction, mu is based on the flashing material. No default: blank leaves the sliding check "
+                 "INCOMPLETE.",
         )
         sliding_plane = st.selectbox("Sliding plane", ["Base/support joint", "Between masonry courses"])
         st.caption("Uncracked-area credit is entered and reviewed separately for each case.")
@@ -408,7 +448,10 @@ def main() -> None:
         with st.expander("Self-weight material inputs"):
             masonry_density = st.number_input("Masonry material density (kg/m3)", min_value=1.0, value=2100.0, step=50.0)
             grout_density = st.number_input("Grout density (kg/m3)", min_value=1.0, value=2350.0, step=50.0)
-            solid_fraction = st.number_input("Unit solid fraction", min_value=0.01, max_value=1.0, value=0.56, step=0.01)
+            solid_fraction = st.number_input(
+                "Unit solid fraction", min_value=0.01, max_value=1.0, value=0.56, step=0.01, disabled=semi_solid,
+                help="Net volume fraction of the hollow units, for the self-weight. For semi-solid units the net-area "
+                     "fraction entered under Masonry is used instead.")
             height_above = st.number_input(
                 "Wall height above checked section (mm)", min_value=0.0, max_value=float(height), step=100.0,
                 key="height_above_section",
@@ -474,10 +517,12 @@ def main() -> None:
         height_above_section=float(height_above),
         masonry_density=float(masonry_density),
         grout_density=float(grout_density),
-        unit_solid_fraction=float(solid_fraction),
+        unit_solid_fraction=float(semi_solid_fraction) if semi_solid else float(solid_fraction),
         sliding_friction=1.0 if "1.0" in sliding_surface else 0.7,
         sliding_plane=sliding_plane,
         uncracked_area_fraction=0.0,
+        flashing_at_section=bool(flashing),
+        flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,
         vertical_bars_developed_at_base=bool(developed and reinforced),
         developed_vertical_bar_count=((None if developed_count is None else int(developed_count))
                                       if reinforced and developed else 0),
