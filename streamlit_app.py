@@ -524,6 +524,30 @@ def main() -> None:
                                          help="Blank = not entered: the lap-splice check is INCOMPLETE.")
             bars_continuous = st.checkbox("Vertical bars continuous over wall height", value=True)
             termination_extension = st.number_input("Available extension past flexural cutoff (mm)", min_value=0.0, value=5000.0, step=100.0, disabled=bars_continuous)
+            # G7 (A5, ER-9): terminated vertical bars (register I-20).
+            cut_off = not bars_continuous and reinforced
+            minimum_vertical_continuous = st.checkbox(
+                "Minimum vertical reinforcement continues over the wall height (loadbearing) or between lateral "
+                "supports (non-loadbearing)",
+                value=False, disabled=not cut_off,
+                help="S304-14 10.15.1.2 (a)/(b) / S304:24 11.15.1.2 a)/b): where vertical reinforcement resists "
+                     "flexural tension, the 10.15.1.1 / 11.15.1.1 minimum is continuous over the height of a "
+                     "loadbearing wall, or between lateral supports of a non-loadbearing wall; only steel above that "
+                     "minimum may be terminated (Note to the clause). Review item, used only when the bars are not "
+                     "continuous.")
+            continuing_embedment = st.number_input(
+                "Embedment of continuing bars past the point where the cut-off bars are no longer needed (mm)",
+                min_value=0.0, value=None, step=100.0, disabled=not cut_off,
+                help="S304-14 12.4.8.4 / S304:24 13.4.8.4: continuing bars need ld + max(d, 12 db) beyond the point "
+                     "where the terminated bars are no longer needed for flexure (d = depth of the extreme tension "
+                     "bar; continuing bars taken as the vertical bar size and fy). Blank = not entered: the item is "
+                     "INCOMPLETE.")
+            cutoff_area_ratio = st.number_input(
+                "Cut-off area ratio beta_b", min_value=0.01, max_value=1.0, value=1.0, step=0.05, disabled=not cut_off,
+                help="S304-14 12.4.8.5 / S304:24 13.4.8.5: bars are not cut off in a tension zone unless a) Vf <= "
+                     "2/3 Vr, or b) horizontal steel in excess of that required for shear is at least bw s/(3 fy) "
+                     "(S304-14) / t s/(3 fy) (S304:24) with s <= d/(8 beta_b). beta_b = cut-off area / total "
+                     "tension area at the section (S304-14 2.3; S304:24 3.2); 1.0 is the most restrictive value.")
             mortar_joint = st.number_input("Mortar-joint thickness (mm)", min_value=1.0, value=10.0, step=1.0)
 
         with st.expander("Wall connections"):
@@ -625,6 +649,10 @@ def main() -> None:
         provided_lap_length=None if lap_length is None else float(lap_length),
         vertical_bars_continuous=bool(bars_continuous),
         available_termination_extension=float(termination_extension),
+        minimum_vertical_continuous_confirmed=bool(minimum_vertical_continuous and cut_off),
+        continuing_bar_embedment=(float(continuing_embedment)
+                                  if cut_off and continuing_embedment is not None else None),
+        cutoff_area_ratio=float(cutoff_area_ratio),
         joint_wire_diameter=float(joint_wire_diameter),
         joint_wire_deformed=bool(joint_wire_deformed),
         provided_wire_lap=(float(provided_wire_lap) if horizontal_type == "Joint reinforcement"

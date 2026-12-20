@@ -964,6 +964,51 @@ class StreamlitRegressionTests(unittest.TestCase):
         checks = table(self.app, "Check", "Category", "Clause").set_index("Check")
         self.assertEqual(checks.loc["Compression-reinforcement tie arrangement", "Status"], "PASS")
 
+    def test_terminated_bars_get_the_cut_off_checks(self):
+        """G7 (A5, OP8, ER-9; register I-20). PR #1 gave UNSUPPORTED for every wall with terminated bars.
+
+        Default sidebar wall (5000 x 5000 x 190, 5-15M at e = 100, d = 4900 mm), case P 200 / M 50 / V 20 kN.
+        12.4.8.4 / 13.4.8.4: ld + max(d, 12 db) = 411.44 + max(4900, 192) = 5311.44 mm, ld = 1.15 x 0.8 x 400
+        x 200 / (40 x sqrt 20) in both editions. 10.15.1.2 / 11.15.1.2: review item, BLOCKED until ticked.
+        12.4.8.5 a), S304-14: dv = 4000, Mf/(Vf dv) = 50e6 / (20e3 x 4000) = 0.625, vm = 0.16 x 1.375 x
+        sqrt 7.5 = 0.6025 MPa, so Vm >= 0.6 x 0.6025 x 190 x 4000 = 274.7 kN for any Pd >= 0 and 2/3 Vr >=
+        2/3 x min(274.7, Vr,max 499.5) = 183.2 kN >= Vf = 20 kN: PASS. 12.4.8.5 b) / 13.4.8.5 b): s <=
+        d/(8 beta_b) = 4900/8 = 612 mm, and 4900/4 = 1225 mm at beta_b = 0.5.
+        """
+        minimum = ("Minimum vertical reinforcement continues over the wall height (loadbearing) or between "
+                   "lateral supports (non-loadbearing)")
+        embedment = "Embedment of continuing bars past the point where the cut-off bars are no longer needed (mm)"
+        ratio = "Cut-off area ratio beta_b"
+        self.set_cases([case_row("C")])
+        self.assertTrue(control(self.app, "checkbox", minimum).disabled)
+        self.assertTrue(control(self.app, "number_input", embedment).disabled)
+        self.assertTrue(control(self.app, "number_input", ratio).disabled)
+        self.set_input("checkbox", "Vertical bars continuous over wall height", False)
+        self.assertFalse(control(self.app, "checkbox", minimum).disabled)
+        self.assertFalse(control(self.app, "number_input", embedment).disabled)
+        for trace in tables(self.app, "variable", "value", "equation"):
+            self.assertAlmostEqual(float(trace.set_index("variable").loc["continuing-bar embedment", "value"]),
+                                   5311.44, delta=0.01)
+        editions = []
+        for checks in tables(self.app, "Check", "Category", "Clause"):
+            checks = checks.set_index("Check")
+            cut_off = checks.loc["Bar cut-off in a tension zone"]
+            editions.append(cut_off["Clause"])
+            self.assertEqual(checks.loc["Minimum vertical reinforcement continuity", "Status"], "BLOCKED")
+            self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "INCOMPLETE")
+            self.assertIn("4900/(8 x 1.00) = 612 mm", cut_off["Result"])
+            if cut_off["Clause"] == "12.4.8.5":
+                self.assertEqual(cut_off["Status"], "PASS")
+        self.assertEqual(sorted(editions), ["12.4.8.5", "13.4.8.5"])
+        self.set_input("number_input", embedment, 5400.0)
+        self.set_input("checkbox", minimum, True)
+        self.set_input("number_input", ratio, 0.5)
+        for checks in tables(self.app, "Check", "Category", "Clause"):
+            checks = checks.set_index("Check")
+            self.assertEqual(checks.loc["Minimum vertical reinforcement continuity", "Status"], "PASS")
+            self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "PASS")
+            self.assertIn("4900/(8 x 0.50) = 1225 mm", checks.loc["Bar cut-off in a tension zone", "Result"])
+
     def test_streamlit_floor_guard_stops_below_the_pin(self):
         import streamlit_app
         self.assertEqual(streamlit_app.STREAMLIT_FLOOR, STREAMLIT_FLOOR)
