@@ -217,9 +217,10 @@ case label only: the URM limit (4.5.1 / 5.5.1) and, for every reinforced shear
 wall at or above 0.35 / SC3, the minimum seismic reinforcement, spacing and
 continuity (16.4.5 / 17.4.5) are numeric checks. Conventional construction
 (Rd = 1.5) adds the 16.5.2 / 17.5.2 spacing at any hazard and a review of the
-other Clause 16 / 17 SFRS rules; any other SFRS wall stays
-`ip.seismic_provisions_not_evaluated` UNSUPPORTED (INCOMPLETE while the SFRS
-declaration is missing). Earthquake and Enabled cells accept true/false, 1/0,
+other Clause 16 / 17 SFRS rules; an unreinforced SFRS wall needs only
+16.1.2 / 17.1.2 and 16.2 / 17.2, which are checked; any other reinforced SFRS
+wall stays `ip.seismic_provisions_not_evaluated` UNSUPPORTED (INCOMPLETE while
+the SFRS declaration is missing). Earthquake and Enabled cells accept true/false, 1/0,
 or blank; other text makes the row INVALID. “All entered IP resistance cases
 pass” requires every enabled case and edition to pass the implemented resistance
 checks with no blocked code limit and no outstanding review or diagnostic item;

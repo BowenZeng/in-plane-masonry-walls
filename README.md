@@ -52,10 +52,12 @@ shear-wall role, earthquake analysis basis) has no default. The hazard
 drives the unreinforced-masonry limit and, for reinforced shear walls, the
 minimum seismic reinforcement, its spacing and continuity; the earthquake
 factor of a case is a label only. Conventional construction (Rd = 1.5) gets
-its vertical spacing limit and a confirmation of the other SFRS rules. While
-the declaration is missing, and for any other SFRS wall type, a banner names
-S304-14 Clause 16 / S304:24 Clause 17: those provisions are not implemented,
-so the cases are a coverage gap and never read "CHECKS CLEAR". The NBC
+its vertical spacing limit and a confirmation of the other SFRS rules. An
+unreinforced SFRS wall (Rd = 1.0) needs only 16.1.2 / 17.1.2 and 16.2 / 17.2,
+which are checked (16.3-16.11 / 17.3-17.11 are for reinforced masonry). While
+the declaration is missing, and for any other reinforced SFRS wall type, a
+banner names S304-14 Clause 16 / S304:24 Clause 17: those provisions are not
+implemented, so the cases are a coverage gap and never read "CHECKS CLEAR". The NBC
 4.1.8.1 simplified-procedure exemption is not offered in the UI.
 
 The results identify separate governors for axial compression/tension, P–M,

@@ -92,8 +92,9 @@ JOINT_WIRE_MORTAR_FGR = 10.0
 # S304:24 6.5, PDF p54). A larger design value is a failed check; a smaller one
 # is conservative and accepted. Bond-beam bars are limited to 400 MPa (_validate).
 WIRE_FY_G30_3 = 485.0
-# Clause 16 / 17 provisions the engine does not evaluate for an SFRS wall
-# (register I-22). G9 (A1, ER-8) checks the hazard-driven ones for every wall:
+# Clause 16 / 17 provisions the engine does not evaluate for a reinforced SFRS
+# wall (register I-22; none of them applies to an unreinforced SFRS wall, G9
+# review). G9 (A1, ER-8) checks the hazard-driven ones for every wall:
 # minimum seismic reinforcement 16.4.5.1 / 17.4.5.1, seismic spacings
 # 16.4.5.3-16.4.5.4 / 17.4.5.3-17.4.5.4 and the conventional-construction
 # spacing 16.5.2 / 17.5.2 (_seismic_checks); running bond 16.1.2 / 17.1.2 is
@@ -270,14 +271,17 @@ INTERPRETATIONS = {
                       "and the continuity of the vertical seismic steel (S304-14 PDF p117; S304:24 PDF p135-136; "
                       "cut-off bars confirmed, R2); a conventional-construction SFRS wall (Rd = 1.5) gets the "
                       "16.5.2 / 17.5.2 spacing at any hazard (PDF p118 / p136) and a review item for 16.5.3-16.5.4 / "
-                      "17.5.3-17.5.4; other SFRS walls are not implemented; a case's earthquake factor no longer "
-                      "drives a check; the 4.1.8.1 exemption (API only, verified eligibility) replaces the Clause "
-                      "16 / 17 items", "G + C",
+                      "17.5.3-17.5.4; other reinforced SFRS walls (moderately ductile, ductile, other) are not "
+                      "implemented; an unreinforced SFRS wall (NBC Table 4.1.8.9, Rd = 1.0) needs only 16.1.2 / "
+                      "17.1.2 and 16.2 / 17.2, all checked, since 16.3-16.11 / 17.3-17.11 are the provisions for "
+                      "reinforced masonry (S304-14 PDF p115; S304:24 PDF p133; G9 review: it was UNSUPPORTED); a "
+                      "case's earthquake factor no longer drives a check; the 4.1.8.1 exemption (API only, "
+                      "verified eligibility) replaces the Clause 16 / 17 items", "G + C",
                       "ip.seismic_basis_declared INCOMPLETE until the hazard is entered; seismic minimum steel, "
                       "spacing and URM limit FAIL when not met; ip.seismic_provisions_not_evaluated UNSUPPORTED for "
-                      "an SFRS wall other than conventional construction (INCOMPLETE while the SFRS declaration is "
-                      "missing)",
-                      "F-007, F-048, F-049, F-014, A1, R1, R2, ER-1, ER-8, L-3, M-1"),
+                      "a reinforced SFRS wall other than conventional construction (INCOMPLETE while the SFRS "
+                      "declaration is missing)",
+                      "F-007, F-048, F-049, F-014, A1, R1, R2, ER-1, ER-8, L-3, M-1, G9 review"),
     "I-30": _register("Infill shear walls", "not evaluated", "G",
                       "ip.infill_shear_wall_role UNSUPPORTED", "F-012"),
     "I-31": _register("Unreinforced shear walls", "legacy route only, outside Release 1 scope", "G",
@@ -612,16 +616,16 @@ class WallInput:
     # max(0.9 d, 0.72 lw) of 2.3, with an INCOMPLETE item while that is below
     # 0.8 lw (register I-8, F-101; G5, ER-5 / ND-5).
     flexural_reinforcement_distributed: bool | None = None
-    # Seismic declarations (plan WP3). earthquake_case: the case has a non-zero
-    # E factor; a case label only since G9 (L-3, UI M-2: no check depends on
-    # it). sfrs_wall: True = part of the SFRS, False = declared not part of
+    # Seismic declarations (plan WP3). The earthquake flag of a case is a label
+    # on load_combinations.LoadCase only (G9, L-3, UI M-2: no check depends on
+    # it; the G9 review removed the unread WallInput.earthquake_case).
+    # sfrs_wall: True = part of the SFRS, False = declared not part of
     # it, None = undeclared. seismic_exempt_4_1_8_1: NBC 4.1.8.1 simplified
     # procedure with eligibility verified by the caller (API only; the engine
     # never tests eligibility). urm_seismic_permitted: the NBC height and
     # importance limits permit the URM shear wall (Table 4.1.8.9, 4.1.8.10,
     # 4.1.8.1.(4)); since G9 the S304 hazard limit (4.5.1 / 5.5.1) is computed
     # from the hazard below. wall_role: one of WALL_ROLES, None = undeclared.
-    earthquake_case: bool = False
     sfrs_wall: bool | None = None
     seismic_exempt_4_1_8_1: bool = False
     urm_seismic_permitted: bool = False
@@ -3370,9 +3374,10 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
     with the 16.4.5.3-16.4.5.4 / 17.4.5.3-17.4.5.4 spacings (p117 / p136).
     The SFRS declaration decides the SFRS rules: a conventional-construction
     wall (Rd = 1.5) gets the 16.5.2 / 17.5.2 spacing at any hazard (PDF p118 /
-    p136) and a review item for the rest; other SFRS walls are not
-    implemented (UNSUPPORTED). An earthquake factor on the case does not enter
-    (PR #1's gate, reversed here in part).
+    p136) and a review item for the rest; other reinforced SFRS walls are not
+    implemented (UNSUPPORTED). An unreinforced SFRS wall needs only 16.1.2 /
+    17.1.2 and 16.2 / 17.2, which are checked (G9 review). An earthquake
+    factor on the case does not enter (PR #1's gate, reversed here in part).
     """
     checks: list[Check] = []
 
@@ -3416,12 +3421,29 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
             check_id="ip.seismic_basis_declared", unresolved="incomplete")
 
         provisions = SEISMIC_PROVISIONS[wall.edition]
+        # G9 review: Clause 16 / 17 asks of an unreinforced SFRS wall (NBC Table
+        # 4.1.8.9, Rd = 1.0) only 16.1.2 / 17.1.2 (running bond) and 16.2 / 17.2;
+        # 16.3-16.11 / 17.3-17.11 are headed "General seismic provisions for
+        # reinforced masonry" (S304-14 PDF p115; S304:24 PDF p133). Both are
+        # checked here (ip.seismic_running_bond, ip.seismic_urm_limit,
+        # ip.urm_not_combined), so no provision is left unevaluated.
+        urm_scope = (f"For an unreinforced SFRS wall Clause {number} asks only {number}.1.2 (running bond) and "
+                     f"{number}.2 ({number}.2.1 hazard limit, {number}.2.2 not combined with reinforced shear walls), "
+                     f"which are checked here; {number}.3-{number}.11 are the provisions for reinforced masonry")
         if wall.sfrs_wall is None:
             add(False, "Seismic provisions not evaluated",
-                (f"The SFRS declaration of the wall is missing: declare whether it is part of the SFRS. For an SFRS "
-                 f"wall other than conventional construction these Clause {number} provisions are not implemented: "
-                 f"{provisions} (register I-22)."),
+                ((f"The SFRS declaration of the wall is missing: declare whether it is part of the SFRS. For an SFRS "
+                  f"wall other than conventional construction these Clause {number} provisions are not implemented: "
+                  f"{provisions} (register I-22).") if reinforced else
+                 (f"The SFRS declaration of the wall is missing: declare whether it is part of the SFRS. {urm_scope} "
+                  "(register I-22).")),
                 number, check_id="ip.seismic_provisions_not_evaluated", unresolved="incomplete")
+        elif wall.sfrs_wall and not reinforced:
+            checks.append(Check(
+                "pass", f"Clause {number} provisions for an unreinforced SFRS wall",
+                (f"{urm_scope}. The NBC Table 4.1.8.9 / 4.1.8.10 limits are the URM seismic permission item "
+                 "(register I-22)."),
+                f"{number}.1.2; {number}.2", check_id="ip.seismic_urm_sfrs_scope", kind="info"))
         elif wall.sfrs_wall and not conventional:
             add(False, "Seismic provisions not evaluated",
                 (f"The wall is declared part of the SFRS and not as conventional construction (Rd = 1.5): these "
@@ -3520,7 +3542,8 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
                      f"({'joint reinforcement only' if kind == 'Joint reinforcement' else 'bond beams only'}); "
                      "continuous over the wall length "
                      + ("confirmed." if wall.horizontal_continuity_confirmed else "not confirmed.")
-                     + f" The 10.15.1.4 / 11.15.1.4 shear spacing still applies where the steel is required for shear."),
+                     + f" The {_edition_clause(wall, '10.15.1.4', '11.15.1.4')} shear spacing still applies where "
+                       "the steel is required for shear."),
                     f"{number}.4.5.4", check_id="ip.seismic_horizontal_spacing", demand=spacing, limit=h_limit,
                     units="mm", comparison="<=", tolerance=1e-8)
         if spacing_rule:
@@ -5130,8 +5153,8 @@ def _checks(
             "pass",
             "Solid rectangular wall scope",
             (f"Excluded by scope: flanged walls, openings, building-level load distribution, {scope_clauses}. Seismic "
-             "items follow the entered hazard and the SFRS declaration (ip.seismic_basis_declared; the SFRS rules "
-             "not implemented are reported by ip.seismic_provisions_not_evaluated)."),
+             "items follow the entered hazard and the SFRS declaration (ip.seismic_basis_declared; the reinforced "
+             "SFRS rules not implemented are reported by ip.seismic_provisions_not_evaluated)."),
             "Declared scope",
             check_id="ip.solid_rectangular_wall_scope",
             kind="info",

@@ -458,7 +458,7 @@ def other_uplift_component(axial_by_type: Mapping[str, float], factors: Mapping[
 def case_fingerprint(wall: engine.WallInput, case: LoadCase) -> str:
     """Reordering/selection is immaterial; changed wall or source actions is not."""
     geometry = asdict(wall)
-    for key in ("edition", "factored_axial", "factored_moment", "factored_shear", "earthquake_case",
+    for key in ("edition", "factored_axial", "factored_moment", "factored_shear",
                 "dead_load_compression", "pd_basis", "uncracked_area_fraction", "uncracked_area_confirmed",
                 "stack_vertical_shear",
                 "oop_check_provided", "oop_utilization", "oop_stability_passed"):
@@ -466,6 +466,9 @@ def case_fingerprint(wall: engine.WallInput, case: LoadCase) -> str:
     if case.dead_load_for_pd is not None:
         geometry.pop("unfactored_dead_load_above")
         geometry.pop("include_wall_self_weight_in_pd")
+    # The case part keeps LoadCase.earthquake_case (G9 review): the flag changes no check (the seismic
+    # items follow the hazard), but it records whether the case actions include E, so re-labelling a
+    # case asks for its reviewed inputs (linked OOP result, Auc/Ae, joint V) to be reviewed again.
     inputs = asdict(case)
     for key in ("enabled", "name"):
         inputs.pop(key)
@@ -637,7 +640,7 @@ def check_load_cases(
                 adjusted = replace(
                     wall, edition=edition, factored_axial=case.actions.p,
                     factored_moment=abs(case.actions.m), factored_shear=abs(case.actions.v),
-                    dead_load_compression=pd, pd_basis=pd_basis, earthquake_case=case.earthquake_case,
+                    dead_load_compression=pd, pd_basis=pd_basis,
                     uncracked_area_fraction=None if stale else supplement.uncracked_area_fraction,
                     uncracked_area_confirmed=False if stale else supplement.uncracked_area_confirmed,
                     stack_vertical_shear=None if stack is None else abs(stack),
@@ -682,8 +685,12 @@ _FLAG_TEXT = {"true": True, "false": False}
 def _flag(value: object, label: str, default: bool) -> bool:
     """Strict boolean of an editor column (G9, L-5): bool or numpy.bool_, the
     numbers 0 / 1, or the text 'true' / 'false' (any case); blank uses the
-    default. Anything else raises ValueError instead of falling back silently."""
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+    default. Blank is None, NaN, pandas.NA (a nullable-boolean column) or empty /
+    whitespace text (G9 review). Anything else raises ValueError instead of
+    falling back silently."""
+    if (value is None or type(value).__name__ == "NAType"
+            or (isinstance(value, numbers.Real) and not isinstance(value, bool) and math.isnan(value))
+            or (isinstance(value, str) and not value.strip())):
         return default
     if isinstance(value, bool) or type(value).__name__ in ("bool_", "bool"):
         return bool(value)

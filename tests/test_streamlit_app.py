@@ -940,6 +940,18 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(statuses["Seismic limitation on unreinforced masonry"], "PASS")
             self.assertEqual(statuses["Unreinforced shear wall not combined with reinforced shear walls"], "PASS")
             self.assertEqual(statuses["URM seismic permission"], "PASS")
+        # G9 review: declared part of the SFRS, type Unreinforced (NBC Table 4.1.8.9, Rd = 1.0). Clause 16 / 17
+        # asks of it only 16.1.2 / 17.1.2 and 16.2 / 17.2 (16.3-16.11 / 17.3-17.11 are for reinforced masonry),
+        # all checked: no banner and no UNSUPPORTED item (17d7691: Seismic provisions not evaluated UNSUPPORTED).
+        self.declare_seismic("Part of the SFRS (seismic force-resisting system)", "Unreinforced", hazard=0.20,
+                             category="SC2")
+        self.assertFalse(self.banner())
+        for number, statuses in zip(("16", "17"), self.statuses()):
+            self.assertNotIn("Seismic provisions not evaluated", statuses.index)
+            self.assertNotIn("UNSUPPORTED", set(statuses))
+            self.assertEqual(statuses[f"Clause {number} provisions for an unreinforced SFRS wall"], "INFO")
+            self.assertEqual(statuses["URM seismic permission"], "PASS")
+            self.assertEqual(statuses["Unreinforced shear wall not combined with reinforced shear walls"], "PASS")
 
     def test_construction_confirmations_reach_their_items(self):
         """G9 (A11, ERV-4, ER-13). S304-14 12.5.2.2 (PDF p104) / S304:24 13.5.2.2 (PDF p121): non-contact

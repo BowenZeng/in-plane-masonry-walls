@@ -461,12 +461,15 @@ def _seismic_form(wall: engine.WallInput) -> None:
             system = pick(columns[0], "Seismic force-resisting system (SFRS)", SEISMIC_SYSTEMS, "system",
                           "Whether this wall is part of the SFRS. Not declared: the Clause 16 / 17 SFRS item is "
                           "INCOMPLETE. An SFRS wall of conventional construction (Rd = 1.5) gets the 16.5.2 / 17.5.2 "
-                          "spacing and a confirmation for the other SFRS rules; other SFRS walls are a coverage gap "
-                          "(not implemented). The hazard-driven minimum steel applies either way.")
+                          "spacing and a confirmation for the other SFRS rules; other reinforced SFRS walls are a "
+                          "coverage gap (not implemented). An unreinforced SFRS wall needs only 16.1.2 / 17.1.2 and "
+                          "16.2 / 17.2, which are checked. The hazard-driven minimum steel applies either way.")
             sfrs_type = pick(columns[1], "SFRS wall type", SFRS_TYPES, "sfrs_type",
                              "Required for an SFRS wall. Conventional construction (Rd = 1.5, reinforced walls) is "
-                             "checked for 16.5.2 / 17.5.2; moderately ductile, ductile, unreinforced and other SFRS walls "
-                             "are not evaluated.")
+                             "checked for 16.5.2 / 17.5.2. Unreinforced (Rd = 1.0, NBC Table 4.1.8.9): Clause 16 / 17 "
+                             "asks only 16.1.2 / 17.1.2 (running bond) and 16.2 / 17.2 (hazard limit, not combined "
+                             "with reinforced walls), which are checked; 16.3-16.11 / 17.3-17.11 are for reinforced "
+                             "masonry. Moderately ductile, ductile and other SFRS walls are not evaluated.")
             role = pick(columns[0], "Shear-wall role", ROLE_OPTIONS, "wall_role",
                         "S304-14 10.12 / S304:24 11.12: infill shear walls are not evaluated (UNSUPPORTED). "
                         "Not declared: the role item is INCOMPLETE.")
@@ -557,9 +560,11 @@ def _seismic_banner(container, wall: engine.WallInput) -> None:
             "basis is INCOMPLETE.")
     record = _seismic_record()
     reasons = []
+    # G9 review: an unreinforced SFRS wall needs only 16.1.2 / 17.1.2 and 16.2 / 17.2, which are checked,
+    # so it opens no banner once declared.
     if wall.sfrs_wall is None:
         reasons.append("the SFRS declaration of the wall is missing")
-    elif wall.sfrs_wall and not wall.seismic_conventional_construction:
+    elif wall.sfrs_wall and not wall.seismic_conventional_construction and wall.wall_type != "Unreinforced masonry":
         sfrs_type = record["sfrs_type"]
         reasons.append("the wall is declared part of the SFRS"
                        + (f" ({sfrs_type.lower()})" if sfrs_type != UNDECLARED else " (type not declared)"))

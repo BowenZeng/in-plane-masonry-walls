@@ -221,6 +221,14 @@ class BatchTests(unittest.TestCase):
         blank = lc.factored_cases_from_rows([row(**{lc.EQ_COLUMN: None, "Enabled": math.nan})],
                                             section="Base", load_basis="Analysis")[0]
         self.assertEqual((blank.error, blank.earthquake_case, blank.enabled), ("", False, True))
+        # G9 review: empty or whitespace text and pandas.NA (a nullable-boolean editor column) are blank
+        # too, as the docstring says (17d7691 made those rows INVALID).
+        import pandas as pd
+        for value in ("", "   ", pd.NA, np.float32("nan")):
+            with self.subTest(blank=value):
+                blank = lc.factored_cases_from_rows([row(**{lc.EQ_COLUMN: value, "Enabled": value})],
+                                                    section="Base", load_basis="Analysis")[0]
+                self.assertEqual((blank.error, blank.earthquake_case, blank.enabled), ("", False, True))
         for value in (2, -1, 0.5, "yes", "1", [], math.inf):
             for column in (lc.EQ_COLUMN, "Enabled"):
                 with self.subTest(value=value, column=column):

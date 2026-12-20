@@ -155,16 +155,19 @@ class SeismicHazardBasis(unittest.TestCase):
             for check_id in (RHO_V, RHO_H, TOTAL, V_SPACING, H_SPACING, PANEL_BARS, SFRS, GATE):
                 self.assertFalse(has(result, check_id), check_id)
 
-    def test_earthquake_flag_neither_adds_nor_removes_seismic_items(self):
-        # L-3, M-1, UI M-2: a non-SFRS wall above the threshold gets the minimum steel with or without an
-        # earthquake factor on the case; below it, an E row adds nothing.
+    def test_earthquake_flag_is_not_a_wall_input(self):
+        # L-3, M-1, UI M-2: the earthquake flag is a label of the load case (load_combinations.LoadCase), not
+        # a wall input: the G9 review removed the unread WallInput.earthquake_case. The seismic items follow
+        # the hazard alone; a non-SFRS wall above the threshold gets the minimum steel, below it nothing but
+        # the basis (the E-row / W-row comparison is test_direct_rows_declare_the_earthquake_case).
         for edition in EDITIONS:
-            for flag in (False, True):
-                high = calculate_wall(seismic(edition, earthquake_case=flag))
-                self.assertEqual(status(high, RHO_H), "BLOCKED")
-                self.assertFalse(has(high, GATE))
-                low = calculate_wall(seismic(edition, high=False, earthquake_case=flag))
-                self.assertEqual([c.check_id for c in low.checks if c.check_id in SEISMIC_IDS], [BASIS])
+            with self.assertRaises(TypeError):
+                WallInput(edition=edition, earthquake_case=True)
+            high = calculate_wall(seismic(edition))
+            self.assertEqual(status(high, RHO_H), "BLOCKED")
+            self.assertFalse(has(high, GATE))
+            low = calculate_wall(seismic(edition, high=False))
+            self.assertEqual([c.check_id for c in low.checks if c.check_id in SEISMIC_IDS], [BASIS])
 
     def test_minimum_applies_to_both_shear_wall_roles(self):
         # ER-1: 16.4.5.1 / 17.4.5.1 are headed "Loadbearing walls, including shear walls": a non-loadbearing
@@ -196,6 +199,40 @@ class SeismicHazardBasis(unittest.TestCase):
                             {"sfrs_wall": True, "wall_type": "Unreinforced masonry", "bar_count": 0}):
                 with self.subTest(changes=changes), self.assertRaises(CalculationError):
                     calculate_wall(seismic(edition, seismic_conventional_construction=True, **changes))
+
+    def test_unreinforced_sfrs_wall_at_low_hazard_is_fully_checked(self):
+        # G9 review (ER-8 for URM): Clause 16 / 17 asks of an unreinforced SFRS wall only 16.1.2 / 17.1.2
+        # (running bond) and 16.2 / 17.2 (S304-14 PDF p114-115; S304:24 PDF p132); 16.3-16.11 / 17.3-17.11
+        # are headed "General seismic provisions for reinforced masonry" (S304-14 PDF p115; S304:24 PDF p133).
+        # NBC 2025 Table 4.1.8.9: unreinforced masonry SFRS, Rd = Ro = 1.0, 30 m in SC1, 15 m in SC2, NP in
+        # SC3 / SC4. Hollow 3000 x 3000 x 190, SFRS, IEFaSa(0.2) = 0.20 / SC2, both ticks: no UNSUPPORTED
+        # item in either edition (17d7691: ip.seismic_provisions_not_evaluated UNSUPPORTED).
+        for edition in EDITIONS:
+            number = "16" if edition == "S304-14" else "17"
+            wall = WallInput(edition=edition, wall_type="Unreinforced masonry", bar_count=0, length=3000.0,
+                             height=3000.0, factored_axial=200.0, factored_moment=10.0, factored_shear=10.0,
+                             sfrs_wall=True, urm_seismic_permitted=True, urm_not_combined_confirmed=True,
+                             **hazard(edition, False))
+            result = calculate_wall(wall)
+            statuses = {c.check_id: status(result, c.check_id) for c in result.checks}
+            self.assertNotIn("UNSUPPORTED", statuses.values())
+            self.assertFalse(has(result, GATE))
+            for check_id in (BASIS, URM_LIMIT, "ip.urm_seismic_permission", "ip.urm_not_combined"):
+                self.assertEqual(statuses[check_id], "PASS", check_id)
+            scope = check_by_id(result, "ip.seismic_urm_sfrs_scope")
+            self.assertEqual((statuses[scope.check_id], scope.kind, scope.clause), ("INFO", "info", f"{number}.1.2; {number}.2"))
+            self.assertIn(f"{number}.3-{number}.11 are the provisions for reinforced masonry", scope.detail)
+            # A reinforced SFRS wall other than conventional construction stays UNSUPPORTED.
+            self.assertEqual(status(calculate_wall(seismic(edition, high=False, sfrs_wall=True)), GATE), "UNSUPPORTED")
+            # Undeclared: INCOMPLETE, and the unreinforced text names no reinforced-masonry provision.
+            undeclared = calculate_wall(replace(wall, sfrs_wall=None))
+            self.assertEqual(status(undeclared, GATE), "INCOMPLETE")
+            self.assertNotIn("grade of reinforcement", detail(undeclared, GATE))
+            self.assertIn(f"{number}.1.2 (running bond)", detail(undeclared, GATE))
+            self.assertFalse(has(undeclared, "ip.seismic_urm_sfrs_scope"))
+            # Not part of the SFRS: no scope item; above the threshold the hazard limit fails the wall.
+            self.assertFalse(has(calculate_wall(replace(wall, sfrs_wall=False)), "ip.seismic_urm_sfrs_scope"))
+            self.assertEqual(status(calculate_wall(replace(wall, **hazard(edition, True))), URM_LIMIT), "BLOCKED")
 
     def test_verified_4_1_8_1_exemption_replaces_the_clause_items(self):
         # NBC 4.1.8.1.(15): structures designed to 4.1.8.1 need not comply with the seismic requirements of
@@ -240,6 +277,15 @@ class SeismicMinimumReinforcement(unittest.TestCase):
             # 16.4.5.4 (b) / 17.4.5.4 b): bond beams only, s <= 1200 mm.
             at_1400 = calculate_wall(seismic(edition, horizontal_reinforcement_spacing=1400.0, **BOND_BEAM_15M))
             self.assertEqual(status(at_1400, H_SPACING), "BLOCKED")
+
+    def test_horizontal_spacing_text_names_the_edition_shear_clause(self):
+        # G9 review: S304-14 16.4.5.4 (PDF p117) reads "Except as required for shear reinforcement in Clause
+        # 10.15.1.4"; S304:24 17.4.5.4 (PDF p136) names 11.15.1.4.
+        for edition, own, other in (("S304-14", "10.15.1.4", "11.15.1.4"), ("S304:24", "11.15.1.4", "10.15.1.4")):
+            text = detail(calculate_wall(seismic(edition, horizontal_reinforcement_spacing=1000.0, **BOND_BEAM_15M)),
+                          H_SPACING)
+            self.assertIn(f"The {own} shear spacing still applies where the steel is required for shear.", text)
+            self.assertNotIn(other, text)
 
     def test_minimum_ratio_boundaries(self):
         for edition in EDITIONS:
