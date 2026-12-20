@@ -86,7 +86,7 @@ def main() -> None:
         Case("smooth-base-sliding", complete_wall(sliding_friction=0.7, factored_shear=100.0)),
         Case("between-course-sliding", complete_wall(sliding_plane="Between masonry courses", uncracked_area_fraction=0.5, factored_shear=100.0)),
         Case("stack-pattern", complete_wall(bond_pattern="Stack pattern", factored_shear=20.0, stack_joint_area=1000.0, stack_vertical_shear=100.0)),
-        Case("joint-reinforcement", complete_wall(horizontal_reinforcement_type="Joint reinforcement", horizontal_reinforcement_area=21.0, horizontal_reinforcement_spacing=200.0, factored_shear=150.0)),
+        Case("joint-reinforcement", complete_wall(horizontal_reinforcement_type="Joint reinforcement", horizontal_reinforcement_area=21.0, horizontal_reinforcement_spacing=200.0, factored_shear=150.0, provided_wire_lap=400.0)),
         Case("bad-development", complete_wall(available_vertical_development=100.0), True),
         Case("bad-vertical-spacing", complete_wall(length=10_000.0, height=10_000.0, bar_count=2), True),
         # F-080: bond-beam anchorage is the declared bond_beam_anchorage; F-066: Vf = 300 kN needs the

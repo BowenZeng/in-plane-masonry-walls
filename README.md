@@ -65,9 +65,11 @@ follows hw only while it equals hw (base section), and is reduced to hw with a
 notice; the face-shell and clear-cell reference values follow the unit
 thickness only until edited. Declarations the engine needs (bond-beam end
 anchorage, bars per bond beam and their clear spacing, bond-beam courses above
-the section, joint-reinforcement f'gr in Type N mortar, distributed flexural
+the section, joint-reinforcement f'gr in Type N mortar, joint-wire splice lap,
+tie legs perpendicular to t through a compression lap, distributed flexural
 reinforcement, grout type, lap length, S304:24 minimum face shell) start blank:
-blank means not declared and gives no credit.
+blank means not declared and gives no credit (an unentered tie-leg count only
+withholds the 0.83 compression-lap factor).
 
 Bond-beam course elevations are bottoms of courses measured above the checked
 IP section. Duplicate or overlapping courses are rejected; touching courses

@@ -694,11 +694,15 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
                               check(undeclared, "Stack-pattern head-joint reinforcement").detail)
 
     def test_stack_wire_at_400_passes_and_at_500_is_blocked(self):
+        # G6 (A10): head-joint wire is continuous only with a Class B lap (7.10.4 / 8.10.4 with
+        # 10.15.3 / 11.15.3, 12.5.4.2 / 13.5.4.2): 3.65 mm deformed wire, ld = 300 mm (floor),
+        # lap = max(300, 1.3 x 300) = 390 mm; 400 mm entered.
         wire = self.stack(
             horizontal_reinforcement_type="Joint reinforcement",
             horizontal_reinforcement_area=21.0,
             horizontal_reinforcement_spacing=400.0,
             bond_beam_anchorage=None,
+            provided_wire_lap=400.0,
         )
         for edition in ("S304-14", "S304:24"):
             with self.subTest(edition=edition):

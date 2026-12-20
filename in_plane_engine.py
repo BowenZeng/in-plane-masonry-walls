@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import math
-from typing import Literal
+from typing import Callable, Literal
 
 
 Edition = Literal["S304-14", "S304:24"]
@@ -70,11 +70,18 @@ HOOK_ANCHORED_BAR_SIZES = ("10M", "15M")
 # Table route of S304-14 12.4.2.4 / S304:24 13.4.2.4 (Table 10): coefficient for
 # walls whose bars being developed have a clear spacing of at least 2 db; 0.6
 # for other cases. Preconditions: clear cover >= db, clear spacing >= 1.4 db.
+# Read on the page (G6, P2): S304-14 table in 12.4.2.4, PDF p99 (0.45 / 0.6);
+# S304:24 Table 10, PDF p153, printed p147 (0.4 / 0.6).
 TABLE_LD_COEFFICIENT = {"S304-14": 0.45, "S304:24": 0.4}
 TABLE_LD_OTHER_CASES = 0.6
 # f'gr for wire in Type S mortar (S304-14 12.4.1.3; S304:24 13.4.1.3); Type N
 # mortar needs a declared joint_reinforcement_fgr.
 JOINT_WIRE_MORTAR_FGR = 10.0
+# Yield strength of reinforcing wire (G6, A9, ER-2, ND-M2): "as specified in CSA
+# G30.3", whose minimum yield strength is 485 MPa (Note to S304-14 5.5, PDF p47;
+# S304:24 6.5, PDF p54). A larger design value is a failed check; a smaller one
+# is conservative and accepted. Bond-beam bars are limited to 400 MPa (_validate).
+WIRE_FY_G30_3 = 485.0
 # Clause 16 / 17 provisions the engine does not evaluate (register I-22).
 SEISMIC_PROVISIONS = {
     "S304-14": ("running bond 16.1.2; weldable reinforcement 16.4.1; minimum seismic reinforcement 16.4.5.1; "
@@ -146,8 +153,11 @@ INTERPRETATIONS = {
                       "clear cover to that same physical surface, with the separate 2s/3 limit on dcs; "
                       "the 12.4.2.4 / 13.4.2.4 table route offered; 12.4.2.3 with sqrt(f'gr); "
                       "unreinforced-wall base dowels (G4, B3): one per grouted cell, end distance and 2s/3 not "
-                      "limiting, equation route only (dowel spacing not entered)",
-                      "P", "none", "F-038, F-053, F-141"),
+                      "limiting, equation route only (dowel spacing not entered); G6: the epoxy k2 cover is taken "
+                      "to the same surface as dcs for vertical and bond-beam bars (A7, ER-3); two or more bars in a "
+                      "bond beam form a centred group, the outer bar (n - 1) pitch / 2 nearer the surface (ERV-2); "
+                      "joint wire on the face shells, dcs = min(tf/2, 2(t - tf)/3) with the table route (A10, P2)",
+                      "P", "none", "F-038, F-053, F-141, A7, A10, ERV-2"),
     "I-13": _register("Bars developed over less than ld",
                       "proportional kdev in Mr, Tr and the S304:24 dowel force; S304-14 dowels all-or-nothing; "
                       "the same rule for unreinforced-wall base dowels (G4, B3)",
@@ -159,8 +169,10 @@ INTERPRETATIONS = {
     "I-15": _register("Undeclared grout type under 'lower of'",
                       "candidate ga 1.4 bounded by the simplified route; forced general route INCOMPLETE", "policy",
                       "as stated; the General method raises", "F-034"),
-    "I-16": _register("k1 for bond-beam bars", "declared horizontal_top_bar", "declaration",
-                      "required when bond beams are entered", "F-037"),
+    "I-16": _register("k1 for bond-beam bars",
+                      "declared horizontal_top_bar: True 1.3, False 1.0; not declared (None) uses 1.3 and the text "
+                      "says 'not declared' (G6, UI-6)", "declaration",
+                      "k1 text printed only for bond beams", "F-037, UI-6"),
     "I-17": _register("Horizontal steel beyond the spacing limit; spacing items where no shear steel is needed; "
                       "end anchorage of horizontal shear steel",
                       "not credited; items not applicable when Vf <= Vr(Av = 0); reinforced walls only: "
@@ -171,8 +183,10 @@ INTERPRETATIONS = {
                       "standard hook of 90 degrees or more or mechanical anchorage (S304-14 16.7.6 / 16.8.5.4; "
                       "S304:24 11.10.2.1 with 17.7.5; textbook 7.4.2), no straight ld in addition in running bond; "
                       "joint wire needs none (10.15.3 / 11.15.3); 12.4.11.2 / 13.4.11.2 read as the beam stirrup "
-                      "rule (11.3.2.2) and shown as information",
-                      "C + P", "none", "F-046, F-066, F-080, B1, ERV-1"),
+                      "rule (11.3.2.2) and shown as information; joint wire (G6, A10, ER-2, reverses PR #1's "
+                      "reliance on the continuity tick for the lap): credited only with an entered Class B lap "
+                      "max(300, 1.3 ld), smooth wire ld doubled (12.4.2.2 / 13.4.2.2), wire fy <= 485 MPa (5.5 / 6.5)",
+                      "C + P", "none", "F-046, F-066, F-080, B1, ERV-1, A9, A10"),
     "I-18": _register("Minimum vertical steel for s <= 4t",
                       "total As >= 0.00125 t lw, as printed (S304-14 10.15.1.1, PDF p84; S304:24 11.15.1.1, "
                       "PDF p101); the end-bar tributary rule 0.00125 t min(e + s/2, 4t) is removed (G5, ND-6: "
@@ -313,6 +327,11 @@ class WallInput:
     tie_arrangement_confirmed: bool = False
     tie_diameter: float = 3.65
     tie_spacing: float = 200.0
+    # Number of tie legs perpendicular to t through a compression lap (G6, A8,
+    # ER-10): S304-14 12.5.5.4 (PDF p105) / S304:24 13.5.5.4 (PDF p123) allow
+    # 0.83 x the 12.5.5.1 / 13.5.5.1 lap where those legs give at least 0.0015 t s.
+    # None = not entered: the factor is not applied.
+    tie_legs_perpendicular_to_t: int | None = None
     horizontal_reinforcement_type: str = "None"
     horizontal_bar_size: str = "10M"
     horizontal_reinforcement_area: float = 0.0
@@ -324,7 +343,10 @@ class WallInput:
     # saved inputs and case records still load.
     horizontal_anchorage_confirmed: bool = False
     horizontal_continuity_confirmed: bool = False
-    horizontal_top_bar: bool = False
+    # Bar-location factor k1 of the bond-beam bars (12.4.2.5(a) / 13.4.2.5 a)):
+    # True = more than 300 mm of fresh grout below (1.3); False = 300 mm or less
+    # (1.0); None = not declared, 1.3 is used and the text says so (UI-6).
+    horizontal_top_bar: bool | None = False
     # Bond-beam declarations (None = not declared; no credit without them):
     # end anchorage "standard_hook" (90 degrees or more, any size; ERV-1) or
     # "mechanical" (F-080);
@@ -396,7 +418,10 @@ class WallInput:
     # Required for reinforced walls and bond beams; it is one cell with the
     # grouted-cell width and lies inside the hollow core t - 2 tf.
     least_clear_cell_dimension: float | None = None
+    # Coating factor k2 (12.4.2.5(b) / 13.4.2.5 b)): vertical bars and
+    # unreinforced-wall base dowels; bond-beam bars separately (G6, A7, ER-3).
     epoxy_coated_vertical_bars: bool = False
+    epoxy_coated_horizontal_bars: bool = False
     available_vertical_development: float = 1200.0
     available_horizontal_development: float = 600.0
     splice_present: bool = False
@@ -406,6 +431,15 @@ class WallInput:
     vertical_bars_continuous: bool = True
     available_termination_extension: float = 5000.0
     joint_wire_diameter: float = 3.65
+    # Joint wire (G6, A10, ER-2): deformed (knurled) wire, or smooth wire with
+    # 2.0 x the deformed-wire ld (S304-14 12.4.2.2, PDF p99; S304:24 13.4.2.2,
+    # PDF p115; hot-dip galvanized wire counts as deformed only if tests show
+    # it, Note to 12.4.2.1 / 13.4.2.1). provided_wire_lap: the lap of the wire
+    # splices in mm; wire counts as horizontal reinforcement only with a Class B
+    # lap, max(300 mm, 1.3 ld) (10.15.3 / 11.15.3; 12.5.4.2 / 13.5.4.2). None =
+    # not entered: the lap item is INCOMPLETE and the wire is not credited.
+    joint_wire_deformed: bool = True
+    provided_wire_lap: float | None = None
     mortar_joint_thickness: float = 10.0
     base_connection_confirmed: bool = False
     top_connection_confirmed: bool = False
@@ -569,6 +603,21 @@ class DetailingResult:
     vertical_development_basis: str = ""
     horizontal_development_basis: str = ""
     lap_basis: str = ""
+    # G6 (A8, ER-10). vertical_development_required stays the tension ld (it
+    # sets kdev); vertical_tension_development repeats it. The compression
+    # values are None unless tied compression steel is credited: ld in
+    # compression (12.4.3 / 13.4.3) and the compression lap (12.5.5.1 /
+    # 13.5.5.1, x 0.83 when compression_lap_confined, 12.5.5.4 / 13.5.5.4).
+    # lap_required above is the larger of the tension and compression laps.
+    vertical_tension_development: float | None = None
+    vertical_compression_development: float | None = None
+    tension_lap_required: float | None = None
+    compression_lap_required: float | None = None
+    compression_lap_confined: bool | None = None
+    # G6 (A10, ER-2): joint-wire ld (smooth wire doubled) and its Class B lap
+    # max(300, 1.3 ld); None without joint wire or without a mortar f'gr.
+    joint_wire_development: float | None = None
+    joint_wire_lap_required: float | None = None
 
 
 @dataclass(frozen=True)
@@ -816,6 +865,22 @@ def _validate(wall: WallInput) -> None:
         not math.isfinite(wall.provided_lap_length) or wall.provided_lap_length <= 0.0
     ):
         raise CalculationError("Provided lap length must be positive and finite.")
+    if wall.provided_wire_lap is not None and (
+        isinstance(wall.provided_wire_lap, bool) or not isinstance(wall.provided_wire_lap, (int, float))
+        or not math.isfinite(wall.provided_wire_lap) or wall.provided_wire_lap <= 0.0
+    ):
+        raise CalculationError("Provided joint-wire lap length must be positive and finite.")
+    for name, value in (("Epoxy coating of the vertical bars", wall.epoxy_coated_vertical_bars),
+                        ("Epoxy coating of the bond-beam bars", wall.epoxy_coated_horizontal_bars),
+                        ("Deformed joint wire", wall.joint_wire_deformed)):
+        if type(value) is not bool:
+            raise CalculationError(f"{name} must be True or False.")
+    if wall.horizontal_top_bar is not None and type(wall.horizontal_top_bar) is not bool:
+        raise CalculationError("Fresh grout below the bond-beam bars (horizontal_top_bar) must be true, false or "
+                               "not declared.")
+    legs = wall.tie_legs_perpendicular_to_t
+    if legs is not None and (type(legs) is not int or legs < 0):
+        raise CalculationError("The number of tie legs perpendicular to t must be a non-negative integer.")
     if wall.sliding_plane not in ("Base/support joint", "Between masonry courses"):
         raise CalculationError("Choose a supported sliding plane.")
     if wall.wall_type not in (
@@ -1367,9 +1432,11 @@ def _ld(
     k1: float,
     k2: float,
     k3: float,
+    factor_text: str = "",
 ) -> DevelopmentLength:
     """ld = max(min(equation, table), 300 mm), Ktr = 0 (Av alone does not
-    establish Atr or n across a bond-splitting plane)."""
+    establish Atr or n across a bond-splitting plane). factor_text: the basis
+    of k1 / k2, printed after the factors."""
     k12 = min(k1 * k2, 1.7)
     term = min(dcs, 2.5 * diameter)
     formula = 1.15 * k12 * k3 * fy * area / (term * math.sqrt(fgr))
@@ -1388,8 +1455,31 @@ def _ld(
     length = max(formula if table is None else min(formula, table), 300.0)
     basis = (f"ld = max(min(1.15 k1k2k3 fy Ab / ((dcs + Ktr) sqrt(f'gr)) = {formula:.1f} mm, {table_text}), 300) "
              f"= {length:.1f} mm; dcs = {dcs:.2f} mm ({dcs_text}); (dcs + Ktr) = {term:.2f} mm (Ktr = 0, cap 2.5 db); "
-             f"k1 = {k1:g}, k2 = {k2:g}, k3 = {k3:g}; f'gr = {fgr:g} MPa")
+             f"k1 = {k1:g}, k2 = {k2:g}, k3 = {k3:g}" + (f" ({factor_text})" if factor_text else "")
+             + (f", k1 k2 = {k12:g} (capped at 1.7)" if k1 * k2 > 1.7 + 1.0e-12 else "")
+             + f"; f'gr = {fgr:g} MPa")
     return DevelopmentLength(length, formula, table, dcs, basis)
+
+
+def _coating_factor(epoxy: bool, cover: float | None, clear_spacing: float | None,
+                    diameter: float) -> tuple[float, str]:
+    """(k2, text): S304-14 12.4.2.5(b) (PDF p100) / S304:24 13.4.2.5 b) (PDF p116).
+
+    1.5 for epoxy-coated reinforcement with clear cover < 3 db or clear spacing
+    between the bars being developed < 6 db; 1.2 for other epoxy-coated
+    reinforcement; 1.0 uncoated. Cover or spacing unknown: 1.5. The cover is
+    taken to the same surface as dcs (register I-12)."""
+    if not epoxy:
+        return 1.0, ""
+    if cover is None or clear_spacing is None:
+        return 1.5, "epoxy coated; clear cover or spacing not known: k2 = 1.5"
+    if cover < 3.0 * diameter - 1.0e-9:
+        return 1.5, f"epoxy coated, clear cover {cover:.1f} mm < 3 db = {3.0 * diameter:.1f} mm: k2 = 1.5"
+    if clear_spacing < 6.0 * diameter - 1.0e-9:
+        return 1.5, (f"epoxy coated, clear spacing {clear_spacing:.1f} mm < 6 db = {6.0 * diameter:.1f} mm: "
+                     "k2 = 1.5")
+    return 1.2, (f"epoxy coated, clear cover {cover:.1f} mm >= 3 db and clear spacing {clear_spacing:.1f} mm "
+                 ">= 6 db: k2 = 1.2")
 
 
 def _urm_dowels_entered(wall: WallInput) -> bool:
@@ -1421,10 +1511,10 @@ def _urm_dowel_ld(wall: WallInput) -> DevelopmentLength:
                 "t/2); unreinforced-wall base dowels, one per grouted cell (positions not entered: end distance and "
                 "2s/3 not limiting; provisional, register I-12)")
     # k2 for epoxy-coated dowels: the clear spacing is not known, so 1.5.
-    k2 = 1.5 if wall.epoxy_coated_vertical_bars else 1.0
+    k2, k2_text = _coating_factor(wall.epoxy_coated_vertical_bars, cover, None, diameter)
     k3 = 1.0 if wall.bar_size == "25M" else 0.8
     return _ld(wall, area=area, diameter=diameter, fy=wall.fy, fgr=wall.in_situ_grout_strength, dcs=dcs,
-               dcs_text=text, clear_cover=cover, clear_spacing=None, k1=1.0, k2=k2, k3=k3)
+               dcs_text=text, clear_cover=cover, clear_spacing=None, k1=1.0, k2=k2, k3=k3, factor_text=k2_text)
 
 
 def _vertical_ld(wall: WallInput, section: SectionProperties) -> DevelopmentLength | None:
@@ -1450,12 +1540,26 @@ def _vertical_ld(wall: WallInput, section: SectionProperties) -> DevelopmentLeng
                 "t/2, e, 2s/3); clear cover to the nearest of those physical surfaces "
                 "(provisional, register I-12)")
     clear_spacing = spacing - diameter
-    k2 = 1.0
-    if wall.epoxy_coated_vertical_bars:
-        k2 = 1.5 if cover < 3.0 * diameter or clear_spacing < 6.0 * diameter else 1.2
+    k2, k2_text = _coating_factor(wall.epoxy_coated_vertical_bars, cover, clear_spacing, diameter)
     k3 = 1.0 if wall.bar_size == "25M" else 0.8
     return _ld(wall, area=area, diameter=diameter, fy=wall.fy, fgr=wall.in_situ_grout_strength, dcs=dcs,
-               dcs_text=text, clear_cover=cover, clear_spacing=clear_spacing, k1=1.0, k2=k2, k3=k3)
+               dcs_text=text, clear_cover=cover, clear_spacing=clear_spacing, k1=1.0, k2=k2, k3=k3,
+               factor_text=k2_text)
+
+
+def _bond_beam_group(wall: WallInput) -> tuple[float, float | None]:
+    """(offset of the outer bars from the wall centreline, width of the bar group) in mm (ERV-2).
+
+    Two or more bars in one bond beam sit side by side across the thickness at
+    their declared c/c pitch, the group centred in the wall: the outer bars are
+    (n - 1) pitch / 2 off the centreline, and the group is (n - 1) pitch + db
+    wide. One bar, or an undeclared layout: (0, None)."""
+    count, clear = wall.bars_per_bond_beam, wall.bond_beam_bar_clear_spacing
+    if wall.horizontal_reinforcement_type != "Bond beam bars" or count is None or count < 2 or clear is None:
+        return 0.0, None
+    diameter = BAR_PROPERTIES[wall.horizontal_bar_size][1]
+    pitch = clear + diameter
+    return (count - 1) * pitch / 2.0, (count - 1) * pitch + diameter
 
 
 def _bond_beam_layout(wall: WallInput) -> tuple[int | None, float | None, str]:
@@ -1464,7 +1568,8 @@ def _bond_beam_layout(wall: WallInput) -> tuple[int | None, float | None, str]:
     One bar per level develops against the level pitch; two or more bars in
     one bond beam develop against their own c/c spacing inside the beam
     (dcs(b) = 2/3 of it). Course spacing is never used as bar spacing for 2+
-    bars; without the declaration the spacing is None (not credited).
+    bars; without the declaration the spacing is None (not credited). A bar
+    group wider than the least clear cell does not fit (ERV-2): None.
     """
     area, diameter = BAR_PROPERTIES[wall.horizontal_bar_size]
     count = wall.bars_per_bond_beam
@@ -1479,8 +1584,15 @@ def _bond_beam_layout(wall: WallInput) -> tuple[int | None, float | None, str]:
         return count, None, (f"{count} bars per bond beam and their clear spacing inside the beam not declared "
                              "(bond_beam_bar_clear_spacing)")
     pitch = wall.bond_beam_bar_clear_spacing + diameter
+    offset, width = _bond_beam_group(wall)
+    cell = wall.least_clear_cell_dimension
+    if width is not None and cell is not None and width > cell + 1.0e-9:
+        return count, None, (f"{count} bars per bond beam at {pitch:.1f} mm c/c: the bar group (n - 1) pitch + db = "
+                             f"{width:.1f} mm is wider than the least clear cell {cell:.1f} mm, so the bars do not fit "
+                             "(ERV-2)")
     return count, pitch, (f"{count} bars per bond beam at {pitch:.1f} mm c/c (clear spacing "
-                          f"{wall.bond_beam_bar_clear_spacing:g} mm + db); bars taken as centred in the wall")
+                          f"{wall.bond_beam_bar_clear_spacing:g} mm + db); the group is centred in the wall, outer "
+                          f"bars {offset:.1f} mm off the centreline (ERV-2)")
 
 
 def _bond_beam_ld(wall: WallInput) -> DevelopmentLength | None:
@@ -1490,20 +1602,28 @@ def _bond_beam_ld(wall: WallInput) -> DevelopmentLength | None:
     if spacing is None:
         return None
     area, diameter = BAR_PROPERTIES[wall.horizontal_bar_size]
+    # ERV-2: an outer bar of a group sits (n - 1) pitch / 2 off the centreline,
+    # that much closer to the masonry surface than a centred bar (0 for one bar).
+    offset, _ = _bond_beam_group(wall)
     if wall.edition == "S304:24":
-        dcs = min(wall.thickness / 2.0, 2.0 * spacing / 3.0)
-        cover = wall.thickness / 2.0 - diameter / 2.0
-        text = f"S304:24 3.1: outside masonry surface t/2 and 2s/3; {layout} (register I-12)"
+        face = wall.thickness / 2.0 - offset
+        dcs = min(face, 2.0 * spacing / 3.0)
+        cover = face - diameter / 2.0
+        text = (f"S304:24 3.1: outside masonry surface, t/2 - {offset:g} mm for the outer bar, and 2s/3; {layout}; "
+                "clear cover to the same surface (register I-12)")
     else:
         cell = wall.least_clear_cell_dimension
-        dcs = min(cell / 2.0, wall.thickness / 2.0, 2.0 * spacing / 3.0)
-        cover = (cell - diameter) / 2.0
-        text = (f"S304-14 grouted-cell wall reading: min(least clear cell / 2, t/2, 2s/3); {layout} "
-                "(provisional, register I-12)")
-    k1 = 1.3 if wall.horizontal_top_bar else 1.0
+        face = min(cell / 2.0, wall.thickness / 2.0) - offset
+        dcs = min(face, 2.0 * spacing / 3.0)
+        cover = face - diameter / 2.0
+        text = (f"S304-14 grouted-cell wall reading: min(least clear cell / 2, t/2) - {offset:g} mm for the outer bar, "
+                f"and 2s/3; {layout}; clear cover to the same surface (provisional, register I-12)")
+    k1 = 1.0 if wall.horizontal_top_bar is False else 1.3
+    k2, k2_text = _coating_factor(wall.epoxy_coated_horizontal_bars, cover, spacing - diameter, diameter)
     k3 = 1.0 if wall.horizontal_bar_size == "25M" else 0.8
     return _ld(wall, area=area, diameter=diameter, fy=wall.horizontal_fy, fgr=wall.in_situ_grout_strength, dcs=dcs,
-               dcs_text=text, clear_cover=cover, clear_spacing=spacing - diameter, k1=k1, k2=1.0, k3=k3)
+               dcs_text=text, clear_cover=cover, clear_spacing=spacing - diameter, k1=k1, k2=k2, k3=k3,
+               factor_text=k2_text)
 
 
 def _joint_wire_fgr(wall: WallInput) -> float | None:
@@ -1512,8 +1632,20 @@ def _joint_wire_fgr(wall: WallInput) -> float | None:
 
 
 def _joint_wire_ld(wall: WallInput) -> DevelopmentLength | None:
-    """Deformed joint wire in mortar (F-095): Ab = pi d^2 / 4, (dcs + Ktr) at the
-    2.5 db cap (the wire cover in the bed joint is not an input), k3 = 0.8."""
+    """Joint wire in mortar (F-095; G6, A10, ER-2).
+
+    12.4.2.3 / 13.4.2.3 (S304-14 PDF p99; S304:24 PDF p115) with Ab = pi d^2 / 4,
+    k1 = 1.0 (no grout cast below a wire in a bed joint), k2 = 1.0, k3 = 0.8
+    (deformed wire), Ktr = 0, and f'gr = 10 MPa for Type S mortar (12.4.1.3 /
+    13.4.1.3, which name both 12.4.2.3 and 12.4.2.4) or the declared value for
+    Type N. The side wires lie on the mortar-bedded face shells: dcs = the
+    smaller of tf/2 (wire centred on the face shell, to the outside surface)
+    and 2/3 of the side-wire spacing t - tf, capped at 2.5 db; clear cover
+    tf/2 - db/2 and clear spacing t - tf - db to the same surfaces, so the
+    table route applies where its conditions hold, as for bars (P2). Not less
+    than 300 mm (12.4.2.1 / 13.4.2.1). Smooth wire: 2.0 x that length (12.4.2.2 /
+    13.4.2.2). Replaces PR #1's fixed 2.5 db term (F-095), which stays only where
+    no face shell is declared or tabulated for the thickness."""
     if wall.horizontal_reinforcement_type != "Joint reinforcement" or wall.horizontal_reinforcement_area <= 0.0:
         return None
     fgr = _joint_wire_fgr(wall)
@@ -1522,9 +1654,130 @@ def _joint_wire_ld(wall: WallInput) -> DevelopmentLength | None:
     diameter = wall.joint_wire_diameter
     source = ("Type S mortar, 12.4.1.3" if wall.edition == "S304-14" else "Type S mortar, 13.4.1.3") \
         if wall.mortar_type == "Type S" else "declared in-mortar value for Type N mortar"
-    return _ld(wall, area=math.pi * diameter ** 2 / 4.0, diameter=diameter, fy=wall.horizontal_fy, fgr=fgr,
-               dcs=2.5 * diameter, dcs_text=f"wire in the bed joint: (dcs + Ktr) taken at the 2.5 db cap; f'gr from {source}",
-               clear_cover=None, clear_spacing=None, k1=1.0, k2=1.0, k3=0.8)
+    tf = _reference_bedded_tf(wall)
+    if tf is None:
+        # No declared or reference face shell (thickness outside the table):
+        # PR #1's reading, (dcs + Ktr) at the 2.5 db cap, without the table route.
+        deformed = _ld(wall, area=math.pi * diameter ** 2 / 4.0, diameter=diameter, fy=wall.horizontal_fy, fgr=fgr,
+                       dcs=2.5 * diameter,
+                       dcs_text=(f"face shell not known: (dcs + Ktr) taken at the 2.5 db cap, no table route; f'gr "
+                                 f"from {source}"),
+                       clear_cover=None, clear_spacing=None, k1=1.0, k2=1.0, k3=0.8)
+    else:
+        side_spacing = wall.thickness - tf
+        dcs = min(tf / 2.0, 2.0 * side_spacing / 3.0)
+        tf_text = ("declared mortar-bedded" if wall.face_shell_thickness is not None
+                   else "reference mortar-bedded (unverified, register I-14)")
+        deformed = _ld(wall, area=math.pi * diameter ** 2 / 4.0, diameter=diameter, fy=wall.horizontal_fy, fgr=fgr,
+                       dcs=dcs, dcs_text=(f"side wires on the face shells: min(tf/2, 2(t - tf)/3) with tf = {tf:g} mm "
+                                          f"({tf_text} face shell); f'gr from {source}"),
+                       clear_cover=tf / 2.0 - diameter / 2.0, clear_spacing=side_spacing - diameter,
+                       k1=1.0, k2=1.0, k3=0.8)
+    if wall.joint_wire_deformed:
+        return replace(deformed, basis=f"deformed (knurled) wire: {deformed.basis}")
+    smooth = 2.0 * deformed.length
+    clause = _edition_clause(wall, "12.4.2.2", "13.4.2.2")
+    return replace(deformed, length=smooth,
+                   basis=f"smooth wire: 2.0 x the deformed-wire ld ({clause}) = 2.0 x {deformed.length:.1f} = "
+                         f"{smooth:.1f} mm; deformed-wire {deformed.basis}")
+
+
+def _joint_wire_lap(wall: WallInput) -> tuple[float | None, str]:
+    """(Class B lap of the joint wire in mm, basis) (G6, A10, ER-2).
+
+    Wire counts as horizontal reinforcement only where continuous and spliced
+    with a Class B lap (S304-14 10.15.3, PDF p85; S304:24 11.15.3, PDF p102):
+    max(300 mm, 1.3 ld) (12.5.4.2, PDF p105 / 13.5.4.2, PDF p122), ld already
+    not less than 300 mm. None where ld cannot be formed (Type N mortar with no
+    declared f'gr)."""
+    ld = _joint_wire_ld(wall)
+    if ld is None:
+        return None, (f"Type N mortar: the in-mortar f'gr for wire is given only for Type S mortar "
+                      f"({_edition_clause(wall, '12.4.1.3', '13.4.1.3')}); declare joint_reinforcement_fgr")
+    lap = max(300.0, 1.3 * ld.length)
+    return lap, (f"Class B lap max(300, 1.3 ld) = max(300, 1.3 x {ld.length:.1f}) = {lap:.1f} mm "
+                 f"({_edition_clause(wall, '10.15.3; 12.5.4.2', '11.15.3; 13.5.4.2')}); "
+                 f"{'deformed (knurled)' if wall.joint_wire_deformed else 'smooth'} wire")
+
+
+def _wire_fy_check(wall: WallInput, add: Callable[..., None]) -> None:
+    """Numeric check of the design yield strength of joint wire (G6, A9, ER-2, ND-M2).
+
+    S304-14 5.5 (PDF p47) / S304:24 6.5 (PDF p54): reinforcing wire as specified
+    in CSA G30.3; the Note gives its minimum yield strength, 485 MPa. Applies in
+    every wall type with joint reinforcement entered."""
+    add(
+        wall.horizontal_fy <= WIRE_FY_G30_3 + 1.0e-9,
+        "Joint-reinforcement yield strength",
+        f"Wire fy = {wall.horizontal_fy:g} MPa; the minimum yield strength of CSA G30.3 wire is "
+        f"{WIRE_FY_G30_3:g} MPa (Note to {_edition_clause(wall, '5.5', '6.5')}), so a larger design value is not "
+        "supported.",
+        _edition_clause(wall, "5.5", "6.5"),
+        check_id="ip.joint_reinforcement_yield_strength",
+        kind="numeric",
+        demand=wall.horizontal_fy,
+        limit=WIRE_FY_G30_3,
+        units="MPa",
+        comparison="<=",
+        tolerance=1e-9,
+    )
+
+
+def _compression_development(wall: WallInput) -> tuple[float, str]:
+    """ld of the tied vertical bars in compression and its basis (G6, A8).
+
+    S304-14 12.4.3.1-12.4.3.2 (PDF p100) / S304:24 13.4.3.1-13.4.3.2 (PDF p116):
+    ldb = 0.24 db fy / sqrt(f'gr), not less than 0.044 db fy; ld not less than
+    200 mm. The 12.4.3.3 / 13.4.3.3 excess-steel reduction is not taken
+    (conservative). Required on each side of the section where the bars are
+    credited in compression (12.4.1.1 / 13.4.1.1)."""
+    diameter = BAR_PROPERTIES[wall.bar_size][1]
+    root = 0.24 * diameter * wall.fy / math.sqrt(wall.in_situ_grout_strength)
+    floor = 0.044 * diameter * wall.fy
+    length = max(root, floor, 200.0)
+    return length, (f"ld = max(0.24 db fy / sqrt(f'gr) = {root:.1f}, 0.044 db fy = {floor:.1f}, 200) = {length:.1f} mm "
+                    f"({_edition_clause(wall, '12.4.3.1-12.4.3.2', '13.4.3.1-13.4.3.2')}; no excess-steel reduction)")
+
+
+def _compression_tie_area(wall: WallInput) -> tuple[float | None, float]:
+    """(effective area of the tie legs perpendicular to t, 0.0015 t s) in mm2 (ER-10).
+    None when the number of legs is not entered."""
+    needed = 0.0015 * wall.thickness * wall.tie_spacing
+    legs = wall.tie_legs_perpendicular_to_t
+    if legs is None:
+        return None, needed
+    return legs * math.pi * wall.tie_diameter ** 2 / 4.0, needed
+
+
+def _compression_lap(wall: WallInput) -> tuple[float, bool, str]:
+    """(compression lap in mm, 0.83 applied, basis) (G6, A8, ER-10).
+
+    S304-14 12.5.5.1 (PDF p105) / S304:24 13.5.5.1 (PDF p122): not less than
+    0.073 fy db, (0.133 fy - 24) db for fy > 400 MPa, or 300 mm. 12.5.5.4 /
+    13.5.5.4 (PDF p105 / p123): in tied compression members, where the tie legs
+    perpendicular to t throughout the lap have an effective area of at least
+    0.0015 t s, the 12.5.5.1 / 13.5.5.1 length may be multiplied by 0.83; as
+    printed it multiplies that length with its 300 mm floor (the tension lap,
+    not less than 300 mm, still applies)."""
+    diameter = BAR_PROPERTIES[wall.bar_size][1]
+    if wall.fy <= 400.0:
+        basic, basic_text = 0.073 * wall.fy * diameter, "0.073 fy db"
+    else:
+        basic, basic_text = (0.133 * wall.fy - 24.0) * diameter, "(0.133 fy - 24) db"
+    lap = max(basic, 300.0)
+    clause = _edition_clause(wall, "12.5.5.1", "13.5.5.1")
+    factor_clause = _edition_clause(wall, "12.5.5.4", "13.5.5.4")
+    text = f"max({basic_text} = {basic:.1f}, 300) = {lap:.1f} mm ({clause})"
+    area, needed = _compression_tie_area(wall)
+    if area is None:
+        return lap, False, (text + f"; tie legs perpendicular to t not entered, so the 0.83 factor of {factor_clause} "
+                                   "is not applied")
+    legs = wall.tie_legs_perpendicular_to_t
+    if area >= needed - 1.0e-9:
+        return 0.83 * lap, True, (text + f" x 0.83 = {0.83 * lap:.1f} mm ({factor_clause}: {legs} tie legs = "
+                                         f"{area:.1f} mm2 >= 0.0015 t s = {needed:.1f} mm2)")
+    return lap, False, (text + f"; {legs} tie legs = {area:.1f} mm2 < 0.0015 t s = {needed:.1f} mm2, so no 0.83 factor "
+                               f"({factor_clause})")
 
 
 def _development_length(
@@ -1555,7 +1808,15 @@ def _detailing_result(
     else:
         horizontal = _joint_wire_ld(wall)
     _, vertical_diameter = BAR_PROPERTIES[wall.bar_size]
+    # G6 (A8): credited tied compression steel (Pr,max and the P-M curve) is
+    # also developed (12.4.1.1, 12.4.3 / 13.4.1.1, 13.4.3) and spliced (12.5.5 /
+    # 13.5.5) in compression.
+    compression = bool(section.bar_positions) and _ties_qualify(wall)
+    compression_ld = _compression_development(wall)[0] if compression else None
     lap_required = None
+    tension_lap: float | None = None
+    compression_lap: float | None = None
+    confined: bool | None = None
     lap_basis = ""
     if wall.splice_present:
         # Class A length (1.0 ld) only when its eligibility is confirmed;
@@ -1565,17 +1826,16 @@ def _detailing_result(
         lap_required = tension_lap
         lap_basis = (f"tension lap max(300, {'1.0' if class_a else '1.3'} ld) = {tension_lap:.1f} mm "
                      f"({_edition_clause(wall, '12.5.4.2', '13.5.4.2')})")
-        if _ties_qualify(wall):
-            # Credited tied compression steel: the lap is also a compression lap
-            # (12.5.5.1 / 13.5.5.1); the 0.83 tie factor of 12.5.5.4 is not applied.
-            factor = 0.073 * wall.fy if wall.fy <= 400.0 else 0.133 * wall.fy - 24.0
-            compression_lap = max(factor * vertical_diameter, 300.0)
+        if compression:
+            # The lap is also a compression lap (12.5.5.1 / 13.5.5.1), x 0.83
+            # where the tie legs perpendicular to t give 0.0015 t s (12.5.5.4 /
+            # 13.5.5.4; ER-10, formerly never applied).
+            compression_lap, confined, compression_text = _compression_lap(wall)
             lap_required = max(tension_lap, compression_lap)
             governing = "compression lap governs" if compression_lap > tension_lap else "tension lap governs"
-            lap_basis += (f"; credited tied compression steel: compression lap max("
-                          f"{'0.073 fy' if wall.fy <= 400.0 else '(0.133 fy - 24)'} db = {factor * vertical_diameter:.1f}, "
-                          f"300) = {compression_lap:.1f} mm ({_edition_clause(wall, '12.5.5.1', '13.5.5.1')}; "
-                          f"0.83 tie factor not applied); {governing}")
+            lap_basis += f"; credited tied compression steel: compression lap {compression_text}; {governing}"
+    joint_wire = _joint_wire_ld(wall) if wall.horizontal_reinforcement_type == "Joint reinforcement" else None
+    joint_lap = _joint_wire_lap(wall)[0] if joint_wire is not None else None
     horizontal_diameter = None
     if wall.horizontal_reinforcement_type == "Joint reinforcement":
         horizontal_diameter = wall.joint_wire_diameter
@@ -1593,6 +1853,13 @@ def _detailing_result(
         vertical_development_basis="" if vertical is None else vertical.basis,
         horizontal_development_basis="" if horizontal is None else horizontal.basis,
         lap_basis=lap_basis,
+        vertical_tension_development=None if vertical is None else vertical.length,
+        vertical_compression_development=compression_ld,
+        tension_lap_required=tension_lap,
+        compression_lap_required=compression_lap,
+        compression_lap_confined=confined,
+        joint_wire_development=None if joint_wire is None else joint_wire.length,
+        joint_wire_lap_required=joint_lap,
     )
 
 
@@ -1627,7 +1894,7 @@ def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[flo
     mechanical anchorage (F-080, ERV-1), and, unless that anchorage serves
     (_bond_beam_end_anchored), a known layout (F-074) and their development
     length; joint wire needs no end anchorage (10.15.3 / 11.15.3, ERV-1), only
-    its development length in mortar (F-095)."""
+    its development length in mortar (F-095) and a Class B lap (G6, A10)."""
     kind = wall.horizontal_reinforcement_type
     area = wall.horizontal_reinforcement_area
     if kind == "None" or area <= 0.0:
@@ -1658,6 +1925,10 @@ def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[flo
             reasons.append(f"Av = {area:.1f} mm2 is less than one {size} bar")
         if diameter > wall.least_clear_cell_dimension / 2.0:
             reasons.append("bar does not fit the bond-beam space")
+        group = _bond_beam_group(wall)[1]
+        if group is not None and group > wall.least_clear_cell_dimension + 1.0e-9:
+            reasons.append(f"the {wall.bars_per_bond_beam} bars per bond beam ({group:.1f} mm wide) do not fit the "
+                           f"least clear cell {wall.least_clear_cell_dimension:.1f} mm (ERV-2)")
     elif kind == "Joint reinforcement":
         if not 3.0 <= wall.joint_wire_diameter <= min(5.0, wall.mortar_joint_thickness / 2.0):
             reasons.append("wire diameter outside the joint-reinforcement limits")
@@ -1665,9 +1936,18 @@ def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[flo
         if ld is None:
             reasons.append(f"Type N mortar: in-mortar f'gr not declared (joint_reinforcement_fgr; "
                            f"{_edition_clause(wall, '12.4.1.3', '13.4.1.3')})")
-        elif wall.available_horizontal_development < ld.length:
-            reasons.append(f"available development {wall.available_horizontal_development:.0f} mm < ld "
-                           f"{ld.length:.1f} mm")
+        else:
+            if wall.available_horizontal_development < ld.length:
+                reasons.append(f"available development {wall.available_horizontal_development:.0f} mm < ld "
+                               f"{ld.length:.1f} mm")
+            # G6 (A10, ER-2): counted only where spliced with a Class B lap
+            # (10.15.3 / 11.15.3; 12.5.4.2 / 13.5.4.2).
+            lap = _joint_wire_lap(wall)[0]
+            lap_clause = _edition_clause(wall, "10.15.3; 12.5.4.2", "11.15.3; 13.5.4.2")
+            if wall.provided_wire_lap is None:
+                reasons.append(f"wire lap not entered (provided_wire_lap; Class B lap {lap:.1f} mm, {lap_clause})")
+            elif wall.provided_wire_lap < lap - 1.0e-8:
+                reasons.append(f"wire lap {wall.provided_wire_lap:.0f} mm < Class B lap {lap:.1f} mm ({lap_clause})")
     else:
         return 0.0, ""
     if reasons:
@@ -2784,6 +3064,24 @@ def _checks(
             comparison=">=",
             tolerance=1e-8,
         )
+        if detailing.vertical_compression_development is not None:
+            # G6 (A8): S304-14 12.4.1.1 (PDF p98) / S304:24 13.4.1.1 (PDF p115):
+            # the compression in the credited tied bars is developed on each side
+            # of the section; ld per 12.4.3 (PDF p100) / 13.4.3 (PDF p116).
+            add(
+                wall.available_vertical_development >= detailing.vertical_compression_development - 1.0e-8,
+                "Vertical-bar compression development",
+                f"Tied compression steel is credited. Available = {wall.available_vertical_development:.0f} mm; "
+                f"required = {detailing.vertical_compression_development:.1f} mm ({_compression_development(wall)[1]}).",
+                _edition_clause(wall, "12.4.1.1 / 12.4.3", "13.4.1.1 / 13.4.3"),
+                check_id="ip.vertical_bar_compression_development",
+                kind="numeric",
+                demand=wall.available_vertical_development,
+                limit=detailing.vertical_compression_development,
+                units="mm",
+                comparison=">=",
+                tolerance=1e-8,
+            )
         if wall.splice_present and detailing.lap_required is not None:
             if wall.splice_class == "A":
                 add(
@@ -2797,26 +3095,51 @@ def _checks(
             lap_basis = ("Class A length 1.0 ld (eligibility confirmed)" if wall.splice_class == "A" and wall.class_a_splice_confirmed
                          else "Class A requested, eligibility not confirmed: Class B length 1.3 ld used" if wall.splice_class == "A"
                          else "Class B length 1.3 ld")
-            lap_basis += f"; {detailing.lap_basis}"
-            compression_lap = _ties_qualify(wall)
+            # G6 (A8): the tension lap is checked on its own; a credited
+            # compression lap is the separate item below.
+            tension_lap = detailing.tension_lap_required
+            class_a_length = wall.splice_class == "A" and wall.class_a_splice_confirmed
+            lap_basis += (f"; tension lap max(300, {'1.0' if class_a_length else '1.3'} ld) = {tension_lap:.1f} mm, "
+                          f"ld = {detailing.vertical_development_required:.1f} mm")
             add(
                 wall.provided_lap_length is not None
-                and wall.provided_lap_length >= detailing.lap_required - 1.0e-8,
+                and wall.provided_lap_length >= tension_lap - 1.0e-8,
                 f"Class {wall.splice_class} tension lap splice",
-                (f"Provided = {wall.provided_lap_length:.0f} mm; required = {detailing.lap_required:.1f} mm ({lap_basis})."
+                (f"Provided = {wall.provided_lap_length:.0f} mm; required = {tension_lap:.1f} mm ({lap_basis})."
                  if wall.provided_lap_length is not None else
-                 f"Lap length not entered; required = {detailing.lap_required:.1f} mm ({lap_basis})."),
-                (("12.5.4.2 / 12.5.5.1" if compression_lap else "12.5.4.2") if wall.edition == "S304-14"
-                 else ("13.5.4.2 / 13.5.5.1" if compression_lap else "13.5.4.2")),
+                 f"Lap length not entered; required = {tension_lap:.1f} mm ({lap_basis})."),
+                "12.5.4.2" if wall.edition == "S304-14" else "13.5.4.2",
                 check_id="ip.class_tension_lap_splice",
                 kind="numeric",
                 demand=wall.provided_lap_length,
-                limit=detailing.lap_required,
+                limit=tension_lap,
                 units="mm",
                 comparison=">=",
                 tolerance=1e-8,
                 unresolved="incomplete" if wall.provided_lap_length is None else "",
             )
+            if detailing.compression_lap_required is not None:
+                # G6 (A8, ER-10): S304-14 12.5.5.1 / 12.5.5.4 (PDF p105); S304:24
+                # 13.5.5.1 (PDF p122) / 13.5.5.4 (PDF p123).
+                compression_text = _compression_lap(wall)[2]
+                add(
+                    wall.provided_lap_length is not None
+                    and wall.provided_lap_length >= detailing.compression_lap_required - 1.0e-8,
+                    "Compression lap splice",
+                    "Tied compression steel is credited, so the lap is also a compression lap. "
+                    + (f"Provided = {wall.provided_lap_length:.0f} mm; " if wall.provided_lap_length is not None
+                       else "Lap length not entered; ")
+                    + f"required = {detailing.compression_lap_required:.1f} mm: {compression_text}.",
+                    _edition_clause(wall, "12.5.5.1 / 12.5.5.4", "13.5.5.1 / 13.5.5.4"),
+                    check_id="ip.compression_lap_splice",
+                    kind="numeric",
+                    demand=wall.provided_lap_length,
+                    limit=detailing.compression_lap_required,
+                    units="mm",
+                    comparison=">=",
+                    tolerance=1e-8,
+                    unresolved="incomplete" if wall.provided_lap_length is None else "",
+                )
         add(
             wall.vertical_bars_continuous,
             "Minimum vertical reinforcement continuity",
@@ -3012,8 +3335,9 @@ def _checks(
                     "Horizontal shear-reinforcement anchorage",
                     f"Joint reinforcement needs no end hook or mechanical anchorage: "
                     f"{_edition_clause(wall, '10.15.3', '11.15.3')} accepts wire that is continuous, spliced with a "
-                    "Class B lap and fitted with prefabricated corner and intersection pieces (the continuity item); its "
-                    f"development in the mortar is checked separately. {beam_rule}"
+                    "Class B lap and fitted with prefabricated corner and intersection pieces (continuity and the "
+                    "Class B lap are their own items); its development in the mortar is checked separately. "
+                    f"{beam_rule}"
                     f"{_edition_clause(wall, '(b)', ' b)')} is the beam stirrup rule (S304-14 11.3.2.2; ERV-1; textbook "
                     "7.4.2: joint reinforcement needs no such anchorage).",
                     _edition_clause(wall, "10.15.3", "11.15.3"),
@@ -3021,10 +3345,11 @@ def _checks(
                     kind="info",
                 )
             if horizontal_type == "Joint reinforcement":
-                continuity_text = ("Joint reinforcement continuous along the wall and at the top connection, spliced with a "
-                                   "Class B lap and with prefabricated corner and intersection pieces "
+                continuity_text = ("Joint reinforcement continuous along the wall and at the top connection, with "
+                                   "prefabricated corner and intersection pieces "
                                    f"({_edition_clause(wall, '10.15.3', '11.15.3')}): "
-                                   + ("confirmed." if wall.horizontal_continuity_confirmed else "not confirmed."))
+                                   + ("confirmed." if wall.horizontal_continuity_confirmed else "not confirmed.")
+                                   + " The Class B lap of the wire splices is checked as its own item (G6).")
                 continuity_clause = f"{spacing_clause}; {_edition_clause(wall, '10.15.3', '11.15.3')}"
             else:
                 continuity_text = ("Continuity along the wall and at the top connection is confirmed."
@@ -3054,6 +3379,25 @@ def _checks(
                     comparison="<=",
                     tolerance=1e-8,
                 )
+                group_width = _bond_beam_group(wall)[1]
+                if group_width is not None:
+                    # ERV-2: two or more bars side by side across the bond beam
+                    # must fit inside the least clear cell dimension.
+                    add(
+                        group_width <= wall.least_clear_cell_dimension + 1.0e-8,
+                        "Bond-beam bar group fit in the cell",
+                        f"{wall.bars_per_bond_beam} bars per bond beam at {wall.bond_beam_bar_clear_spacing:g} mm clear: "
+                        f"group width (n - 1)(clear spacing + db) + db = {group_width:.1f} mm; least clear cell = "
+                        f"{wall.least_clear_cell_dimension:.1f} mm. A group that does not fit is not credited.",
+                        "Reinforcement layout",
+                        check_id="ip.bond_beam_bar_group_fit",
+                        kind="numeric",
+                        demand=group_width,
+                        limit=wall.least_clear_cell_dimension,
+                        units="mm",
+                        comparison="<=",
+                        tolerance=1e-8,
+                    )
                 requirement(
                     wall.horizontal_reinforcement_area >= BAR_AREAS[wall.horizontal_bar_size] - 1.0e-8,
                     "Bond-beam reinforcement area",
@@ -3126,8 +3470,11 @@ def _checks(
                     comparison=">=" if too_small else "<=",
                     tolerance=0.0 if too_small else 1e-8,
                 )
+                _wire_fy_check(wall, add)
                 ld_wire = detailing.horizontal_development_required
                 wire_clause = _edition_clause(wall, "12.4.1.3 / 12.4.2.1 / 12.4.2.3", "13.4.1.3 / 13.4.2.1 / 13.4.2.3")
+                if not wall.joint_wire_deformed:
+                    wire_clause += _edition_clause(wall, " / 12.4.2.2", " / 13.4.2.2")
                 if ld_wire is None:
                     requirement(
                         False,
@@ -3151,6 +3498,37 @@ def _checks(
                         units="mm",
                         comparison=">=",
                         tolerance=1e-8,
+                    )
+                lap_wire, lap_text = _joint_wire_lap(wall)
+                lap_clause = _edition_clause(wall, "10.15.3 / 12.5.4.2", "11.15.3 / 13.5.4.2")
+                crack_note = (" (The Note to " + _edition_clause(wall, "12.5.4.2", "13.5.4.2") + " gives 150 mm for "
+                              "knurled and 300 mm for smooth wire where it serves only crack control; that does not "
+                              "apply to shear reinforcement.)")
+                if lap_wire is None:
+                    requirement(
+                        False,
+                        "Joint-reinforcement Class B lap",
+                        f"{lap_text}; the lap length cannot be formed and the joint reinforcement is not credited.",
+                        lap_clause,
+                        check_id="ip.joint_reinforcement_class_b_lap",
+                        unresolved="incomplete",
+                    )
+                else:
+                    requirement(
+                        wall.provided_wire_lap is not None and wall.provided_wire_lap >= lap_wire - 1.0e-8,
+                        "Joint-reinforcement Class B lap",
+                        (f"Provided wire lap = {wall.provided_wire_lap:.0f} mm; " if wall.provided_wire_lap is not None
+                         else "Wire lap not entered (provided_wire_lap); ")
+                        + f"required = {lap_text}. The wire counts as horizontal reinforcement only where spliced "
+                          "with a Class B lap." + crack_note,
+                        lap_clause,
+                        check_id="ip.joint_reinforcement_class_b_lap",
+                        demand=wall.provided_wire_lap,
+                        limit=lap_wire,
+                        units="mm",
+                        comparison=">=",
+                        tolerance=1e-8,
+                        unresolved="incomplete" if wall.provided_wire_lap is None else "",
                     )
         elif shear.required_horizontal_area is not None and shear.required_horizontal_area > 1.0e-8:
             add(
@@ -3294,6 +3672,36 @@ def _checks(
                 comparison=">=" if too_small else "<=",
                 tolerance=0.0 if too_small else 1e-8,
             )
+            # G6 (A9): material rule for any reinforcing wire (5.5 / 6.5).
+            _wire_fy_check(wall, add)
+            if stack:
+                # G6 (A10): head-joint wire is "continuous" (7.10.4 / 8.10.4);
+                # wire is continuous only with a Class B lap (10.15.3 / 11.15.3;
+                # 12.5.4.2 / 13.5.4.2), as for reinforced walls.
+                lap_wire, lap_text = _joint_wire_lap(wall)
+                lap_clause = _edition_clause(wall, "7.10.4 / 12.5.4.2", "8.10.4 / 13.5.4.2")
+                if lap_wire is None:
+                    add(False, "Joint-reinforcement Class B lap",
+                        f"{lap_text}; the lap length cannot be formed and the wire is not credited as head-joint steel.",
+                        lap_clause, check_id="ip.joint_reinforcement_class_b_lap", kind="numeric",
+                        unresolved="incomplete")
+                else:
+                    add(
+                        wall.provided_wire_lap is not None and wall.provided_wire_lap >= lap_wire - 1.0e-8,
+                        "Joint-reinforcement Class B lap",
+                        (f"Provided wire lap = {wall.provided_wire_lap:.0f} mm; " if wall.provided_wire_lap is not None
+                         else "Wire lap not entered (provided_wire_lap); ")
+                        + f"required = {lap_text}. Head-joint wire must be continuous across the wall.",
+                        lap_clause,
+                        check_id="ip.joint_reinforcement_class_b_lap",
+                        kind="numeric",
+                        demand=wall.provided_wire_lap,
+                        limit=lap_wire,
+                        units="mm",
+                        comparison=">=",
+                        tolerance=1e-8,
+                        unresolved="incomplete" if wall.provided_wire_lap is None else "",
+                    )
 
     if wall.bond_pattern == "Stack pattern":
         # C1 / UI-3: unreinforced walls 7.10.4 (S304-14 PDF p56-57) / 8.10.4
@@ -3606,7 +4014,10 @@ def _checks(
 
 
 def _k1_text(wall: WallInput) -> str:
-    """Bar-location factor k1 of the bond-beam bars and its declared basis (register I-16)."""
+    """Bar-location factor k1 of the bond-beam bars and its basis (register I-16; UI-6:
+    three cases, the undeclared one said as such)."""
+    if wall.horizontal_top_bar is None:
+        return "k1 = 1.3 (fresh grout below the bars not declared: 1.3 used; register I-16)"
     if wall.horizontal_top_bar:
         return "k1 = 1.3 (declared: more than 300 mm of fresh grout below the bars; register I-16)"
     return "k1 = 1.0 (declared: 300 mm or less of fresh grout below the bars; register I-16)"
@@ -3874,9 +4285,22 @@ def calculate_wall(wall: WallInput) -> WallResult:
                     if wall.horizontal_reinforcement_type == "Joint reinforcement" else
                     "CSA straight deformed-bar development of the bond-beam bars"
                     + (f"; {detailing.horizontal_development_basis}" if detailing.horizontal_development_basis else "")
-                    + f"; {_k1_text(wall)}"),
+                    + f"; {_k1_text(wall)}"
+                    if wall.horizontal_reinforcement_type == "Bond beam bars" else
+                    # UI-6: no k1 text without bond-beam bars.
+                    "no horizontal reinforcement entered"),
                    "12.4.2.3; 12.4.2.5(a)" if wall.edition == "S304-14" else "13.4.2.3; 13.4.2.5(a)"),
     ]
+    if detailing.vertical_compression_development is not None:
+        # G6 (A8): tied compression steel credited.
+        trace.insert(
+            next(i for i, row in enumerate(trace) if row.variable == "vertical ld") + 1,
+            TraceEntry("vertical ld (compression)", f"{detailing.vertical_compression_development:.3f}", "mm",
+                       _compression_development(wall)[1], _edition_clause(wall, "12.4.3", "13.4.3")))
+    if detailing.joint_wire_lap_required is not None:
+        trace.append(TraceEntry("joint-wire lap", f"{detailing.joint_wire_lap_required:.3f}", "mm",
+                                _joint_wire_lap(wall)[1],
+                                _edition_clause(wall, "10.15.3; 12.5.4.2", "11.15.3; 13.5.4.2")))
     if wall.edition == "S304:24" and reinforced:
         # B4: whether 11.10.2.6.3 e) (PDF p97) doubled eps_x, after the eps_x row.
         doubled = shear.epsilon_x_doubled

@@ -45,7 +45,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "G3 (full solid / semi-solid units; flashing at the checked section); "
                          "G4 (unreinforced base dowels in C; unreinforced horizontal steel per Cl. 7 / 8); "
                          "G5 (S304-14 dv max(0.9d, 0.72lw) without distributed steel; no end-bar minimum; "
-                         "hooks of any size, no ld with end anchorage, no joint-wire anchorage tick)")
+                         "hooks of any size, no ld with end anchorage, no joint-wire anchorage tick); "
+                         "G6 (bond-beam epoxy k2; compression ld and lap with 0.83 tie factor; wire fy <= 485, "
+                         "wire Class B lap and smooth wire; bond-beam bar groups; k1 not declared)")
 
 
 @dataclass(frozen=True)

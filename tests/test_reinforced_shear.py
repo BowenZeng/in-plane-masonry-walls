@@ -618,6 +618,8 @@ class ShearSteelAnchorageMeans(unittest.TestCase):
         # theta = 42 deg, dv cot theta = 4442 > hw = 3000: Vs = 0.85 x 20.927 x 485 x 3000 / 400 = 64.703 kN;
         # Vr = 47.673 + 64.703 = 112.376 kN with or without the former tick (PR #1 without it: Vs = 0,
         # Vr = 47.67 kN).
+        # G6 (A10, ER-2): the wire is credited only with its Class B lap entered (11.15.3; 13.5.4.2):
+        # ld = max(1.15 x 0.8 x 485 x 10.4635 / (9.125 x sqrt 10) = 161.8, 300) = 300 mm, lap = 1.3 x 300 = 390 mm.
         area = 2.0 * math.pi / 4.0 * 3.65 ** 2
         vm = 0.6 * 230.0 / (1000.0 + 1.4 * 4000.0) * 3.0 * 190.0 * 4000.0 / 1000.0
         vs = 0.85 * area * 485.0 * 3000.0 / 400.0 / 1000.0
@@ -630,7 +632,7 @@ class ShearSteelAnchorageMeans(unittest.TestCase):
                     "S304:24", horizontal_reinforcement_type="Joint reinforcement", horizontal_reinforcement_area=area,
                     horizontal_reinforcement_spacing=400.0, horizontal_fy=485.0, bond_beam_anchorage=None,
                     available_horizontal_development=600.0, shear_method="Simplified",
-                    horizontal_anchorage_confirmed=tick))
+                    horizontal_anchorage_confirmed=tick, provided_wire_lap=390.0))
                 self.assertAlmostEqual(result.shear.steel_resistance, vs, places=6)
                 self.assertAlmostEqual(result.shear.resistance, vm + vs, places=6)
                 self.assertEqual(status(result, ANCHORAGE), "INFO")

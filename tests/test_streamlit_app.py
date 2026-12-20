@@ -585,8 +585,12 @@ class StreamlitRegressionTests(unittest.TestCase):
         anchorage develops the bars and no ld is needed, so Vs is credited at once; stack-pattern head-joint
         steel must develop fy on both sides of the joint (10.10.4 / 7.10.4) and keeps the F-074 condition.
 
-        Clear spacing 50 mm: c/c 66 mm, dcs = 2/3 x 66 = 44 mm > 2.5 db = 40 mm cap,
-        ld = 534.9 mm <= 600 mm; S304-14 Vs = 0.6 x 0.85 x 400 x 400 x 4000 / 400 / 1000 = 816.0 kN.
+        Clear spacing 50 mm: c/c 66 mm. G6 (ERV-2): the two bars sit side by side, the outer bar
+        66 / 2 = 33 mm off the centreline, so the S304-14 surface distance is min(100/2, 190/2) - 33 = 17 mm
+        (PR #1 took the bars as centred: dcs = 2/3 x 66 = 44 -> 40 mm cap, ld = 534.9 mm). dcs = min(17,
+        44) = 17 < 2.5 db = 40; clear cover 17 - 8 = 9 mm < db, so no table route. k1 = 1.3 (not declared):
+        ld = 1.15 x 1.3 x 0.8 x 400 x 200 / (17 x sqrt 20) = 95680 / 76.026 = 1258.5 mm > 600 mm: no credit;
+        with 1300 mm available: S304-14 Vs = 0.6 x 0.85 x 400 x 400 x 4000 / 400 / 1000 = 816.0 kN.
         """
         self.set_cases([case_row("C")])
         self.set_input("selectbox", "Horizontal reinforcement type", "Bond beam bars")
@@ -602,6 +606,11 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.set_input("number_input", "Bars per bond beam", 2)
         self.assertEqual(vs(), 0.0)
         self.set_input("number_input", "Clear spacing of the bars inside a bond beam (mm)", 50.0)
+        self.assertEqual(vs(), 0.0)
+        horizontal_ld = float(table(self.app, "variable", "value", "equation").set_index("variable")
+                              .loc["horizontal ld", "value"])
+        self.assertAlmostEqual(horizontal_ld, 95680.0 / (17.0 * math.sqrt(20.0)), places=2)
+        self.set_input("number_input", "Available horizontal development (mm)", 1300.0)
         self.assertAlmostEqual(vs(), 0.6 * PHI_S * 400.0 * FY * 4000.0 / 400.0 / 1000.0, places=3)
 
     def test_type_n_joint_reinforcement_needs_its_declared_fgr(self):
@@ -609,6 +618,7 @@ class StreamlitRegressionTests(unittest.TestCase):
 
         3.65 mm wire, f'gr 10 MPa: ld = max(1.15 x 0.8 x 400 x 10.46 / (9.125 x sqrt(10)), 300) = 300 mm
         <= 600 mm; S304-14 Vs = 0.6 x 0.85 x 50 x 400 x 4000 / 400 / 1000 = 102.0 kN.
+        G6 (A10): and only with the Class B lap entered, max(300, 1.3 x 300) = 390 mm (10.15.3; 12.5.4.2).
         """
         label = "Joint-reinforcement f'gr in Type N mortar (MPa)"
         self.set_cases([case_row("C")])
@@ -623,7 +633,89 @@ class StreamlitRegressionTests(unittest.TestCase):
         vs = lambda: float(table(self.app, "variable", "value", "equation").set_index("variable").loc["Vs", "value"])
         self.assertEqual(vs(), 0.0)
         self.set_input("number_input", label, 10.0)
+        self.assertEqual(vs(), 0.0)
+        self.set_input("number_input", "Joint-wire splice lap (mm)", 390.0)
         self.assertAlmostEqual(vs(), 0.6 * PHI_S * 50.0 * FY * 4000.0 / 400.0 / 1000.0, places=3)
+
+    def test_bond_beam_epoxy_box_and_k1_text(self):
+        """G6 (A7, ER-3, UI-6): one 15M per bond beam, Av 200 mm2 at s 400 mm, S304-14 trace.
+
+        k1 not declared: 1.3 is used and the text says so: ld = 1.15 x 1.3 x 0.8 x 400 x 200 / (40 x sqrt 20)
+        = 95680 / 178.885 = 534.87 mm. Declared 300 mm or less: k1 = 1.0, 73600 / 178.885 = 411.44 mm.
+        Epoxy coated: clear cover to the cell face (100 - 16) / 2 = 42 < 3 db = 48 -> k2 = 1.5:
+        110400 / 178.885 = 617.15 mm (12.4.2.5(b)).
+        """
+        label = "Bond-beam bars are epoxy coated"
+        self.set_cases([case_row("C")])
+        self.assertTrue(control(self.app, "checkbox", label).disabled)
+        self.set_input("selectbox", "Horizontal reinforcement type", "Bond beam bars")
+        self.assertFalse(control(self.app, "checkbox", label).disabled)
+        self.set_input("selectbox", "Bond-beam bar size", "15M")
+        self.set_input("number_input", "Area Av at each level (mm2)", 200.0)
+        self.set_input("number_input", "Vertical spacing s (mm)", 400.0)
+        row = lambda: table(self.app, "variable", "value", "equation").set_index("variable").loc["horizontal ld"]
+        self.assertAlmostEqual(float(row()["value"]), 534.87, places=2)
+        self.assertIn("not declared: 1.3 used", row()["equation"])
+        self.set_input("selectbox", "Fresh grout below the bond-beam bars (bar-location factor k1)",
+                       "300 mm or less: k1 = 1.0")
+        self.assertAlmostEqual(float(row()["value"]), 411.44, places=2)
+        self.assertIn("declared: 300 mm or less", row()["equation"])
+        # ER-3: the relabelled vertical-bar box does not cover bond-beam bars.
+        self.set_input("checkbox", "Vertical bars and base dowels are epoxy coated (not bond-beam bars)", True)
+        self.assertAlmostEqual(float(row()["value"]), 411.44, places=2)
+        self.set_input("checkbox", label, True)
+        self.assertAlmostEqual(float(row()["value"]), 617.15, places=2)
+        self.assertIn("k2 = 1.5", row()["equation"])
+
+    def test_joint_wire_type_and_splice_lap(self):
+        """G6 (A10, ER-2): two 3.65 mm wires (Av 50 mm2 entered) at s 400 mm, Type S mortar (f'gr 10 MPa),
+        fy 400. S304-14: equation 1.15 x 0.8 x 400 x 10.4635 / (9.125 x sqrt 10) = 133.4 mm, table
+        0.45 x 0.8 x 400 x 3.65 / sqrt 10 = 166.2 mm -> 300 mm floor; smooth wire 2 x 300 = 600 mm and Class B
+        lap max(300, 1.3 x 600) = 780 mm. Vs = 0.6 x 0.85 x 50 x 400 x 4000 / 400 / 1000 = 102.0 kN only once
+        a lap of at least 780 mm is entered.
+        """
+        deformed_label, lap_label = "Joint wire is deformed (knurled)", "Joint-wire splice lap (mm)"
+        self.set_cases([case_row("C")])
+        self.assertTrue(control(self.app, "checkbox", deformed_label).disabled)
+        self.assertTrue(control(self.app, "number_input", lap_label).disabled)
+        self.set_input("selectbox", "Horizontal reinforcement type", "Joint reinforcement")
+        self.assertFalse(control(self.app, "number_input", lap_label).disabled)
+        self.set_input("number_input", "Area Av at each level (mm2)", 50.0)
+        self.set_input("number_input", "Vertical spacing s (mm)", 400.0)
+        self.set_input("checkbox", "Horizontal reinforcement continuous along wall and at top", True)
+        rows = lambda: table(self.app, "variable", "value", "equation").set_index("variable")
+        self.assertEqual(float(rows().loc["Vs", "value"]), 0.0)  # lap not entered
+        self.assertAlmostEqual(float(rows().loc["joint-wire lap", "value"]), 390.0, places=6)
+        self.set_input("checkbox", deformed_label, False)
+        self.assertAlmostEqual(float(rows().loc["horizontal ld", "value"]), 600.0, places=6)
+        self.assertAlmostEqual(float(rows().loc["joint-wire lap", "value"]), 780.0, places=6)
+        self.set_input("number_input", lap_label, 400.0)
+        self.assertEqual(float(rows().loc["Vs", "value"]), 0.0)
+        self.set_input("number_input", lap_label, 780.0)
+        self.assertAlmostEqual(float(rows().loc["Vs", "value"]), 0.6 * PHI_S * 50.0 * FY * 4000.0 / 400.0 / 1000.0,
+                               places=3)
+
+    def test_tie_legs_input_sets_the_0_83_factor(self):
+        """G6 (A8, ER-10): default wall (5-15M, f'gr 20), 6 mm ties at 100 mm, arrangement confirmed, Class B
+        lap. Compression lap max(0.073 x 400 x 16 = 467.2, 300) = 467.2 mm; with two legs perpendicular to t,
+        2 x pi x 6^2 / 4 = 56.55 mm2 >= 0.0015 x 190 x 100 = 28.5 mm2 -> 0.83 x 467.2 = 387.8 mm. The Class B
+        tension lap 1.3 x 411.44 = 534.87 mm governs either way.
+        """
+        label = "Tie legs perpendicular to t through a compression lap"
+        self.set_cases([case_row("C")])
+        self.assertTrue(control(self.app, "number_input", label).disabled)
+        self.set_input("checkbox", "Credit tied compression reinforcement", True)
+        self.assertFalse(control(self.app, "number_input", label).disabled)
+        self.set_input("number_input", "Tie diameter (mm)", 6.0)
+        self.set_input("number_input", "Tie spacing (mm)", 100.0)
+        self.set_input("checkbox", "Compression-steel tie arrangement confirmed: every bar laterally supported, "
+                                   "hooks and placement", True)
+        self.set_input("checkbox", "Vertical tension lap splice present", True)
+        row = lambda: table(self.app, "variable", "value", "equation").set_index("variable").loc["lap required"]
+        self.assertAlmostEqual(float(row()["value"]), 534.87, places=2)
+        self.assertIn("tie legs perpendicular to t not entered", row()["equation"])
+        self.set_input("number_input", label, 2)
+        self.assertIn("x 0.83 = 387.8 mm", row()["equation"])
 
     def test_distributed_flexural_reinforcement_declaration_sets_s304_14_dv(self):
         """F-101 (register I-8), G5 (ER-5, ND-5): two bars at e = 1500 mm, d = 5000 - 1500 = 3500 mm.

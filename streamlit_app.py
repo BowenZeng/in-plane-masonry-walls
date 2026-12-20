@@ -276,6 +276,16 @@ def main() -> None:
         ties = st.columns(2)
         tie_diameter = ties[0].number_input("Tie diameter (mm)", min_value=3.0, value=3.65, step=0.05, disabled=not compression_tied)
         tie_spacing = ties[1].number_input("Tie spacing (mm)", min_value=1.0, value=200.0, step=25.0, disabled=not compression_tied)
+        tie_legs = st.number_input(
+            "Tie legs perpendicular to t through a compression lap",
+            min_value=0,
+            value=None,
+            step=1,
+            disabled=not reinforced or not compression_tied,
+            help="S304-14 12.5.5.4 / S304:24 13.5.5.4: in tied compression members the compression lap may be 0.83 x "
+                 "the 12.5.5.1 / 13.5.5.1 length where the tie legs perpendicular to t throughout the lap have an "
+                 "effective area of at least 0.0015 t s. Blank / not entered = the factor is not applied (ER-10).",
+        )
         tie_arrangement = st.checkbox(
             "Compression-steel tie arrangement confirmed: every bar laterally supported, hooks and placement",
             value=False,
@@ -319,7 +329,10 @@ def main() -> None:
         horizontal = st.columns(2)
         av = horizontal[0].number_input("Area Av at each level (mm2)", min_value=0.0, value=0.0, step=1.0, disabled=horizontal_type == "None")
         shear_spacing = horizontal[1].number_input("Vertical spacing s (mm)", min_value=1.0, value=200.0, step=50.0, disabled=horizontal_type == "None")
-        horizontal_fy = st.number_input("Horizontal steel fy (MPa)", min_value=200.0, value=400.0, step=10.0, disabled=horizontal_type == "None")
+        horizontal_fy = st.number_input(
+            "Horizontal steel fy (MPa)", min_value=200.0, value=400.0, step=10.0, disabled=horizontal_type == "None",
+            help="Bond-beam bars: at most 400 MPa. Joint wire: CSA G30.3 wire, at most 485 MPa (Note to S304-14 5.5 / "
+                 "S304:24 6.5); a larger value fails the wire yield-strength check.")
         horizontal_bar_size = st.selectbox("Bond-beam bar size", list(BAR_AREAS), disabled=not bond_beams)
         anchorage_choice = st.selectbox(
             "Bond-beam bar end anchorage",
@@ -372,6 +385,24 @@ def main() -> None:
             help="Height of one grouted bond-beam course; no default (F-042). Blank / not declared = no grout credit.",
         )
         joint_wire_diameter = st.number_input("Joint-wire diameter (mm)", min_value=3.0, value=3.65, step=0.05, disabled=horizontal_type != "Joint reinforcement")
+        wire = st.columns(2)
+        joint_wire_deformed = wire[0].checkbox(
+            "Joint wire is deformed (knurled)",
+            value=True,
+            disabled=horizontal_type != "Joint reinforcement",
+            help="S304-14 12.4.2.2 / S304:24 13.4.2.2: smooth wire needs 2.0 x the deformed-wire development length; "
+                 "hot-dip galvanized wire counts as deformed only where tests show it (Note to 12.4.2.1 / 13.4.2.1).",
+        )
+        provided_wire_lap = wire[1].number_input(
+            "Joint-wire splice lap (mm)",
+            min_value=1.0,
+            value=None,
+            step=25.0,
+            disabled=horizontal_type != "Joint reinforcement",
+            help="S304-14 10.15.3 / S304:24 11.15.3: wire counts as horizontal reinforcement only where spliced with a "
+                 "Class B lap, max(300 mm, 1.3 ld) (12.5.4.2 / 13.5.4.2). Blank / not entered = the lap item is "
+                 "INCOMPLETE and the wire is not credited.",
+        )
         joint_fgr = st.number_input(
             "Joint-reinforcement f'gr in Type N mortar (MPa)",
             min_value=0.1,
@@ -382,21 +413,31 @@ def main() -> None:
                  "needs the declared value. Blank / not declared = no credit (the joint reinforcement is not credited).",
         )
         # ERV-1: joint reinforcement needs no end anchorage (S304-14 10.15.3 / S304:24 11.15.3), so there is no
-        # anchorage tick; its 10.15.3 conditions are part of the continuity confirmation below.
+        # anchorage tick; continuity is confirmed below and the Class B lap is entered above (G6).
         horizontal_continuous = st.checkbox(
             "Horizontal reinforcement continuous along wall and at top",
             value=False,
             disabled=horizontal_type == "None",
-            help="Joint reinforcement: continuous, spliced with a Class B lap and with prefabricated corner and "
-                 "intersection pieces (S304-14 10.15.3 / S304:24 11.15.3); no end hook or mechanical anchorage is "
-                 "needed. Bond-beam bars: continuous along the wall and at the top connection (10.15.1.4 / 11.15.1.4).",
+            help="Joint reinforcement: continuous, with prefabricated corner and intersection pieces (S304-14 10.15.3 "
+                 "/ S304:24 11.15.3); no end hook or mechanical anchorage is needed; the Class B lap is checked from "
+                 "the splice lap entered above. Bond-beam bars: continuous along the wall and at the top connection "
+                 "(10.15.1.4 / 11.15.1.4).",
         )
         top_bar_choice = st.selectbox(
             "Fresh grout below the bond-beam bars (bar-location factor k1)",
             ["Not declared (k1 = 1.3 used)", "More than 300 mm: k1 = 1.3", "300 mm or less: k1 = 1.0"],
             disabled=not bond_beams,
             help="12.4.2.5(a) / 13.4.2.5(a). Declare the condition; until then the larger k1 = 1.3 is used.")
-        horizontal_top_bar = not top_bar_choice.startswith("300 mm or less")
+        # UI-6: three-way value; None = not declared (1.3 used, and the results say so).
+        horizontal_top_bar = (None if top_bar_choice.startswith("Not declared")
+                              else top_bar_choice.startswith("More than 300 mm"))
+        epoxy_horizontal = st.checkbox(
+            "Bond-beam bars are epoxy coated",
+            value=False,
+            disabled=not bond_beams,
+            help="S304-14 12.4.2.5(b) / S304:24 13.4.2.5 b): k2 = 1.5 with clear cover < 3 db or clear spacing < 6 db, "
+                 "1.2 for other epoxy-coated bars; k1 k2 need not exceed 1.7.",
+        )
         shear_method = st.selectbox("S304:24 shear method", ["Use lower of simplified and general", "Simplified", "General"])
         grout_choice = st.selectbox("Grout type for general shear", ["Not declared", "Coarse", "Fine"],
                                     help="ze = ga zs with ga 1.4 (coarse) or 1.7 (fine). Not declared: the General method "
@@ -457,7 +498,10 @@ def main() -> None:
                                          step=5.0, key="least_clear_cell_dimension",
                                          help="Prefilled with min(100, t - 2 tf); declare the selected unit's clear cell. "
                                               "An entered value is kept when t or tf change.")
-            epoxy = st.checkbox("Vertical bars are epoxy coated", value=False)
+            epoxy = st.checkbox("Vertical bars and base dowels are epoxy coated (not bond-beam bars)", value=False,
+                                help="Vertical bars and unreinforced-wall base dowels: k2 = 1.5 with clear cover < 3 db "
+                                     "or clear spacing < 6 db, 1.2 otherwise (S304-14 12.4.2.5(b) / S304:24 13.4.2.5 b)). "
+                                     "Bond-beam bars have their own box under Horizontal shear reinforcement (ER-3).")
             vertical_development = st.number_input("Available vertical development (mm)", min_value=1.0, value=1200.0, step=50.0,
                                                    help="Embedment available on each side of the critical section: the "
                                                         "vertical bars of a reinforced wall, or the base dowels of an "
@@ -521,13 +565,15 @@ def main() -> None:
         tie_arrangement_confirmed=bool(tie_arrangement and compression_tied and reinforced),
         tie_diameter=float(tie_diameter),
         tie_spacing=float(tie_spacing),
+        tie_legs_perpendicular_to_t=(int(tie_legs) if tie_legs is not None and compression_tied and reinforced
+                                     else None),
         horizontal_reinforcement_type=horizontal_type,
         horizontal_bar_size=horizontal_bar_size,
         horizontal_reinforcement_area=float(av) if horizontal_type != "None" else 0.0,
         horizontal_reinforcement_spacing=float(shear_spacing),
         horizontal_fy=float(horizontal_fy),
         horizontal_continuity_confirmed=bool(horizontal_continuous and horizontal_type != "None"),
-        horizontal_top_bar=bool(horizontal_top_bar and bond_beams),
+        horizontal_top_bar=horizontal_top_bar if bond_beams else False,
         bond_beam_anchorage=BOND_BEAM_ANCHORAGE_OPTIONS[anchorage_choice] if bond_beams else None,
         bars_per_bond_beam=int(bars_per_beam) if bond_beams and bars_per_beam is not None else None,
         bond_beam_bar_clear_spacing=(float(beam_clear_spacing)
@@ -565,6 +611,7 @@ def main() -> None:
         in_situ_grout_strength=float(in_situ_grout),
         least_clear_cell_dimension=float(clear_cell),
         epoxy_coated_vertical_bars=bool(epoxy),
+        epoxy_coated_horizontal_bars=bool(epoxy_horizontal and bond_beams),
         available_vertical_development=float(vertical_development),
         available_horizontal_development=float(horizontal_development),
         splice_present=bool(splice_present and reinforced),
@@ -574,6 +621,9 @@ def main() -> None:
         vertical_bars_continuous=bool(bars_continuous),
         available_termination_extension=float(termination_extension),
         joint_wire_diameter=float(joint_wire_diameter),
+        joint_wire_deformed=bool(joint_wire_deformed),
+        provided_wire_lap=(float(provided_wire_lap) if horizontal_type == "Joint reinforcement"
+                           and provided_wire_lap is not None else None),
         mortar_joint_thickness=float(mortar_joint),
         base_connection_confirmed=bool(base_connection),
         top_connection_confirmed=bool(top_connection),

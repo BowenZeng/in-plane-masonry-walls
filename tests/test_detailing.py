@@ -1,0 +1,618 @@
+"""Detailing items of the audit port, group G6 (A7, A8, A9, A10, B6, P2; ER-2, ER-3, ER-10, ERV-2, UI-6,
+ND-M2, ND-M5).
+
+Ported from the audit branch tests/test_detailing.py (commit 25d2474) onto PR #1's engine, whose
+development length is ld = max(min(equation, table), 300 mm):
+    equation (S304-14 12.4.2.3, PDF p99; S304:24 13.4.2.3, PDF p115):
+        1.15 k1 k2 k3 fy Ab / ((dcs + Ktr) sqrt(f'gr)), (dcs + Ktr) <= 2.5 db, Ktr = 0,
+        with sqrt(f'gr) in both editions (the S304-14 print omits the root; register I-12);
+    table route (S304-14 12.4.2.4, PDF p99; S304:24 13.4.2.4 Table 10, PDF p153, printed p147), where the
+        clear cover >= db and the clear spacing >= 1.4 db: c k1 k2 k3 fy db / sqrt(f'gr) with
+        c = 0.45 (S304-14) / 0.40 (S304:24) for a clear spacing >= 2 db, 0.6 otherwise (P2: Table 10 read
+        on the page, 0.4 confirmed).
+Every expected number is worked by hand from the clause in the comment next to it; none is taken from an
+engine helper. The audit fixture (tests/audit_fixture.py) declares the face shells (36.2 mm for 190 mm),
+the least clear cell min(100, t - 2 tf) = 100 mm, Coarse grout and a 1200 mm vertical lap.
+
+Bars: 10M db 11.3, Ab 100; 15M db 16.0, Ab 200; 20M db 19.5, Ab 300; 25M db 25.2, Ab 500.
+k3 = 0.8 except 25M (1.0). sqrt 20 = 4.47214, sqrt 30 = 5.47723, sqrt 50 = 7.07107, sqrt 10 = 3.16228,
+sqrt 5 = 2.23607.
+"""
+
+import math
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from audit_fixture import WallInput, calculate_wall, check, check_by_id, status, trace  # noqa: E402
+from in_plane_engine import CalculationError  # noqa: E402
+
+EDITIONS = ("S304-14", "S304:24")
+
+
+def build(**values):
+    """WallInput through the audit fixture (derived face shells and cell follow the thickness)."""
+    return WallInput(**values)
+
+
+def has_check(result, check_id):
+    return any(c.check_id == check_id for c in result.checks)
+
+
+class DcsFromOutsideSurface(unittest.TestCase):
+    """B6: dcs to the closest masonry surface (S304-14 2.3, PDF p30; 12.4.2.3) or the outside masonry surface
+    (S304:24 3.1, PDF p35; 13.4.2.3). PR #1 already had this (map: "already same"); the audit tests are ported
+    with new hand values because PR #1 also offers the table route (P2)."""
+
+    def wall(self, edition, **changes):
+        # 5000 mm wall, 5 bars at e = 100: s = (5000 - 200) / 4 = 1200 mm.
+        values = dict(edition=edition, bar_size="25M", bar_count=5, available_vertical_development=900.0)
+        values.update(changes)
+        return build(**values)
+
+    def test_25m_vertical_bar(self):
+        # 25M, 2.5 db = 63.0. Cell 100, t 190, e 100, s 1200.
+        # S304-14: dcs = min(cell/2 50, t/2 95, e 100, 2s/3 800) = 50 < 63:
+        #   equation 1.15 x 1.0 x 400 x 500 / (50 x 4.47214) = 230000 / 223.607 = 1028.59 mm;
+        #   clear cover 50 - 12.6 = 37.4 >= db, clear spacing 1174.8 >= 2 db: table
+        #   0.45 x 400 x 25.2 / 4.47214 = 4536 / 4.47214 = 1014.28 mm -> ld = 1014.28 mm.
+        # S304:24: dcs = min(t/2 95, e 100, 800) = 95 -> cap 63:
+        #   equation 230000 / (63 x 4.47214) = 230000 / 281.745 = 816.34 mm;
+        #   table 0.4 x 400 x 25.2 / 4.47214 = 4032 / 4.47214 = 901.58 mm -> ld = 816.34 mm.
+        r14 = calculate_wall(self.wall("S304-14"))
+        r24 = calculate_wall(self.wall("S304:24"))
+        self.assertAlmostEqual(r14.detailing.vertical_development_required, 1014.28, places=2)
+        self.assertAlmostEqual(r24.detailing.vertical_development_required, 816.34, places=2)
+        # 900 mm available: short of 1014.3 (S304-14), enough for 816.3 (S304:24).
+        self.assertEqual(status(r14, "ip.vertical_bar_development_at_critical_section"), "BLOCKED")
+        self.assertEqual(status(r24, "ip.vertical_bar_development_at_critical_section"), "PASS")
+        self.assertIn("outside masonry surface", r24.detailing.vertical_development_basis)
+        self.assertIn("dcs = 95.00 mm", r24.detailing.vertical_development_basis)
+        self.assertIn("dcs = 50.00 mm", r14.detailing.vertical_development_basis)
+
+    def test_end_distance_still_counts_in_2024(self):
+        # e = 50 mm: dcs = 50 in both editions (the wall end is an outside surface); equation 1028.59 mm.
+        # S304-14 table 1014.28 mm (as above); S304:24 table 901.58 mm (cover 50 - 12.6 = 37.4 >= db).
+        for edition, expected in (("S304-14", 1014.28), ("S304:24", 901.58)):
+            result = calculate_wall(self.wall(edition, end_bar_distance=50.0))
+            self.assertAlmostEqual(result.detailing.vertical_development_required, expected, places=2)
+
+    def test_small_cell_15m(self):
+        # 15M, 2.5 db = 40. Cell 60 mm.
+        # S304-14: dcs = cell/2 = 30 < 40: equation 1.15 x 0.8 x 400 x 200 / (30 x 4.47214)
+        #   = 73600 / 134.164 = 548.58 mm; cover 30 - 8 = 22 >= 16: table 0.45 x 0.8 x 400 x 16 / 4.47214
+        #   = 2304 / 4.47214 = 515.19 mm -> 515.19 mm (audit, equation only: 548.58).
+        # S304:24: dcs = 95 -> 40: 73600 / 178.885 = 411.44 mm (table 2048 / 4.47214 = 457.95).
+        r14 = calculate_wall(self.wall("S304-14", bar_size="15M", least_clear_cell_dimension=60.0))
+        r24 = calculate_wall(self.wall("S304:24", bar_size="15M", least_clear_cell_dimension=60.0))
+        self.assertAlmostEqual(r14.detailing.vertical_development_required, 515.19, places=2)
+        self.assertAlmostEqual(r24.detailing.vertical_development_required, 411.44, places=2)
+
+    def test_no_change_when_2_5db_governs(self):
+        # 15M in a 100 mm cell: cell/2 = 50 > 40, so both editions give 73600 / 178.885 = 411.44 mm.
+        for edition in EDITIONS:
+            result = calculate_wall(self.wall(edition, bar_size="15M"))
+            self.assertAlmostEqual(result.detailing.vertical_development_required, 411.44, places=2)
+
+    def test_25m_bond_beam_bar(self):
+        # One 25M per bond beam at s = 600: 2s/3 = 400, k1 = 1.0 (300 mm or less of fresh grout, declared).
+        # S304-14: dcs = min(50, 95, 400) = 50: equation 1028.59, table 1014.28 (cover 37.4, clear spacing
+        #   574.8 >= 2 db) -> 1014.28 mm. S304:24: dcs = 95 -> 63: 816.34 (table 901.58) -> 816.34 mm.
+        for edition, expected in (("S304-14", 1014.28), ("S304:24", 816.34)):
+            result = calculate_wall(build(
+                edition=edition, horizontal_reinforcement_type="Bond beam bars", horizontal_bar_size="25M",
+                horizontal_reinforcement_area=500.0, horizontal_reinforcement_spacing=600.0,
+                horizontal_anchorage_confirmed=True, horizontal_continuity_confirmed=True))
+            self.assertAlmostEqual(result.detailing.horizontal_development_required, expected, places=2)
+
+    def test_unreinforced_dowel_25m(self):
+        # Unreinforced-wall base dowels (G4, B3): equation only (dowel spacing not entered).
+        # S304-14 dcs = min(50, 95) = 50 -> 1028.59 mm; S304:24 dcs = 95 -> 63 -> 816.34 mm.
+        for edition, expected in (("S304-14", 1028.59), ("S304:24", 816.34)):
+            result = calculate_wall(build(edition=edition, wall_type="Unreinforced masonry", bar_count=0,
+                                          urm_dowel_count=2, bar_size="25M"))
+            self.assertAlmostEqual(result.detailing.vertical_development_required, expected, places=2)
+
+
+def bond_beam(edition="S304-14", **changes):
+    """One 15M per bond beam at s = 200 mm, mechanical end anchorage, continuous, k1 = 1.0 declared."""
+    values = dict(edition=edition, horizontal_reinforcement_type="Bond beam bars", horizontal_bar_size="15M",
+                  horizontal_reinforcement_area=200.0, horizontal_reinforcement_spacing=200.0,
+                  horizontal_anchorage_confirmed=True, horizontal_continuity_confirmed=True)
+    values.update(changes)
+    return build(**values)
+
+
+class EpoxyCoatedBondBeamBars(unittest.TestCase):
+    """A7, ER-3, ND-M5, OP10: coating factor k2 of the bond-beam bars (S304-14 12.4.2.5(b), PDF p100; S304:24
+    13.4.2.5 b), PDF p116): 1.5 with clear cover < 3 db or clear spacing < 6 db, 1.2 for other epoxy-coated
+    bars; k1 k2 need not exceed 1.7. The clear cover is taken to the same surface as dcs (register I-12):
+    S304-14 cell face, (cell - db) / 2; S304:24 outside masonry surface, t/2 - db/2 (ER-3 verifier).
+    Clear spacing = s - db. PR #1 had k2 = 1.0 for bond-beam bars."""
+
+    def test_15m(self):
+        # S304-14: clear cover (100 - 16)/2 = 42 < 3 db = 48 -> k2 = 1.5. dcs + Ktr = 2.5 db = 40.
+        #   ld = 1.15 x 1.5 x 0.8 x 400 x 200 / (40 x 4.47214) = 110400 / 178.885 = 617.15 mm
+        #   (table 0.45 x 1.2 x 400 x 16 / 4.47214 = 772.78, not lower).
+        # S304:24: clear cover 95 - 8 = 87 >= 48 and clear spacing 200 - 16 = 184 >= 6 db = 96 -> k2 = 1.2:
+        #   ld = 88320 / 178.885 = 493.72 mm (table 0.4 x 0.96 x 6400 / 4.47214 = 549.54, not lower).
+        #   (The audit took the cell-face cover in both editions: 617.16.)
+        # Uncoated: 73600 / 178.885 = 411.44 mm.
+        for edition, expected, k2 in (("S304-14", 617.15, "k2 = 1.5"), ("S304:24", 493.72, "k2 = 1.2")):
+            coated = calculate_wall(bond_beam(edition, epoxy_coated_horizontal_bars=True))
+            plain = calculate_wall(bond_beam(edition))
+            self.assertAlmostEqual(coated.detailing.horizontal_development_required, expected, places=2)
+            self.assertAlmostEqual(plain.detailing.horizontal_development_required, 411.44, places=2)
+            self.assertIn(k2, trace(coated, "horizontal ld").equation)
+            self.assertIn("epoxy coated", trace(coated, "horizontal ld").equation)
+
+    def test_10m_gets_1_2(self):
+        # 10M: S304-14 clear cover (100 - 11.3)/2 = 44.35 >= 3 db = 33.9 (S304:24 95 - 5.65 = 89.35);
+        # clear spacing 200 - 11.3 = 188.7 >= 6 db = 67.8 -> k2 = 1.2 in both.
+        # dcs + Ktr = 2.5 db = 28.25. ld = 1.15 x 1.2 x 0.8 x 400 x 100 / (28.25 x 4.47214)
+        # = 44160 / 126.338 = 349.54 mm (tables 436.62 / 388.10 not lower); uncoated 36800 / 126.338
+        # = 291.28 -> 300 mm.
+        for edition in EDITIONS:
+            coated = calculate_wall(bond_beam(edition, horizontal_bar_size="10M", horizontal_reinforcement_area=100.0,
+                                              epoxy_coated_horizontal_bars=True))
+            plain = calculate_wall(bond_beam(edition, horizontal_bar_size="10M", horizontal_reinforcement_area=100.0))
+            self.assertAlmostEqual(coated.detailing.horizontal_development_required, 349.54, places=2)
+            self.assertAlmostEqual(plain.detailing.horizontal_development_required, 300.0, places=6)
+
+    def test_small_cell_cover_10m(self):
+        # Cell 70: S304-14 clear cover (70 - 11.3)/2 = 29.35 < 33.9 -> k2 = 1.5; dcs = min(35, 95, 133.3)
+        #   = 35 > 28.25, so 28.25 governs: ld = 1.15 x 1.5 x 0.8 x 40000 / 126.338 = 55200 / 126.338
+        #   = 436.92 mm (table 0.45 x 1.2 x 400 x 11.3 / 4.47214 = 545.78, not lower).
+        # S304:24: the cover is to the outside surface, 95 - 5.65 = 89.35 >= 33.9 -> k2 = 1.2 -> 349.54 mm.
+        for edition, expected in (("S304-14", 436.92), ("S304:24", 349.54)):
+            result = calculate_wall(bond_beam(edition, horizontal_bar_size="10M", horizontal_reinforcement_area=100.0,
+                                              least_clear_cell_dimension=70.0, epoxy_coated_horizontal_bars=True))
+            self.assertAlmostEqual(result.detailing.horizontal_development_required, expected, places=2)
+
+    def test_close_spacing_gets_1_5(self):
+        # 240 mm unit (tf 38.6, hollow core 162.8) with a 150 mm cell: S304-14 clear cover (150 - 16)/2 = 67
+        # and S304:24 120 - 8 = 112, both >= 3 db = 48, so the spacing decides. s = 100: clear spacing
+        # 100 - 16 = 84 < 6 db = 96 -> k2 = 1.5; s = 200: 184 >= 96 -> k2 = 1.2. dcs: S304-14 min(75, 120,
+        # 66.7), S304:24 min(120, 66.7), both > 40, so 40 governs.
+        # ld = 110400 / 178.885 = 617.15 mm; 1.2: 88320 / 178.885 = 493.72 mm (tables not lower).
+        for edition in EDITIONS:
+            close = calculate_wall(bond_beam(edition, thickness=240.0, least_clear_cell_dimension=150.0,
+                                             horizontal_reinforcement_spacing=100.0, epoxy_coated_horizontal_bars=True))
+            wide = calculate_wall(bond_beam(edition, thickness=240.0, least_clear_cell_dimension=150.0,
+                                            epoxy_coated_horizontal_bars=True))
+            self.assertAlmostEqual(close.detailing.horizontal_development_required, 617.15, places=2)
+            self.assertAlmostEqual(wide.detailing.horizontal_development_required, 493.72, places=2)
+
+    def test_top_bar_product_capped_at_1_7(self):
+        # S304-14: k1 = 1.3, k2 = 1.5: k1 k2 = 1.95 -> 1.7.
+        #   ld = 1.15 x 1.7 x 0.8 x 400 x 200 / 178.885 = 125120 / 178.885 = 699.44 mm (table 875.83;
+        #   the audit comment rounded to 699.45).
+        # S304:24: k2 = 1.2: k1 k2 = 1.56. ld = 114816 / 178.885 = 641.84 mm (table 714.41).
+        for edition, expected in (("S304-14", 699.44), ("S304:24", 641.84)):
+            result = calculate_wall(bond_beam(edition, horizontal_top_bar=True, epoxy_coated_horizontal_bars=True))
+            self.assertAlmostEqual(result.detailing.horizontal_development_required, expected, places=2)
+        capped = calculate_wall(bond_beam(horizontal_top_bar=True, epoxy_coated_horizontal_bars=True))
+        self.assertIn("k1 k2 = 1.7 (capped at 1.7)", capped.detailing.horizontal_development_basis)
+
+    def test_coating_flags_are_independent(self):
+        # The vertical-bar box does not change the bond-beam ld and vice versa (S304-14).
+        vertical_only = calculate_wall(bond_beam(epoxy_coated_vertical_bars=True))
+        horizontal_only = calculate_wall(bond_beam(epoxy_coated_horizontal_bars=True))
+        self.assertAlmostEqual(vertical_only.detailing.horizontal_development_required, 411.44, places=2)
+        self.assertAlmostEqual(horizontal_only.detailing.vertical_development_required, 411.44, places=2)
+        # Vertical 15M, s = 1200: cover 50 - 8 = 42 < 48 -> k2 = 1.5 -> 617.15 mm.
+        self.assertAlmostEqual(vertical_only.detailing.vertical_development_required, 617.15, places=2)
+
+    def test_development_check_uses_the_coated_length(self):
+        # Stack pattern (head-joint steel keeps its ld, ERV-1), 600 mm available: 411.4 passes, 617.2 fails;
+        # the shortfall blocks and removes the steel credit.
+        plain = calculate_wall(bond_beam(bond_pattern="Stack pattern"))
+        coated = calculate_wall(bond_beam(bond_pattern="Stack pattern", epoxy_coated_horizontal_bars=True))
+        self.assertEqual(status(plain, "ip.bond_beam_bar_development"), "PASS")
+        self.assertEqual(status(coated, "ip.bond_beam_bar_development"), "BLOCKED")
+        self.assertGreater(plain.shear.steel_resistance, 0.0)
+        self.assertEqual(coated.shear.steel_resistance, 0.0)
+
+    def test_input_is_validated(self):
+        with self.assertRaises(CalculationError):
+            calculate_wall(bond_beam(epoxy_coated_horizontal_bars="yes"))
+
+
+class BondBeamBarGroup(unittest.TestCase):
+    """ERV-2: two or more bars in one bond beam sit side by side across the wall, so the outer bar is
+    (n - 1) pitch / 2 off the centreline and that much nearer the masonry surface; dcs and the clear cover
+    are taken to that bar (S304-14: min(cell/2, t/2) - offset; S304:24: t/2 - offset). PR #1 took the bars
+    as centred. Two 15M per beam, cell 100, t 190, f'gr 20, k1 = 1.0, k3 = 0.8; pitch = clear + 16."""
+
+    def wall(self, edition, clear, **changes):
+        return bond_beam(edition, horizontal_reinforcement_area=400.0, bars_per_bond_beam=2,
+                         bond_beam_bar_clear_spacing=float(clear), **changes)
+
+    def test_s304_14_outer_bar_surface(self):
+        # clear 25: pitch 41, offset 20.5, surface 50 - 20.5 = 29.5, 2s/3 = 27.33 -> dcs 27.33 < 40;
+        #   cover 21.5 >= 16, clear spacing 25 in [1.4 db, 2 db) -> table 0.6 x 0.8 x 400 x 16 / 4.47214
+        #   = 686.93; equation 73600 / (27.333 x 4.47214) = 73600 / 122.239 = 602.10 mm (as PR #1).
+        # clear 30: pitch 46, offset 23, surface 27 < 2s/3 30.67 -> dcs 27; cover 19 >= 16, table 686.93;
+        #   equation 73600 / (27 x 4.47214) = 73600 / 120.748 = 609.54 mm (PR #1 536.66).
+        # clear 40: pitch 56, offset 28, surface 22 -> dcs 22; cover 14 < db: no table;
+        #   73600 / (22 x 4.47214) = 73600 / 98.387 = 748.07 mm (PR #1 440.82).
+        # clear 50: pitch 66, offset 33, surface 17 -> dcs 17; cover 9 < db;
+        #   73600 / (17 x 4.47214) = 73600 / 76.026 = 968.09 mm (PR #1 411.44).
+        for clear, expected in ((25, 602.10), (30, 609.54), (40, 748.07), (50, 968.09)):
+            result = calculate_wall(self.wall("S304-14", clear))
+            self.assertAlmostEqual(result.detailing.horizontal_development_required, expected, places=2, msg=clear)
+            self.assertEqual(status(result, "ip.bond_beam_bar_group_fit"), "PASS")
+
+    def test_s304_24_unchanged(self):
+        # t/2 = 95 leaves the outer bar far from the surface: 2s/3 or 2.5 db governs, as in PR #1.
+        # clear 25: dcs = min(74.5, 27.33) = 27.33 -> 602.10. clear 30: dcs = min(72, 30.67) = 30.67:
+        #   73600 / 137.145 = 536.66 (table 0.6: 686.93). clear 40: dcs = min(67, 37.33) = 37.33:
+        #   73600 / 166.960 = 440.82 (table 0.4, clear >= 2 db: 2048 / 4.47214 = 457.95).
+        # clear 50: dcs = min(62, 44) -> 40 cap: 411.44 mm.
+        for clear, expected in ((25, 602.10), (30, 536.66), (40, 440.82), (50, 411.44)):
+            result = calculate_wall(self.wall("S304:24", clear))
+            self.assertAlmostEqual(result.detailing.horizontal_development_required, expected, places=2, msg=clear)
+
+    def test_group_wider_than_the_cell_is_blocked(self):
+        # clear 70: group width (2 - 1)(70 + 16) + 16 = 102 mm > least clear cell 100 mm: the bars do not
+        # fit; no ld and no credit even with the declared mechanical anchorage of running bond.
+        for edition in EDITIONS:
+            result = calculate_wall(self.wall(edition, 70, factored_shear=250.0))
+            self.assertEqual(status(result, "ip.bond_beam_bar_group_fit"), "BLOCKED")
+            self.assertAlmostEqual(check_by_id(result, "ip.bond_beam_bar_group_fit").demand, 102.0, places=6)
+            self.assertIsNone(result.detailing.horizontal_development_required)
+            self.assertEqual(result.shear.steel_resistance, 0.0)
+            fits = calculate_wall(self.wall(edition, 68, factored_shear=250.0))  # 84 + 16 = 100 mm: fits
+            self.assertEqual(status(fits, "ip.bond_beam_bar_group_fit"), "PASS")
+            self.assertGreater(fits.shear.steel_resistance, 0.0)
+
+    def test_one_bar_has_no_group_item(self):
+        self.assertFalse(has_check(calculate_wall(bond_beam()), "ip.bond_beam_bar_group_fit"))
+
+
+class BarLocationFactorText(unittest.TestCase):
+    """UI-6: k1 of the bond-beam bars (12.4.2.5(a) / 13.4.2.5 a)) has three states; the undeclared one uses
+    1.3 and says so, and no k1 text is printed without bond-beam bars."""
+
+    def test_three_states(self):
+        # 15M, dcs + Ktr = 40: k1 = 1.3: 1.15 x 1.3 x 0.8 x 400 x 200 / 178.885 = 95680 / 178.885 = 534.87 mm;
+        # k1 = 1.0: 411.44 mm.
+        for value, expected, text in ((None, 534.87, "not declared: 1.3 used"),
+                                      (True, 534.87, "declared: more than 300 mm"),
+                                      (False, 411.44, "declared: 300 mm or less")):
+            result = calculate_wall(bond_beam(horizontal_top_bar=value))
+            self.assertAlmostEqual(result.detailing.horizontal_development_required, expected, places=2)
+            self.assertIn(text, trace(result, "horizontal ld").equation)
+        undeclared = trace(calculate_wall(bond_beam(horizontal_top_bar=None)), "horizontal ld").equation
+        self.assertNotIn("(declared", undeclared)
+
+    def test_no_k1_text_without_bond_beams(self):
+        for wall in (build(), build(horizontal_reinforcement_type="Joint reinforcement",
+                                     horizontal_reinforcement_area=21.0, provided_wire_lap=390.0)):
+            self.assertNotIn("k1 = 1.3 (", trace(calculate_wall(wall), "horizontal ld").equation)
+            self.assertNotIn("register I-16", trace(calculate_wall(wall), "horizontal ld").equation)
+
+    def test_input_is_validated(self):
+        with self.assertRaises(CalculationError):
+            calculate_wall(bond_beam(horizontal_top_bar=1))
+
+
+def tied(edition="S304-14", **changes):
+    """Default wall (5000 x 5000 x 190, 5-15M at s = 1200) with tied compression steel credited: 3.65 mm
+    ties at 150 mm <= min(16 db, 48 x 3.65 = 175.2, t = 190) (12.2.1 / 13.2.1), arrangement confirmed."""
+    values = dict(edition=edition, compression_reinforcement_tied=True, tie_arrangement_confirmed=True,
+                  tie_diameter=3.65, tie_spacing=150.0)
+    values.update(changes)
+    return build(**values)
+
+
+class CompressionDevelopmentAndLap(unittest.TestCase):
+    """A8, ER-10: where tied compression steel is credited, the bars are also developed in compression
+    (S304-14 12.4.1.1 PDF p98, 12.4.3.1-12.4.3.2 PDF p100; S304:24 13.4.1.1 PDF p115, 13.4.3.1-13.4.3.2
+    PDF p116): ld = max(0.24 db fy / sqrt(f'gr), 0.044 db fy, 200 mm); and spliced in compression
+    (S304-14 12.5.5.1 / 12.5.5.4, PDF p105; S304:24 13.5.5.1 PDF p122 / 13.5.5.4 PDF p123):
+    max(0.073 fy db, 300) for fy <= 400, x 0.83 where the tie legs perpendicular to t give 0.0015 t s.
+    PR #1 had the compression lap without the 0.83 factor and no compression ld. The tension ld keeps its
+    PR #1 meaning (vertical_development_required, which sets kdev); the compression ld is its own item."""
+
+    def test_20m_compression_development_at_high_grout_strength(self):
+        # 20M, f'gr 50, fy 400. Tension: dcs = min(50, 95, 100) = 50 > 2.5 db = 48.75:
+        #   1.15 x 0.8 x 400 x 300 / (48.75 x 7.07107) = 110400 / 344.715 = 320.26 mm (table
+        #   0.45 x 0.8 x 400 x 19.5 / 7.07107 = 397.11, not lower).
+        # Compression: max(0.24 x 19.5 x 400 / 7.07107 = 264.74, 0.044 x 19.5 x 400 = 343.2, 200) = 343.2 mm.
+        # Available 330 mm: tension passes, compression fails.
+        for edition in EDITIONS:
+            result = calculate_wall(tied(edition, bar_size="20M", in_situ_grout_strength=50.0,
+                                         available_vertical_development=330.0))
+            self.assertAlmostEqual(result.detailing.vertical_tension_development, 320.26, places=2)
+            self.assertAlmostEqual(result.detailing.vertical_development_required, 320.26, places=2)
+            self.assertAlmostEqual(result.detailing.vertical_compression_development, 343.2, places=6)
+            self.assertEqual(status(result, "ip.vertical_bar_development_at_critical_section"), "PASS")
+            self.assertEqual(status(result, "ip.vertical_bar_compression_development"), "BLOCKED")
+            self.assertEqual(check_by_id(result, "ip.vertical_bar_compression_development").clause,
+                             "12.4.1.1 / 12.4.3" if edition == "S304-14" else "13.4.1.1 / 13.4.3")
+            self.assertEqual(trace(result, "vertical ld (compression)").value, "343.200")
+            untied = calculate_wall(tied(edition, bar_size="20M", in_situ_grout_strength=50.0,
+                                         available_vertical_development=330.0, compression_reinforcement_tied=False))
+            self.assertIsNone(untied.detailing.vertical_compression_development)
+            self.assertFalse(has_check(untied, "ip.vertical_bar_compression_development"))
+            self.assertAlmostEqual(untied.detailing.vertical_development_required, 320.26, places=2)
+
+    def test_15m_compression_development_at_20_mpa(self):
+        # 15M, f'gr 20: max(0.24 x 16 x 400 / 4.47214 = 1536 / 4.47214 = 343.46, 0.044 x 16 x 400 = 281.6)
+        # = 343.46 mm <= 1200 available; tension ld 411.44 mm.
+        result = calculate_wall(tied())
+        self.assertAlmostEqual(result.detailing.vertical_compression_development, 343.46, places=2)
+        self.assertAlmostEqual(result.detailing.vertical_development_required, 411.44, places=2)
+        self.assertEqual(status(result, "ip.vertical_bar_compression_development"), "PASS")
+
+    def test_200_mm_floor_on_compression_development(self):
+        # 10M, fy 300, f'gr 20: max(0.24 x 11.3 x 300 / 4.47214 = 813.6 / 4.47214 = 181.93,
+        # 0.044 x 11.3 x 300 = 149.16) = 181.93 < 200 -> 200 mm (12.4.3.1 / 13.4.3.1).
+        # Tension: 1.15 x 0.8 x 300 x 100 / (28.25 x 4.47214) = 27600 / 126.338 = 218.46 -> 300 mm.
+        for edition in EDITIONS:
+            result = calculate_wall(tied(edition, bar_size="10M", fy=300.0))
+            self.assertAlmostEqual(result.detailing.vertical_compression_development, 200.0, places=6)
+            self.assertAlmostEqual(result.detailing.vertical_development_required, 300.0, places=6)
+
+    def test_ties_just_short_of_0_0015_t_s(self):
+        # 4.8 mm ties at 150, two legs perpendicular to t: 2 x pi x 4.8^2 / 4 = 36.19 mm2 < 0.0015 x 190 x 150
+        # = 42.75 mm2 -> no 0.83: compression lap stays max(0.073 x 400 x 16 = 467.2, 300) = 467.2 mm.
+        for edition in EDITIONS:
+            result = calculate_wall(tied(edition, tie_diameter=4.8, tie_legs_perpendicular_to_t=2,
+                                         splice_present=True, splice_class="A", class_a_splice_confirmed=True,
+                                         provided_lap_length=450.0))
+            self.assertFalse(result.detailing.compression_lap_confined)
+            self.assertAlmostEqual(result.detailing.compression_lap_required, 467.2, places=6)
+            self.assertIn("2 tie legs = 36.2 mm2 < 0.0015 t s = 42.8 mm2",
+                          check_by_id(result, "ip.compression_lap_splice").detail)
+
+    def test_class_a_lap_fails_compression_lap(self):
+        # 15M Class A, f'gr 20: tension lap = max(300, 1.0 x 411.44) = 411.44 mm.
+        # Compression lap = max(0.073 x 400 x 16 = 467.2, 300) = 467.2 mm; two 3.65 mm legs:
+        # 2 x 10.46 = 20.93 mm2 < 42.75 mm2, no 0.83. Provided 450: tension passes, compression fails.
+        for edition in EDITIONS:
+            result = calculate_wall(tied(edition, tie_legs_perpendicular_to_t=2, splice_present=True,
+                                         splice_class="A", class_a_splice_confirmed=True, provided_lap_length=450.0))
+            self.assertAlmostEqual(result.detailing.tension_lap_required, 411.44, places=2)
+            self.assertAlmostEqual(result.detailing.compression_lap_required, 467.2, places=6)
+            self.assertFalse(result.detailing.compression_lap_confined)
+            self.assertAlmostEqual(result.detailing.lap_required, 467.2, places=6)
+            self.assertEqual(status(result, "ip.class_tension_lap_splice"), "PASS")
+            self.assertEqual(check_by_id(result, "ip.class_tension_lap_splice").clause,
+                             "12.5.4.2" if edition == "S304-14" else "13.5.4.2")
+            self.assertEqual(status(result, "ip.compression_lap_splice"), "BLOCKED")
+            self.assertEqual(check_by_id(result, "ip.compression_lap_splice").clause,
+                             "12.5.5.1 / 12.5.5.4" if edition == "S304-14" else "13.5.5.1 / 13.5.5.4")
+            self.assertIn("no 0.83 factor", check_by_id(result, "ip.compression_lap_splice").detail)
+
+    def test_class_b_lap_at_30_mpa_fails_compression_lap(self):
+        # 15M Class B, f'gr 30: tension ld = 73600 / (40 x 5.47723) = 73600 / 219.089 = 335.94 mm (table
+        # 2304 / 5.47723 = 420.65, not lower); Class B = 1.3 x 335.94 = 436.72 mm < compression lap 467.2 mm.
+        result = calculate_wall(tied(in_situ_grout_strength=30.0, splice_present=True, provided_lap_length=450.0))
+        self.assertAlmostEqual(result.detailing.tension_lap_required, 436.72, places=2)
+        self.assertAlmostEqual(result.detailing.lap_required, 467.2, places=6)
+        self.assertEqual(status(result, "ip.class_tension_lap_splice"), "PASS")
+        self.assertEqual(status(result, "ip.compression_lap_splice"), "BLOCKED")
+
+    def test_confining_ties_allow_0_83(self):
+        # 6 mm ties at 100 mm (<= min(16 x 16 = 256, 48 x 6 = 288, 190)), two legs: 2 x 28.274 = 56.55 mm2
+        # >= 0.0015 x 190 x 100 = 28.5 mm2 -> 0.83 x 467.2 = 387.776 mm. The Class A tension lap 411.44 governs.
+        result = calculate_wall(tied(tie_diameter=6.0, tie_spacing=100.0, tie_legs_perpendicular_to_t=2,
+                                     splice_present=True, splice_class="A", class_a_splice_confirmed=True,
+                                     provided_lap_length=420.0))
+        self.assertAlmostEqual(result.detailing.compression_lap_required, 387.776, places=3)
+        self.assertTrue(result.detailing.compression_lap_confined)
+        self.assertAlmostEqual(result.detailing.lap_required, 411.44, places=2)
+        self.assertEqual(status(result, "ip.compression_lap_splice"), "PASS")
+        self.assertIn("x 0.83 = 387.8 mm", trace(result, "lap required").equation)
+
+    def test_tie_legs_must_be_entered(self):
+        # ER-10 (verifier): the number of legs perpendicular to t is asked for, not assumed to be two.
+        # Same 6 mm ties at 100: not entered -> no factor, 467.2 mm; one leg 28.27 mm2 < 28.5 mm2 -> 467.2 mm;
+        # two legs -> 387.776 mm.
+        common = dict(tie_diameter=6.0, tie_spacing=100.0, splice_present=True, splice_class="A",
+                      class_a_splice_confirmed=True, provided_lap_length=420.0)
+        for legs, expected, confined in ((None, 467.2, False), (1, 467.2, False), (2, 387.776, True)):
+            result = calculate_wall(tied(tie_legs_perpendicular_to_t=legs, **common))
+            self.assertAlmostEqual(result.detailing.compression_lap_required, expected, places=3, msg=legs)
+            self.assertIs(result.detailing.compression_lap_confined, confined)
+        missing = calculate_wall(tied(**common))
+        self.assertIn("tie legs perpendicular to t not entered", check_by_id(missing, "ip.compression_lap_splice").detail)
+        for bad in (-1, 1.5, True):
+            with self.assertRaises(CalculationError):
+                calculate_wall(tied(tie_legs_perpendicular_to_t=bad))
+
+    def test_0_83_applies_to_the_printed_12_5_5_1_length(self):
+        # 10M: max(0.073 x 400 x 11.3 = 329.96, 300) = 329.96 mm; x 0.83 = 273.867 mm (as printed, the factor
+        # multiplies the 12.5.5.1 / 13.5.5.1 length). The Class A tension lap max(300, 300) = 300 mm governs.
+        result = calculate_wall(tied(bar_size="10M", tie_diameter=6.0, tie_spacing=100.0,
+                                     tie_legs_perpendicular_to_t=2, splice_present=True, splice_class="A",
+                                     class_a_splice_confirmed=True))
+        self.assertAlmostEqual(result.detailing.compression_lap_required, 273.867, places=3)
+        self.assertAlmostEqual(result.detailing.lap_required, 300.0, places=6)
+
+    def test_uncredited_ties_add_no_compression_rules(self):
+        # Ties not confirmed: compression steel is not credited, so only the tension ld and lap apply.
+        result = calculate_wall(tied(tie_arrangement_confirmed=False, splice_present=True, splice_class="A",
+                                     class_a_splice_confirmed=True, provided_lap_length=450.0))
+        self.assertIsNone(result.detailing.compression_lap_required)
+        self.assertIsNone(result.detailing.vertical_compression_development)
+        self.assertAlmostEqual(result.detailing.lap_required, 411.44, places=2)
+        self.assertFalse(has_check(result, "ip.compression_lap_splice"))
+        self.assertFalse(has_check(result, "ip.vertical_bar_compression_development"))
+
+
+def wire(edition="S304-14", **changes):
+    """Two 3.65 mm wires (Av = 2 x 10.46 = 20.9 mm2) every 200 mm, fy 485, Type S mortar, continuous, with a
+    390 mm splice lap entered (the Class B lap of the deformed wire, worked in JointWireClassBLap)."""
+    values = dict(edition=edition, horizontal_reinforcement_type="Joint reinforcement",
+                  horizontal_reinforcement_area=21.0, horizontal_reinforcement_spacing=200.0, horizontal_fy=485.0,
+                  horizontal_continuity_confirmed=True, provided_wire_lap=390.0)
+    values.update(changes)
+    return build(**values)
+
+
+class JointWireYieldStrength(unittest.TestCase):
+    """A9, ND-M2: S304-14 5.5 (PDF p47) / S304:24 6.5 (PDF p54): fy of reinforcing wire as specified in CSA
+    G30.3; the Note gives 485 MPa. A larger design value fails the check (PR #1 had no limit)."""
+
+    def test_limit_is_485_mpa_in_both_editions(self):
+        for edition in EDITIONS:
+            for fy, expected in ((400.0, "PASS"), (485.0, "PASS"), (485.5, "BLOCKED"), (486.0, "BLOCKED"),
+                                 (600.0, "BLOCKED")):
+                result = calculate_wall(wire(edition, horizontal_fy=fy))
+                self.assertEqual(status(result, "ip.joint_reinforcement_yield_strength"), expected, (edition, fy))
+            item = check_by_id(result, "ip.joint_reinforcement_yield_strength")
+            self.assertEqual(item.clause, "5.5" if edition == "S304-14" else "6.5")
+            self.assertEqual((item.demand, item.limit), (600.0, 485.0))
+            self.assertEqual(check(result, "Joint-reinforcement yield strength").check_id,
+                             "ip.joint_reinforcement_yield_strength")
+
+    def test_unreinforced_walls_and_bond_beams(self):
+        # Material rule for any reinforcing wire (unreinforced running bond and stack pattern too).
+        for pattern in ("Running bond", "Stack pattern"):
+            result = calculate_wall(wire(wall_type="Unreinforced masonry", bar_count=0, bond_pattern=pattern,
+                                         horizontal_fy=600.0, horizontal_reinforcement_spacing=400.0))
+            self.assertEqual(status(result, "ip.joint_reinforcement_yield_strength"), "BLOCKED", pattern)
+        # Bond-beam bars are not wire: no wire check (their fy above 400 is an input error).
+        self.assertFalse(has_check(calculate_wall(bond_beam()), "ip.joint_reinforcement_yield_strength"))
+
+
+class JointWireClassBLap(unittest.TestCase):
+    """A10, ER-2: wire counts as horizontal reinforcement only where continuous and spliced with a Class B
+    lap (S304-14 10.15.3 PDF p85 / S304:24 11.15.3 PDF p102): lap >= max(300, 1.3 ld) (12.5.4.2 PDF p105 /
+    13.5.4.2 PDF p122). ld by 12.4.2.3 / 13.4.2.3 with f'gr = 10 MPa for Type S mortar (12.4.1.3 / 13.4.1.3),
+    k3 = 0.8, ld >= 300 mm (12.4.2.1 / 13.4.2.1); smooth wire 2.0 x (12.4.2.2 PDF p99 / 13.4.2.2 PDF p115).
+    The side wires lie on the face shells: dcs = min(tf/2, 2(t - tf)/3), clear cover tf/2 - db/2 and clear
+    spacing t - tf - db, so the table route applies as for bars (P2).
+
+    3.65 mm wire, fy 485, tf 36.2: Ab = pi x 3.65^2 / 4 = 10.4635 mm2; dcs = min(18.1, 2 x 153.8 / 3 = 102.5)
+    = 18.1 > 2.5 db = 9.125, so 9.125 governs. Equation 1.15 x 0.8 x 485 x 10.4635 / (9.125 x 3.16228)
+    = 4668.8 / 28.856 = 161.80 mm; table (cover 16.275 >= db, clear spacing 150.15 >= 2 db) 0.45 x 0.8 x 485
+    x 3.65 / 3.16228 = 201.53 (S304-14) / 0.4: 179.14 (S304:24). ld = max(161.80, 300) = 300 mm; Class B lap
+    = 1.3 x 300 = 390 mm; smooth: 2 x 300 = 600 -> 780 mm.
+    """
+
+    # Vf = 250 kN > Vr without horizontal steel (S304-14 233.96 kN, S304:24 30.79 kN), so the wire is
+    # required for in-plane shear.
+    REQUIRED = dict(factored_shear=250.0)
+
+    def test_deformed_and_smooth_lap_lengths(self):
+        for edition in EDITIONS:
+            deformed = calculate_wall(wire(edition))
+            smooth = calculate_wall(wire(edition, joint_wire_deformed=False))
+            self.assertAlmostEqual(deformed.detailing.joint_wire_development, 300.0, places=6)
+            self.assertAlmostEqual(deformed.detailing.joint_wire_lap_required, 390.0, places=6)
+            self.assertAlmostEqual(smooth.detailing.joint_wire_development, 600.0, places=6)
+            self.assertAlmostEqual(smooth.detailing.joint_wire_lap_required, 780.0, places=6)
+            self.assertEqual(trace(deformed, "joint-wire lap").value, "390.000")
+            self.assertIn("deformed (knurled) wire", trace(deformed, "joint-wire lap").equation)
+            self.assertIn("smooth wire: 2.0 x the deformed-wire ld", smooth.detailing.horizontal_development_basis)
+            self.assertIn("161.8", deformed.detailing.horizontal_development_basis)
+
+    def test_thin_face_shell_and_the_300_mm_floor(self):
+        # 5.0 mm wire (Ab = pi x 25 / 4 = 19.635 mm2), tf = 16: dcs = min(8, 2 x 174 / 3 = 116) = 8 < 12.5.
+        # Equation 1.15 x 0.8 x 485 x 19.635 / (8 x 3.16228) = 8761.1 / 25.298 = 346.31 mm; cover 8 - 2.5 = 5.5
+        # >= db and clear spacing 174 - 5 = 169 >= 2 db, so the table route (12.4.1.3 / 13.4.1.3 name 12.4.2.4
+        # / 13.4.2.4 for wire) gives 0.45 x 0.8 x 485 x 5 / 3.16228 = 276.07 (S304-14) / 0.4: 245.39 (S304:24)
+        # -> 300 mm floor; lap 390 mm. (The audit used the equation only: 346.31 / 450.21; deviation.)
+        for edition in EDITIONS:
+            result = calculate_wall(wire(edition, joint_wire_diameter=5.0, horizontal_reinforcement_area=40.0,
+                                         face_shell_thickness=16.0, **self.REQUIRED))
+            self.assertAlmostEqual(result.detailing.joint_wire_development, 300.0, places=6)
+            self.assertAlmostEqual(result.detailing.joint_wire_lap_required, 390.0, places=6)
+
+    def test_lap_above_the_300_mm_floor(self):
+        # Type N mortar with a declared in-mortar f'gr of 5 MPa, 5.0 mm wire, tf 36.2: dcs = min(18.1, 102.5)
+        # -> 2.5 db = 12.5. Equation 8761.1 / (12.5 x 2.23607) = 8761.1 / 27.951 = 313.45 mm; table 0.45 x 0.8
+        # x 485 x 5 / 2.23607 = 390.42 (S304-14) / 0.4: 347.04 (S304:24), not lower -> ld = 313.45 mm;
+        # lap = 1.3 x 313.45 = 407.48 mm: 400 mm blocks, 408 mm passes.
+        for edition in EDITIONS:
+            values = dict(mortar_type="Type N", joint_reinforcement_fgr=5.0, joint_wire_diameter=5.0,
+                          horizontal_reinforcement_area=40.0, **self.REQUIRED)
+            short = calculate_wall(wire(edition, provided_wire_lap=400.0, **values))
+            self.assertAlmostEqual(short.detailing.joint_wire_development, 313.45, places=2)
+            self.assertAlmostEqual(short.detailing.joint_wire_lap_required, 407.48, places=2)
+            self.assertEqual(status(short, "ip.joint_reinforcement_class_b_lap"), "BLOCKED")
+            self.assertEqual(short.shear.steel_resistance, 0.0)
+            ok = calculate_wall(wire(edition, provided_wire_lap=408.0, **values))
+            self.assertEqual(status(ok, "ip.joint_reinforcement_class_b_lap"), "PASS")
+
+    def test_short_or_missing_lap_blocks_required_wire_and_removes_credit(self):
+        for edition in EDITIONS:
+            ok = calculate_wall(wire(edition, provided_wire_lap=390.0, **self.REQUIRED))
+            short = calculate_wall(wire(edition, provided_wire_lap=380.0, **self.REQUIRED))
+            missing = calculate_wall(wire(edition, provided_wire_lap=None, **self.REQUIRED))
+            self.assertEqual(status(ok, "ip.joint_reinforcement_class_b_lap"), "PASS")
+            self.assertGreater(ok.shear.steel_resistance, 0.0)
+            self.assertEqual(status(short, "ip.joint_reinforcement_class_b_lap"), "BLOCKED")
+            self.assertEqual(short.shear.steel_resistance, 0.0)
+            # PR #1 contract: an input not entered is INCOMPLETE (no 400 mm default, unlike the audit).
+            self.assertEqual(status(missing, "ip.joint_reinforcement_class_b_lap"), "INCOMPLETE")
+            self.assertEqual(missing.shear.steel_resistance, 0.0)
+            # Smooth wire with 400 mm (< 780 mm).
+            smooth = calculate_wall(wire(edition, joint_wire_deformed=False, provided_wire_lap=400.0, **self.REQUIRED))
+            self.assertEqual(status(smooth, "ip.joint_reinforcement_class_b_lap"), "BLOCKED")
+            self.assertEqual(check_by_id(smooth, "ip.joint_reinforcement_class_b_lap").clause,
+                             "10.15.3 / 12.5.4.2" if edition == "S304-14" else "11.15.3 / 13.5.4.2")
+
+    def test_unneeded_wire_short_lap_is_information(self):
+        # S304-14, Vf = 100 kN <= Vr without steel (233.96 kN): information (PR #1 has no WARNING status),
+        # not credited; the text names the 150 mm crack-control lap of the Note, which does not apply here.
+        result = calculate_wall(wire(provided_wire_lap=200.0, factored_shear=100.0))
+        self.assertEqual(status(result, "ip.joint_reinforcement_class_b_lap"), "INFO")
+        self.assertEqual(result.shear.steel_resistance, 0.0)
+        self.assertIn("150 mm", check_by_id(result, "ip.joint_reinforcement_class_b_lap").detail)
+
+    def test_type_n_mortar_needs_its_declared_fgr(self):
+        # 12.4.1.3 / 13.4.1.3 give f'gr only for Type S mortar; PR #1 keeps a declared Type N value (OP9).
+        # Without it no ld or lap is formed: INCOMPLETE and no credit. With 10 MPa declared: as Type S, 390 mm.
+        for edition in EDITIONS:
+            result = calculate_wall(wire(edition, mortar_type="Type N", **self.REQUIRED))
+            self.assertIsNone(result.detailing.joint_wire_lap_required)
+            self.assertEqual(status(result, "ip.joint_reinforcement_class_b_lap"), "INCOMPLETE")
+            self.assertIn("given only for Type S mortar", check_by_id(result, "ip.joint_reinforcement_class_b_lap").detail)
+            self.assertEqual(result.shear.steel_resistance, 0.0)
+            declared = calculate_wall(wire(edition, mortar_type="Type N", joint_reinforcement_fgr=10.0, **self.REQUIRED))
+            self.assertAlmostEqual(declared.detailing.joint_wire_lap_required, 390.0, places=6)
+            self.assertEqual(status(declared, "ip.joint_reinforcement_class_b_lap"), "PASS")
+
+    def test_unreinforced_stack_pattern_wire_needs_the_lap(self):
+        # 7.10.4 / 8.10.4: continuous wire at <= 400 mm; continuous means a Class B lap.
+        for edition in EDITIONS:
+            values = dict(wall_type="Unreinforced masonry", bar_count=0, bond_pattern="Stack pattern",
+                          horizontal_reinforcement_spacing=400.0, factored_shear=20.0)
+            self.assertEqual(status(calculate_wall(wire(edition, **values)), "ip.joint_reinforcement_class_b_lap"),
+                             "PASS")
+            short = calculate_wall(wire(edition, provided_wire_lap=300.0, **values))
+            self.assertEqual(status(short, "ip.joint_reinforcement_class_b_lap"), "BLOCKED")
+            self.assertEqual(check_by_id(short, "ip.joint_reinforcement_class_b_lap").clause,
+                             "7.10.4 / 12.5.4.2" if edition == "S304-14" else "8.10.4 / 13.5.4.2")
+            self.assertEqual(status(short, "ip.stack_pattern_head_joint_reinforcement"), "BLOCKED")
+            missing = calculate_wall(wire(edition, provided_wire_lap=None, **values))
+            self.assertEqual(status(missing, "ip.joint_reinforcement_class_b_lap"), "INCOMPLETE")
+            running = calculate_wall(wire(edition, provided_wire_lap=300.0,
+                                          **dict(values, bond_pattern="Running bond")))
+            self.assertFalse(has_check(running, "ip.joint_reinforcement_class_b_lap"))
+
+    def test_face_shell_not_known(self):
+        # t = 200 mm has no reference face shell and none is declared: PR #1's reading, (dcs + Ktr) = 2.5 db
+        # = 9.125 mm, no table route: 4668.8 / 28.856 = 161.80 -> 300 mm; lap 390 mm.
+        for edition in EDITIONS:
+            result = calculate_wall(wire(edition, thickness=200.0, least_clear_cell_dimension=100.0))
+            self.assertAlmostEqual(result.detailing.joint_wire_development, 300.0, places=6)
+            self.assertAlmostEqual(result.detailing.joint_wire_lap_required, 390.0, places=6)
+            self.assertIn("face shell not known", result.detailing.horizontal_development_basis)
+
+    def test_inputs_are_validated(self):
+        for bad in (dict(provided_wire_lap=0.0), dict(provided_wire_lap=float("nan")),
+                    dict(joint_wire_deformed="no")):
+            with self.assertRaises(CalculationError):
+                calculate_wall(wire(**bad))
+
+
+if __name__ == "__main__":
+    unittest.main()
