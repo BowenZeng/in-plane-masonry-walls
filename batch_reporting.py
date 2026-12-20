@@ -111,6 +111,29 @@ def blocked_code_limits(batch: BatchResult) -> list[dict[str, object]]:
             for (edition, title, clause, status), ids in found.items()]
 
 
+def outstanding_items(batch: BatchResult) -> list[dict[str, object]]:
+    """Open review items and failed diagnostics outside the resistance checks (G9, UI-7).
+
+    Same row shape as blocked_code_limits: one row per edition, check and
+    status, with the IDs of the cases where the item is open. A review item is
+    open until confirmed; a diagnostic (e.g. a supplied OOP stability result
+    that fails, or the combined screen above 1.0) is open when it fails.
+    """
+    found: dict[tuple[str, str, str, str], list[str]] = {}
+    for member in batch.results:
+        if member.result is None:
+            continue
+        for check in member.result.checks:
+            if check.kind not in ("review", "diagnostic") or check.category == "resistance" or check.level == "pass":
+                continue
+            key = (member.edition, check.title, check.clause, check_status(check))
+            ids = found.setdefault(key, [])
+            if member.case.case_id not in ids:
+                ids.append(member.case.case_id)
+    return [{"Edition": edition, "Check": title, "Clause": clause, "Status": status, "Case IDs": tuple(ids)}
+            for (edition, title, clause, status), ids in found.items()]
+
+
 def governing_rows(batch: BatchResult) -> list[dict[str, object]]:
     return [{"Edition": row.edition, "Check": row.check,
              "Governing case IDs": ", ".join(row.case_ids), "Utilization": row.utilization,

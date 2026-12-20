@@ -157,11 +157,22 @@ axial force. Missing OOP results never receive assumed passing values.
   evaluation. Other valid cases still run.
 
 Additional checks report outstanding detailing, connections, OOP, the seismic
-gate (`ip.seismic_provisions_not_evaluated`, every SFRS wall and earthquake case)
-and other engine checks separately; their statuses come from
-`batch_reporting.check_status` (INFO, PASS, INCOMPLETE, UNSUPPORTED, BLOCKED). “All entered IP resistance cases pass” requires every enabled
-case and edition to pass the implemented resistance checks; it is not a wall-level
-CSA compliance certificate. The existing additive IP/OOP utilization remains a
+items and other engine checks separately; their statuses come from
+`batch_reporting.check_status` (INFO, PASS, INCOMPLETE, UNSUPPORTED, BLOCKED).
+Since G9 the seismic items follow the site hazard entered for every wall
+(S304-14 IEFaSa(0.2), S304:24 Seismic Category; `ip.seismic_basis_declared` is
+INCOMPLETE until it is entered), not the earthquake flag of a case, which is a
+case label only: the URM limit (4.5.1 / 5.5.1) and, for every reinforced shear
+wall at or above 0.35 / SC3, the minimum seismic reinforcement, spacing and
+continuity (16.4.5 / 17.4.5) are numeric checks. Conventional construction
+(Rd = 1.5) adds the 16.5.2 / 17.5.2 spacing at any hazard and a review of the
+other Clause 16 / 17 SFRS rules; any other SFRS wall stays
+`ip.seismic_provisions_not_evaluated` UNSUPPORTED (INCOMPLETE while the SFRS
+declaration is missing). Earthquake and Enabled cells accept true/false, 1/0,
+or blank; other text makes the row INVALID. “All entered IP resistance cases
+pass” requires every enabled case and edition to pass the implemented resistance
+checks with no blocked code limit and no outstanding review or diagnostic item;
+it is not a wall-level CSA compliance certificate. The existing additive IP/OOP utilization remains a
 separately labelled rational interaction screen.
 
 The governing table identifies maximum utilization and all tied case IDs for each

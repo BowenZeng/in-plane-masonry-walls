@@ -171,20 +171,64 @@ class BatchTests(unittest.TestCase):
         self.assertFalse(batch.all_ip_pass)
 
     def test_direct_rows_declare_the_earthquake_case(self):
-        # WP3: a direct row flagged as an earthquake case carries the seismic gate
-        # even on a wall declared outside the SFRS; copying keeps the flag.
+        # WP3: a direct row records whether it is an earthquake case; copying keeps the flag.
+        # G9 (L-3, M-1, UI M-2; register I-22): the flag is a case label only. On a wall declared outside
+        # the SFRS the seismic items follow the site hazard, the same in the E and W rows: Seismic Category
+        # SC2 (below SC3, 17.4.5.1, S304:24 PDF p135) gives no seismic item but the stated basis; SC3 gives
+        # the 17.4.5.1 minimum in both rows (no horizontal steel: rho_h = 0 < 0.067 %, BLOCKED).
         wall = replace(self.wall, sfrs_wall=False, wall_role="loadbearing_shear_wall")
         rows = [{"Case ID": "E1", "P (kN)": 200, "M (kN-m)": 50, "V (kN)": 20, lc.NLAT_COLUMN: 0, lc.EQ_COLUMN: True},
                 {"Case ID": "W1", "P (kN)": 200, "M (kN-m)": 50, "V (kN)": 20, lc.NLAT_COLUMN: 0}]
         cases = lc.factored_cases_from_rows(rows, section="Base", load_basis="Analysis")
         self.assertEqual([c.earthquake_case for c in cases], [True, False])
         self.assertEqual([r[lc.EQ_COLUMN] for r in lc.direct_rows_from_cases(cases)], [True, False])
-        batch = lc.check_load_cases(wall, cases, editions=("S304:24",))
-        gate = {m.case.case_id: next((c for c in m.result.checks if c.check_id == "ip.seismic_provisions_not_evaluated"), None)
-                for m in batch.results}
-        self.assertEqual(gate["E1"].unresolved, "unsupported")
-        self.assertIsNone(gate["W1"])
-        self.assertEqual({m.case.case_id: m.additional_status for m in batch.results}["E1"], "OUTSTANDING")
+
+        def seismic_items(category):
+            batch = lc.check_load_cases(replace(wall, seismic_category=category), cases, editions=("S304:24",))
+            return {m.case.case_id: [(c.check_id, reports.check_status(c)) for c in m.result.checks
+                                     if c.check_id.startswith("ip.seismic")] for m in batch.results}
+
+        low = seismic_items("SC2")
+        self.assertEqual(low["E1"], [("ip.seismic_basis_declared", "PASS")])
+        self.assertEqual(low["E1"], low["W1"])
+        high = seismic_items("SC3")
+        self.assertIn(("ip.seismic_minimum_horizontal_steel", "BLOCKED"), high["E1"])
+        self.assertEqual(high["E1"], high["W1"])
+        self.assertNotIn("ip.seismic_provisions_not_evaluated", [check_id for check_id, _ in high["E1"]])
+        missing = seismic_items(None)
+        self.assertEqual(missing["W1"], [("ip.seismic_basis_declared", "INCOMPLETE")])
+
+    def test_editor_flags_are_parsed_strictly(self):
+        # G9 (L-5): Enabled and the earthquake flag accept bool, numpy.bool_, 0 / 1 and "true" / "false"
+        # text; blank uses the default; anything else makes the row INVALID instead of a silent default.
+        import numpy as np
+
+        def row(**flags):
+            return {"Case ID": "R", "P (kN)": 200, "M (kN-m)": 50, "V (kN)": 20, lc.NLAT_COLUMN: 0, **flags}
+
+        accepted = ((True, True), (False, False), (np.bool_(True), True), (np.bool_(False), False),
+                    (1, True), (0, False), (np.int64(1), True), (1.0, True), ("TRUE", True), (" false ", False))
+        for value, expected in accepted:
+            with self.subTest(value=value):
+                case = lc.factored_cases_from_rows([row(**{lc.EQ_COLUMN: value, "Enabled": value})],
+                                                   section="Base", load_basis="Analysis")[0]
+                self.assertEqual(case.error, "")
+                self.assertIs(case.earthquake_case, expected)
+                self.assertIs(case.enabled, expected)
+        blank = lc.factored_cases_from_rows([row(**{lc.EQ_COLUMN: None, "Enabled": math.nan})],
+                                            section="Base", load_basis="Analysis")[0]
+        self.assertEqual((blank.error, blank.earthquake_case, blank.enabled), ("", False, True))
+        for value in (2, -1, 0.5, "yes", "1", [], math.inf):
+            for column in (lc.EQ_COLUMN, "Enabled"):
+                with self.subTest(value=value, column=column):
+                    case = lc.factored_cases_from_rows([row(**{column: value})], section="Base",
+                                                       load_basis="Analysis")[0]
+                    self.assertIn(f"{column} must be true or false", case.error)
+                    self.assertTrue(case.enabled)  # an invalid row stays in the evaluated batch
+        combination = {"Combination ID": "C", "Name": "C", **{key: 1.0 for key in lc.BASE_TYPES}}
+        self.assertIs(lc.combinations_from_rows([dict(combination, Enabled=np.bool_(False))])[0].enabled, False)
+        bad = lc.combinations_from_rows([dict(combination, Enabled="maybe")])[0]
+        self.assertIn("Enabled must be true or false", bad.error)
 
     def test_malformed_editor_row_is_retained_and_blank_is_not_zero(self):
         rows = [{"Case ID": "bad", "P (kN)": "abc", "M (kN-m)": 0, "V (kN)": 0},

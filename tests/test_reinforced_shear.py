@@ -20,8 +20,8 @@ Ported from audit commit 25d2474:tests/test_reinforced_shear.py. WallInput comes
   (flexural_reinforcement_distributed, register I-8); the trace clause stays the diagonal-shear clause;
 - anchorage (ERV-1, G5 review): replaces the audit's ShearSteelAnchorageMeans; 12.4.11.2 / 13.4.11.2 anchor
   10M / 15M hooks; S304-14 accepts larger hooks with ldh (register I-17); S304:24 does not (11.10.2.1).
-The seismic B1 test (16.4.5 minimum with steel not required for shear) waits for port group G9, which adds
-the seismic minimum horizontal steel to PR #1.
+The seismic B1 test (16.4.5 minimum with steel not required for shear) was ported in group G9, which adds
+the seismic minimum horizontal steel to PR #1 (HorizontalSteelRequiredForShear).
 """
 
 from dataclasses import fields, replace
@@ -214,6 +214,26 @@ class HorizontalSteelRequiredForShear(unittest.TestCase):
         self.assertTrue(result.shear.horizontal_steel_required)
         self.assertEqual(status(result, SPACING), "BLOCKED")
         self.assertIn("Required for in-plane shear: stack pattern", check_by_id(result, SPACING).detail)
+
+    def test_seismic_minimum_still_counts_steel_not_required_for_shear(self):
+        # G9 (audit B1 seismic test). lw = 2000: 10.15.1.4(b) bond-beam limit min(2400, 0.5 x 2000) = 1000 mm,
+        # but the seismic minimum 16.4.5.4 (S304-14 p117) allows 1200 mm. 15M bond beams at 1100 mm, hooked
+        # (12.4.11.2(a)) and continuous, IEFaSa(0.2) = 0.40 >= 0.35. Vf = 30 kN; S304-14 10.10.2.3: dv = 0.8 x
+        # 2000 = 1600 mm (3 bars), Mf/(Vf dv) = 50e6 / (30e3 x 1600) = 1.04 -> 1.0, Vm = 0.6 (0.438178 x 190
+        # x 1600 + 0.25 x 227 700) = 0.6 (133 206 + 56 925) = 114.08 kN >= 30 kN: not required for shear, so
+        # the spacing rule is information and the steel beyond 1000 mm is not credited in Vs (register
+        # I-17); it still counts in rho_h = 200 / (190 x 1100) = 0.0957 % >= 0.067 % (16.4.5.1).
+        wall = replace(self.wall, length=2000.0, height=3000.0, bar_count=3, factored_moment=50.0,
+                       factored_shear=30.0, horizontal_reinforcement_spacing=1100.0,
+                       bond_beam_anchorage="standard_hook", horizontal_continuity_confirmed=True, ie_fa_sa02=0.4)
+        result = calculate_wall(wall)
+        self.assertFalse(result.shear.horizontal_steel_required)
+        self.assertEqual(status(result, SPACING), "INFO")
+        self.assertEqual(result.shear.steel_resistance, 0.0)
+        self.assertEqual(status(result, "ip.seismic_minimum_horizontal_steel"), "PASS")
+        self.assertIn(f"= {100.0 * 200.0 / (190.0 * 1100.0):.3f}%",
+                      check_by_id(result, "ip.seismic_minimum_horizontal_steel").detail)
+        self.assertEqual(f"{100.0 * 200.0 / (190.0 * 1100.0):.3f}", "0.096")
 
     def test_unreinforced_walls_are_not_routed_into_the_rule(self):
         # G4 (B2): an unreinforced wall gets no 10.15 / 11.15 item; it has no Vs, so its Vr without

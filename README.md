@@ -42,19 +42,23 @@ N_lat leave sliding and the Pd-dependent shear routes INCOMPLETE. Case-specific
 overrides and linked OOP results must be reviewed again when their wall or
 source actions change.
 
-The **seismic declaration** (SFRS or not, SFRS wall type, shear-wall role,
-earthquake analysis basis) has no default. While it is missing, for an SFRS
-wall, and for every case with an earthquake factor (also after copying such a
-case to direct mode), a banner names S304-14 Clause 16 / S304:24 Clause 17:
-these provisions are not implemented, so the cases are a coverage gap and never
-read "CHECKS CLEAR". The NBC 4.1.8.1 simplified-procedure exemption is not
-offered in the UI because its eligibility test needs declared hazard values.
+The **seismic declaration** (site hazard, SFRS or not, SFRS wall type,
+shear-wall role, earthquake analysis basis) has no default. The hazard
+(S304-14 IEFaSa(0.2), S304:24 Seismic Category) is asked for every wall and
+drives the unreinforced-masonry limit and, for reinforced shear walls, the
+minimum seismic reinforcement, its spacing and continuity; the earthquake
+factor of a case is a label only. Conventional construction (Rd = 1.5) gets
+its vertical spacing limit and a confirmation of the other SFRS rules. While
+the declaration is missing, and for any other SFRS wall type, a banner names
+S304-14 Clause 16 / S304:24 Clause 17: those provisions are not implemented,
+so the cases are a coverage gap and never read "CHECKS CLEAR". The NBC
+4.1.8.1 simplified-procedure exemption is not offered in the UI.
 
 The results identify separate governors for axial compression/tension, P–M,
 diagonal shear, sliding, and applicable stack-joint shear. Invalid/incomplete
-cases remain visible. The success message appears only when every case passes
-and no numeric code limit outside the resistance checks is blocked; otherwise a
-warning lists the blocked limits. An IP resistance pass is separate from
+cases remain visible. The success message appears only when every case passes,
+no numeric code limit outside the resistance checks is blocked and no review or
+diagnostic item is outstanding; otherwise a warning lists them. An IP resistance pass is separate from
 outstanding detailing, connections and OOP checks, and is not a complete CSA
 compliance verdict.
 

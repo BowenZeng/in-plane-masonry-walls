@@ -17,7 +17,11 @@ numbers in the ported tests stay as worked from the clauses:
 - Pd: when a test gives none, the case Pd 0.9 (D + self-weight) with its basis,
   the audit engine's dead-load rule (D = unfactored_dead_load_above, 150 kN);
 - not part of the SFRS (sfrs_wall False) as a loadbearing shear wall, so the
-  Clause 16 / 17 gate does not mask the checks the tests read.
+  Clause 16 / 17 gate does not mask the checks the tests read;
+- G9: a stated low hazard, IEFaSa(0.2) = 0.20 (S304-14) and Seismic Category
+  SC2 (S304:24), below the 0.35 / SC3 thresholds of 4.5.1, 16.4.5.1 / 5.5.1,
+  17.4.5.1: the audit engine had no hazard input, so its tests assume no
+  hazard-driven seismic item. tests/test_scope_gates.py states its own hazard.
 
 Bond-beam end anchorage is not added here: a test that needs it declares
 bond_beam_anchorage (and bars_per_bond_beam / their clear spacing) itself. The
@@ -55,6 +59,8 @@ def WallInput(**values):  # noqa: N802 - fixture with the engine's signature
     values.setdefault("provided_lap_length", 1200.0)
     values.setdefault("sfrs_wall", False)
     values.setdefault("wall_role", "loadbearing_shear_wall")
+    values.setdefault("ie_fa_sa02", 0.20)
+    values.setdefault("seismic_category", "SC2")
     wall = _EngineWallInput(**values)
     if "dead_load_compression" not in values:
         dead = wall.unfactored_dead_load_above + (wall_self_weight(wall) if wall.include_wall_self_weight_in_pd else 0.0)

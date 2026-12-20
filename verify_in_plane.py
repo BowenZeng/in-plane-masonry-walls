@@ -33,11 +33,19 @@ def complete_wall(**changes: object) -> WallInput:
         oop_check_provided=True,
         oop_stability_passed=True,
         oop_utilization=0.05,
-        # WP3: the matrix walls are declared not part of the SFRS in cases
-        # without E, loadbearing, and URM permitted where URM is checked.
+        # WP3: the matrix walls are declared not part of the SFRS,
+        # loadbearing, and URM permitted where URM is checked. G9: a stated
+        # low hazard (IEFaSa(0.2) = 0.20, SC2: no hazard-driven seismic item),
+        # URM walls not combined with reinforced shear walls, no toothed
+        # joints and the A371 requirements confirmed (register I-21, I-22).
         sfrs_wall=False,
         wall_role="loadbearing_shear_wall",
         urm_seismic_permitted=True,
+        ie_fa_sa02=0.20,
+        seismic_category="SC2",
+        urm_not_combined_confirmed=True,
+        no_toothed_joints_confirmed=True,
+        a371_confirmed=True,
     )
     return replace(base, **changes)
 
@@ -53,10 +61,9 @@ def with_case_pd(wall: WallInput) -> WallInput:
 
 
 def blocked_count(result: object) -> int:
-    # The standard is not supplied: I-21 remains an unresolved review in
-    # every reinforced fixture and is reported separately, never approved.
-    return sum(check.level == "blocked" and check.check_id != "ip.a371_clearance_and_placement"
-               for check in result.checks)
+    # G9 (ER-13, UI M-3): the A371 review is cleared by the designer's
+    # confirmation (register I-21), so it is counted like any other item.
+    return sum(check.level == "blocked" for check in result.checks)
 
 
 def main() -> None:
@@ -95,6 +102,17 @@ def main() -> None:
         Case("unanchored-horizontal-steel", complete_wall(bond_beam_anchorage=None, factored_shear=300.0), True),
         Case("missing-oop-interface", complete_wall(oop_check_provided=False), True),
         Case("missing-base-connection", complete_wall(base_connection_confirmed=False), True),
+        # G9 (A1, ER-1): IEFaSa(0.2) = 0.40 / SC3 on the non-SFRS wall: rho_v = 5 x 200 / (190 x 5000)
+        # = 0.105 %, rho_h = 200 / (190 x 200) = 0.526 %, s_v = 1200 <= 1200 mm, s_h = 200 <= 1200 mm
+        # (16.4.5.1, 16.4.5.3-4 / 17.4.5.1, 17.4.5.3-4), panel top and bottom confirmed (S304-14).
+        Case("seismic-high-hazard", complete_wall(ie_fa_sa02=0.40, seismic_category="SC3",
+                                                  seismic_panel_reinforcement_confirmed=True)),
+        # Without horizontal steel the 0.067 % horizontal and 0.2 % total minimums fail.
+        Case("seismic-minimum-missing", complete_wall(ie_fa_sa02=0.40, seismic_category="SC3", factored_shear=50.0,
+                                                      horizontal_reinforcement_type="None",
+                                                      horizontal_reinforcement_area=0.0), True),
+        Case("missing-seismic-hazard", complete_wall(ie_fa_sa02=None, seismic_category=None), True),
+        Case("missing-a371-confirmation", complete_wall(a371_confirmed=False), True),
     )
 
     rows: list[tuple[str, str, float, float, float, int, int]] = []
@@ -103,7 +121,8 @@ def main() -> None:
             result = calculate_wall(with_case_pd(replace(case.wall, edition=edition)))
             blocked = blocked_count(result)
             a371 = [check for check in result.checks if check.check_id == "ip.a371_clearance_and_placement"]
-            assert all(check.kind == "review" and check.level == "blocked" for check in a371)
+            assert all(check.kind == "review" and check.level == ("pass" if case.wall.a371_confirmed else "blocked")
+                       for check in a371)
             if case.expect_blocked:
                 assert blocked > 0, f"{case.name} {edition} should be blocked"
             else:
@@ -156,8 +175,9 @@ def main() -> None:
     assert near_squat.moment_resistance <= normal.moment_resistance + 1.0e-9
 
     print(f"VERIFICATION_MATRIX=PASS cases={len(rows)}")
-    print("A371 clearance/placement remains unverified; its review count is separate from other blocked checks.")
-    print("case,edition,Mr_kNm,Vr_kN,Vslide_kN,other_blocked,A371_reviews")
+    print("A371 clearance/placement is not computed (standard not supplied); the matrix walls confirm it (G9, "
+          "register I-21), and blocked counts every non-passing item.")
+    print("case,edition,Mr_kNm,Vr_kN,Vslide_kN,blocked,A371_reviews")
     for row in rows:
         print(f"{row[0]},{row[1]},{row[2]:.3f},{row[3]:.3f},{row[4]:.3f},{row[5]},{row[6]}")
 

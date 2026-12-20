@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 import json
 import math
+import numbers
 from typing import Mapping, Sequence
 
 if __package__:
@@ -57,6 +58,10 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # G8: Auc between courses computed from the in-plane section state at Pf and
 # Mf unless entered (A6, reverses F-045); an entry above it is used only when
 # confirmed (ER-11, ND-M4); the computed Auc is in-plane only (R3, OP3).
+# G9: seismic minimum steel, spacing and URM limit from the entered hazard
+# (IEFaSa(0.2) / Seismic Category) for every wall, not from the earthquake
+# factor (A1, R1, R2, ER-1, ER-8, L-3, M-1); ties in mortar joints (12.2.5 /
+# 13.2.5 with 12.1.4 / 13.1.4) and construction confirmations (A11).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -74,7 +79,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "G7 review (12.4.8.5 s <= d/(8 beta_b) with the tension-centroid d, no default "
                          "termination extension); "
                          "G8 (computed Auc from the in-plane state at Pf and Mf; an entry above it only when "
-                         "confirmed; out-of-plane Auc item)")
+                         "confirmed; out-of-plane Auc item); "
+                         "G9 (seismic minimum steel and URM limit from IEFaSa(0.2) / Seismic Category, not the E "
+                         "factor; ties in mortar joints 12.2.5 / 13.2.5; construction confirmations)")
 
 
 @dataclass(frozen=True)
@@ -586,6 +593,24 @@ def _number(value: object, label: str, *, optional: bool = False) -> float | Non
     return result
 
 
+_FLAG_TEXT = {"true": True, "false": False}
+
+
+def _flag(value: object, label: str, default: bool) -> bool:
+    """Strict boolean of an editor column (G9, L-5): bool or numpy.bool_, the
+    numbers 0 / 1, or the text 'true' / 'false' (any case); blank uses the
+    default. Anything else raises ValueError instead of falling back silently."""
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return default
+    if isinstance(value, bool) or type(value).__name__ in ("bool_", "bool"):
+        return bool(value)
+    if isinstance(value, numbers.Real) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str) and value.strip().lower() in _FLAG_TEXT:
+        return _FLAG_TEXT[value.strip().lower()]
+    raise ValueError(f"{label} must be true or false (got {value!r}).")
+
+
 def _text(value: object) -> str:
     return "" if value is None or (isinstance(value, float) and math.isnan(value)) else str(value).strip()
 
@@ -596,7 +621,11 @@ def factored_cases_from_rows(rows: Sequence[Mapping[str, object]], *, section: s
     cases = []
     for row in rows:
         error = ""
+        enabled, earthquake = True, False
         try:
+            # L-5: a malformed flag makes the row INVALID (enabled, so it is shown).
+            enabled = _flag(row.get("Enabled"), "Enabled", True)
+            earthquake = _flag(row.get(EQ_COLUMN), EQ_COLUMN, False)
             action = Action(*(_number(row.get(key), key) for key in ("P (kN)", "M (kN-m)", "V (kN)")),
                             stack_v=_number(row.get("Joint V (kN)"), "Joint V", optional=True))
             dead = _number(row.get(DCNT_COLUMN), "D_cnt", optional=True)
@@ -607,12 +636,13 @@ def factored_cases_from_rows(rows: Sequence[Mapping[str, object]], *, section: s
         except (ValueError, TypeError, OverflowError) as exc:
             action, dead, lateral, coupling, error = Action(math.nan, math.nan, math.nan), None, None, 0.0, str(exc)
         cases.append(LoadCase(_text(row.get("Case ID")), _text(row.get("Name")), action,
-                              enabled=row.get("Enabled") is not False,
+                              enabled=enabled,
                               section=section, load_basis=load_basis, dead_load_for_pd=dead,
                               provenance={"entered_row": dict(row)}, error=error,
                               lateral_axial=lateral, coupling_axial=coupling,
-                              # The row's actions include earthquake load: the seismic gate applies (WP3).
-                              earthquake_case=row.get(EQ_COLUMN) is True))
+                              # The row's actions include earthquake load; a case label
+                              # since G9 (the seismic items follow the hazard).
+                              earthquake_case=earthquake))
     return tuple(cases)
 
 
@@ -620,7 +650,9 @@ def combinations_from_rows(rows: Sequence[Mapping[str, object]]) -> tuple[Combin
     combinations = []
     for row in rows:
         error = ""
+        enabled = True
         try:
+            enabled = _flag(row.get("Enabled"), "Enabled", True)  # L-5
             # Base types are required columns; parts are optional (blank = not used).
             factors = {key: _number(row.get(key), f"{key} factor") for key in BASE_TYPES}
             factors.update({key: _number(row.get(key), f"{key} factor", optional=True) or 0.0
@@ -628,7 +660,7 @@ def combinations_from_rows(rows: Sequence[Mapping[str, object]]) -> tuple[Combin
         except (ValueError, TypeError, OverflowError) as exc:
             factors, error = {}, str(exc)
         combinations.append(Combination(_text(row.get("Combination ID")), _text(row.get("Name")),
-                                        factors, row.get("Enabled") is not False, error))
+                                        factors, enabled, error))
     return tuple(combinations)
 
 

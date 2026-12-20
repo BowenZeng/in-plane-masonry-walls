@@ -92,17 +92,24 @@ JOINT_WIRE_MORTAR_FGR = 10.0
 # S304:24 6.5, PDF p54). A larger design value is a failed check; a smaller one
 # is conservative and accepted. Bond-beam bars are limited to 400 MPa (_validate).
 WIRE_FY_G30_3 = 485.0
-# Clause 16 / 17 provisions the engine does not evaluate (register I-22).
+# Clause 16 / 17 provisions the engine does not evaluate for an SFRS wall
+# (register I-22). G9 (A1, ER-8) checks the hazard-driven ones for every wall:
+# minimum seismic reinforcement 16.4.5.1 / 17.4.5.1, seismic spacings
+# 16.4.5.3-16.4.5.4 / 17.4.5.3-17.4.5.4 and the conventional-construction
+# spacing 16.5.2 / 17.5.2 (_seismic_checks); running bond 16.1.2 / 17.1.2 is
+# its own review item.
 SEISMIC_PROVISIONS = {
-    "S304-14": ("running bond 16.1.2; weldable reinforcement 16.4.1; minimum seismic reinforcement 16.4.5.1; "
-                "seismic maximum spacings 16.4.5.3-16.4.5.4; conventional construction 16.5.3 (axial limit) and "
-                "16.5.4 (capacity-design shear); moderately ductile and ductile walls 16.6-16.9 (hinge ties 16.6.5); "
-                "increased strain 16.10; boundary elements 16.11"),
-    "S304:24": ("running bond 17.1.2; weldable reinforcement 17.4.1; minimum seismic reinforcement 17.4.5.1; "
-                "seismic maximum spacings 17.4.5.3-17.4.5.4; conventional construction 17.5.3 (c/d limit) and "
-                "17.5.4 (capacity-design shear); moderately ductile and ductile walls 17.6-17.9 (hinge ties 17.6.5); "
-                "increased strain 17.10; boundary elements 17.11; elastic performance 17.3.5"),
+    "S304-14": ("grade of reinforcement 16.4.1 (400 maximum; weldable for Rd = 3.0); conventional construction "
+                "16.5.3 (axial limit) and 16.5.4 (capacity-design shear); moderately ductile and ductile walls "
+                "16.6-16.9 (hinge ties 16.6.5); increased strain 16.10; boundary elements 16.11"),
+    "S304:24": ("grade of reinforcement 17.4.1 (400 maximum; weldable for Rd = 3.0); conventional construction "
+                "17.5.3 (c/d limit) and 17.5.4 (capacity-design shear); moderately ductile and ductile walls "
+                "17.6-17.9 (hinge ties 17.6.5); increased strain 17.10; boundary elements 17.11; elastic "
+                "performance 17.3.5"),
 }
+# Seismic Category of S304:24 (NBC 2025 Table 4.1.8.5.-B), entered for every
+# wall (G9, A1); S304-14 takes IEFaSa(0.2) instead.
+SEISMIC_CATEGORIES = ("SC1", "SC2", "SC3", "SC4")
 
 
 def _register(question: str, reading: str, cls: str, blocking: str, findings: str) -> dict[str, str]:
@@ -208,8 +215,10 @@ INTERPRETATIONS = {
                       "not in either clause)", "C",
                       "none", "F-075, ND-6"),
     "I-19": _register("Column definition h > 5(t+10) and lw < 3(t+10)",
-                      "partially grouted, hollow or ungrouted semi-solid elements blocked (7.1.2 / 8.1.2)", "C",
-                      "ip.column_dimension_limits FAIL", "F-089, R08"),
+                      "partially grouted, hollow or ungrouted semi-solid elements blocked (7.1.2 / 8.1.2); h is the "
+                      "unsupported height; a fully grouted or full solid element is checked as a solid wall element "
+                      "(10.15.4.3 / 11.15.4.3; G9, A2: audit tests ported, PR #1's check kept)", "C",
+                      "ip.column_dimension_limits FAIL", "F-089, R08, A2"),
     "I-20": _register("Vertical bars terminated within the wall height",
                       "G7 (A5, ER-9; reverses PR #1's UNSUPPORTED result): the 10.15.1.1 / 11.15.1.1 minimum "
                       "continuous over the height (loadbearing) or between lateral supports (non-loadbearing), "
@@ -230,16 +239,33 @@ INTERPRETATIONS = {
                       "ip.vertical_bar_continuity_or_termination_extension and ip.continuing_bar_embedment "
                       "INCOMPLETE until entered; ip.bar_cutoff_in_tension_zone INCOMPLETE without Vr (case Pd)",
                       "F-033, R04, A5, OP8, ER-9, G7 review"),
-    "I-21": _register("A371 clearance limits (not supplied)", "none", "declaration",
-                      "review item only; no numeric check", "F-099"),
+    "I-21": _register("A371 clearance limits (not supplied)",
+                      "none; G9 (ER-13, UI M-3): the designer confirms the A371 clearance and placement "
+                      "requirements (a371_confirmed); the engine checks only the S304 bar-fit rules", "declaration",
+                      "ip.a371_clearance_and_placement BLOCKED until confirmed (review); no numeric check",
+                      "F-099, ER-13, UI M-3"),
     "I-22": _register("Seismic provisions (Clause 16 / 17) and NBC 4.1.8 applicability",
-                      "not implemented; 4.1.8.1 simplified-procedure exemption with verified eligibility", "G",
-                      "seismic gate UNSUPPORTED (INCOMPLETE while undeclared) for every wall",
-                      "F-007, F-048, F-049, F-014"),
+                      "G9 (A1, R1, R2, OP7, ER-1, ER-8, L-3, M-1, UI M-2; reverses PR #1's SFRS / earthquake-factor "
+                      "gate in part): the site hazard is entered for every wall (S304-14 IEFaSa(0.2), S304:24 "
+                      "Seismic Category) and drives the URM limit (4.5.1 / 16.2.1, PDF p39 / p115; 5.5.1 / 17.2.1, "
+                      "PDF p45 / p132) and, for every reinforced shear wall whether or not it is part of the SFRS, "
+                      "the 16.4.5.1 / 17.4.5.1 minimum ratios with the horizontal steel counted when continuous and "
+                      "developed (no shear anchorage needed, R1), the 16.4.5.3-16.4.5.4 / 17.4.5.3-17.4.5.4 spacings "
+                      "and the continuity of the vertical seismic steel (S304-14 PDF p117; S304:24 PDF p135-136; "
+                      "cut-off bars confirmed, R2); a conventional-construction SFRS wall (Rd = 1.5) gets the "
+                      "16.5.2 / 17.5.2 spacing at any hazard (PDF p118 / p136) and a review item for 16.5.3-16.5.4 / "
+                      "17.5.3-17.5.4; other SFRS walls are not implemented; a case's earthquake factor no longer "
+                      "drives a check; the 4.1.8.1 exemption (API only, verified eligibility) replaces the Clause "
+                      "16 / 17 items", "G + C",
+                      "ip.seismic_basis_declared INCOMPLETE until the hazard is entered; seismic minimum steel, "
+                      "spacing and URM limit FAIL when not met; ip.seismic_provisions_not_evaluated UNSUPPORTED for "
+                      "an SFRS wall other than conventional construction (INCOMPLETE while the SFRS declaration is "
+                      "missing)",
+                      "F-007, F-048, F-049, F-014, A1, R1, R2, ER-1, ER-8, L-3, M-1"),
     "I-30": _register("Infill shear walls", "not evaluated", "G",
                       "ip.infill_shear_wall_role UNSUPPORTED", "F-012"),
     "I-31": _register("Unreinforced shear walls", "legacy route only, outside Release 1 scope", "G",
-                      "masonry_check has no URM route; UI/batch URM runs carry the seismic gate and the face-shell declaration item",
+                      "masonry_check has no URM route; UI/batch URM runs carry the URM seismic items (hazard limit, NBC height review, not combined with reinforced walls) and the face-shell declaration item",
                       "F-031, F-052, F-090, F-098"),
     # Release 0.4.0 (biaxial_section.py, plan WP-E2).
     "I-38": _register("10.8 / 11.8 demonstration for walls (no wall equation; 10.9.3 / 11.9.3 is the column form)",
@@ -527,20 +553,52 @@ class WallInput:
     # max(0.9 d, 0.72 lw) of 2.3, with an INCOMPLETE item while that is below
     # 0.8 lw (register I-8, F-101; G5, ER-5 / ND-5).
     flexural_reinforcement_distributed: bool | None = None
-    # Seismic declarations (plan WP3), set by the case layer. earthquake_case:
-    # the case has a non-zero E factor (whatever the E vector), or the case
-    # layer keeps the gate for a declared non-SFRS wall. sfrs_wall: True = part
-    # of the SFRS, False = declared not part of it, None = undeclared.
-    # seismic_exempt_4_1_8_1: NBC 4.1.8.1 simplified procedure with eligibility
-    # verified by the case layer (the engine never tests eligibility).
-    # urm_seismic_permitted: the declared category / hazard and height permit
-    # URM shear walls (S304-14 4.5.1 / 16.2.1; S304:24 5.5.1 / 17.2.1; NBC
-    # Table 4.1.8.9). wall_role: one of WALL_ROLES, None = undeclared.
+    # Seismic declarations (plan WP3). earthquake_case: the case has a non-zero
+    # E factor; a case label only since G9 (L-3, UI M-2: no check depends on
+    # it). sfrs_wall: True = part of the SFRS, False = declared not part of
+    # it, None = undeclared. seismic_exempt_4_1_8_1: NBC 4.1.8.1 simplified
+    # procedure with eligibility verified by the caller (API only; the engine
+    # never tests eligibility). urm_seismic_permitted: the NBC height and
+    # importance limits permit the URM shear wall (Table 4.1.8.9, 4.1.8.10,
+    # 4.1.8.1.(4)); since G9 the S304 hazard limit (4.5.1 / 5.5.1) is computed
+    # from the hazard below. wall_role: one of WALL_ROLES, None = undeclared.
     earthquake_case: bool = False
     sfrs_wall: bool | None = None
     seismic_exempt_4_1_8_1: bool = False
     urm_seismic_permitted: bool = False
     wall_role: str | None = None
+    # G9 (A1, ER-1, ER-8, L-3, M-1; register I-22): site hazard, entered for
+    # every wall; None = not stated (ip.seismic_basis_declared INCOMPLETE).
+    # ie_fa_sa02: S304-14 seismic hazard index IEFaSa(0.2) (4.5.1, 16.2.1,
+    # 16.4.5.1, 16.5.2, 12.2.5). seismic_category: S304:24 SC1-SC4 (5.5.1,
+    # 17.2.1, 17.4.5.1, 17.5.2, 13.2.5). Each edition reads only its own.
+    ie_fa_sa02: float | None = None
+    seismic_category: str | None = None
+    # SFRS wall of conventional construction, Rd = 1.5 (16.5 / 17.5): the
+    # 16.5.2 / 17.5.2 spacing at any hazard; seismic_sfrs_confirmed records
+    # that 16.5.3-16.5.4 / 17.5.3-17.5.4 and the other SFRS rules are checked
+    # separately (review item ip.seismic_sfrs_requirements).
+    seismic_conventional_construction: bool = False
+    seismic_sfrs_confirmed: bool = False
+    # R2: with bars cut off within the height, the bars that continue alone
+    # meet the seismic minimum ratios and spacing (16.4.5.3 / 17.4.5.3).
+    seismic_vertical_continuous_confirmed: bool = False
+    # ER-1: S304-14 16.4.5.1, one 15M equivalent at the top and bottom of each
+    # panel and around each opening over 1000 mm (the end bars are computed).
+    seismic_panel_reinforcement_confirmed: bool = False
+    # S304-14 4.5.3 / 16.2.2; S304:24 5.5.3 / 17.2.2: a URM shear wall does not
+    # share lateral load by rigidity with reinforced shear walls.
+    urm_not_combined_confirmed: bool = False
+    # G9 (A11, ERV-4) construction confirmations: no toothed joints (7.1.4 /
+    # 10.1.3; 8.1.4 / 11.1.3); non-contact lapped bars in one cell within
+    # min(lap / 5, 150) (12.5.2.2 / 13.5.2.2); ties placed in mortar joints
+    # rather than grout (12.2.5 with 12.1.4; 13.2.5 with 13.1.4).
+    no_toothed_joints_confirmed: bool = False
+    lap_bars_same_cell_confirmed: bool = False
+    ties_in_mortar_joints: bool = False
+    # G9 (ER-13, UI M-3; register I-21): the A371 clearance and placement
+    # requirements confirmed by the designer (the standard is not supplied).
+    a371_confirmed: bool = False
 
     def __post_init__(self) -> None:
         levels = self.bond_beam_levels_above_section
@@ -1099,12 +1157,22 @@ def _validate_declarations(wall: WallInput) -> None:
                 f"Av at each level = {wall.horizontal_reinforcement_area:.1f} mm2 does not equal bars per bond beam x Ab "
                 f"= {n} x {bar_area:.0f} = {n * bar_area:.1f} mm2.")
     validate_bond_beam_courses(wall)
+    if wall.seismic_conventional_construction and (wall.sfrs_wall is not True
+                                                   or wall.wall_type == "Unreinforced masonry"):
+        raise CalculationError("Conventional construction (Rd = 1.5) is a reinforced SFRS wall type: declare the wall "
+                               "part of the SFRS (sfrs_wall True) with a reinforced wall type.")
     if wall.flexural_reinforcement_distributed not in (None, True, False):
         raise CalculationError("flexural_reinforcement_distributed must be true, false or not declared.")
     if wall.sfrs_wall not in (None, True, False):
         raise CalculationError("sfrs_wall must be true, false or not declared.")
     if wall.wall_role is not None and wall.wall_role not in WALL_ROLES:
         raise CalculationError(f"Wall role must be one of {', '.join(WALL_ROLES)}.")
+    hazard = wall.ie_fa_sa02
+    if hazard is not None and (isinstance(hazard, bool) or not isinstance(hazard, (int, float))
+                               or not math.isfinite(hazard) or hazard < 0.0):
+        raise CalculationError("IEFaSa(0.2) must be a finite number of at least 0 (or not stated).")
+    if wall.seismic_category is not None and wall.seismic_category not in SEISMIC_CATEGORIES:
+        raise CalculationError(f"Seismic Category must be one of {', '.join(SEISMIC_CATEGORIES)} (or not stated).")
 
 
 def validate_bond_beam_courses(wall: WallInput) -> None:
@@ -1320,20 +1388,67 @@ def _ft_clause(wall: WallInput) -> str:
     return "Table 5 Note 1" if wall.free_standing else "Table 5"
 
 
+def _seismic_provisions_apply(wall: WallInput) -> bool | None:
+    """G9 (A1): whether the hazard-triggered rules apply; None if not stated.
+
+    S304-14: URM limit 4.5.1 (PDF p39) and 16.2.1 (p115), minimum seismic
+    reinforcement 16.4.5.1 (p117): IEFaSa(0.2) >= 0.35. S304:24: 5.5.1 (p45),
+    17.2.1 (p132), 17.4.5.1 (p135): Seismic Category SC3 or SC4.
+    """
+    if wall.edition == "S304-14":
+        return None if wall.ie_fa_sa02 is None else wall.ie_fa_sa02 >= 0.35
+    return None if wall.seismic_category is None else wall.seismic_category in ("SC3", "SC4")
+
+
+def _seismic_high_hazard(wall: WallInput) -> bool | None:
+    """The upper hazard band of 16.5.2(b) and 12.2.5 (IEFaSa(0.2) >= 0.75; S304-14
+    PDF p118, p98) / 17.5.2 b) and 13.2.5 (SC4; S304:24 PDF p136, p114); None if
+    not stated."""
+    if wall.edition == "S304-14":
+        return None if wall.ie_fa_sa02 is None else wall.ie_fa_sa02 >= 0.75
+    return None if wall.seismic_category is None else wall.seismic_category == "SC4"
+
+
+def _seismic_basis(wall: WallInput) -> str:
+    if wall.edition == "S304-14":
+        return "IEFaSa(0.2) not stated" if wall.ie_fa_sa02 is None else f"IEFaSa(0.2) = {wall.ie_fa_sa02:.3f}"
+    return "Seismic Category not stated" if wall.seismic_category is None else f"Seismic Category {wall.seismic_category}"
+
+
+def _tie_joint_limit(wall: WallInput) -> float:
+    """12.1.4 (S304-14 PDF p97) / 13.1.4 (S304:24 PDF p114), applied to ties in
+    mortar joints by 12.2.5 / 13.2.5: d <= the lesser of half the joint and 5 mm."""
+    return min(5.0, wall.mortar_joint_thickness / 2.0)
+
+
+def _tie_location_ok(wall: WallInput) -> bool:
+    """G9 (A11): ties in grout always qualify by location. Ties in mortar joints
+    need 3.0 <= d <= min(joint / 2, 5) (12.1.4 / 13.1.4) and are not permitted
+    where IEFaSa(0.2) >= 0.75 (12.2.5, PDF p98) / in SC4 (13.2.5, PDF p114);
+    with the hazard not stated they are not credited (ip.tie_location)."""
+    if not wall.ties_in_mortar_joints:
+        return True
+    if _seismic_high_hazard(wall) is not False:
+        return False
+    return 3.0 <= wall.tie_diameter <= _tie_joint_limit(wall) + 1.0e-9
+
+
 def _ties_qualify(wall: WallInput) -> bool:
     return (
         wall.compression_reinforcement_tied
         and wall.tie_arrangement_confirmed
         and wall.tie_diameter >= 3.65
         and wall.tie_spacing <= min(16.0 * BAR_PROPERTIES[wall.bar_size][1], 48.0 * wall.tie_diameter, wall.thickness)
+        and _tie_location_ok(wall)
     )
 
 
 def ties_qualify(wall: WallInput) -> bool:
     """Public tie-qualification result shared with the out-of-plane adapter.
 
-    Compression reinforcement is credited only when the tie size, spacing and
-    arrangement confirmation satisfy Clause 13.2 (S304-14 Clause 12.2).
+    Compression reinforcement is credited only when the tie size, spacing,
+    arrangement confirmation and location (G9: ties in mortar joints per
+    13.2.5 / 13.1.4) satisfy Clause 13.2 (S304-14 Clause 12.2).
     """
 
     return _ties_qualify(wall)
@@ -2087,7 +2202,6 @@ def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[flo
         reasons.append("continuity not confirmed")
     if kind == "Bond beam bars":
         size = wall.horizontal_bar_size
-        bar_area, diameter = BAR_PROPERTIES[size]
         not_permitted = _bond_beam_hook_not_permitted(wall)
         if wall.bond_beam_anchorage is None:
             reasons.append("end anchorage not declared (bond_beam_anchorage)")
@@ -2106,38 +2220,100 @@ def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[flo
             elif wall.available_horizontal_development < ld.length:
                 reasons.append(f"available development {wall.available_horizontal_development:.0f} mm < ld "
                                f"{ld.length:.1f} mm ({_edition_clause(wall, '12.4.1.1', '13.4.1.1')})")
-        if area < bar_area:
-            reasons.append(f"Av = {area:.1f} mm2 is less than one {size} bar")
-        if diameter > wall.least_clear_cell_dimension / 2.0:
-            reasons.append("bar does not fit the bond-beam space")
-        group = _bond_beam_group(wall)[1]
-        if group is not None and group > wall.least_clear_cell_dimension + 1.0e-9:
-            reasons.append(f"the {wall.bars_per_bond_beam} bars per bond beam ({group:.1f} mm wide) do not fit the "
-                           f"least clear cell {wall.least_clear_cell_dimension:.1f} mm (ERV-2)")
+        reasons.extend(_bond_beam_fit_reasons(wall))
     elif kind == "Joint reinforcement":
-        if not 3.0 <= wall.joint_wire_diameter <= min(5.0, wall.mortar_joint_thickness / 2.0):
-            reasons.append("wire diameter outside the joint-reinforcement limits")
-        ld = _joint_wire_ld(wall)
-        if ld is None:
-            reasons.append(f"Type N mortar: in-mortar f'gr not declared (joint_reinforcement_fgr; "
-                           f"{_edition_clause(wall, '12.4.1.3', '13.4.1.3')})")
-        else:
-            if wall.available_horizontal_development < ld.length:
-                reasons.append(f"available development {wall.available_horizontal_development:.0f} mm < ld "
-                               f"{ld.length:.1f} mm")
-            # G6 (A10, ER-2): counted only where spliced with a Class B lap
-            # (10.15.3 / 11.15.3; 12.5.4.2 / 13.5.4.2).
-            lap = _joint_wire_lap(wall)[0]
-            lap_clause = _edition_clause(wall, "10.15.3; 12.5.4.2", "11.15.3; 13.5.4.2")
-            if wall.provided_wire_lap is None:
-                reasons.append(f"wire lap not entered (provided_wire_lap; Class B lap {lap:.1f} mm, {lap_clause})")
-            elif wall.provided_wire_lap < lap - 1.0e-8:
-                reasons.append(f"wire lap {wall.provided_wire_lap:.0f} mm < Class B lap {lap:.1f} mm ({lap_clause})")
+        reasons.extend(_joint_wire_detailing_reasons(wall))
     else:
         return 0.0, ""
     if reasons:
         return 0.0, "Vs not credited: " + "; ".join(reasons)
     return area, f"Av = {area:.1f} mm2 credited at s = {wall.horizontal_reinforcement_spacing:.0f} mm"
+
+
+def _bond_beam_fit_reasons(wall: WallInput) -> list[str]:
+    """Bond-beam bars that are not one bar per level or do not fit the cell (12.1.3 /
+    13.1.3; ERV-2), shared by the Vs credit and the seismic area (G9, R1)."""
+    size = wall.horizontal_bar_size
+    bar_area, diameter = BAR_PROPERTIES[size]
+    reasons = []
+    if wall.horizontal_reinforcement_area < bar_area:
+        reasons.append(f"Av = {wall.horizontal_reinforcement_area:.1f} mm2 is less than one {size} bar")
+    if diameter > wall.least_clear_cell_dimension / 2.0:
+        reasons.append("bar does not fit the bond-beam space")
+    group = _bond_beam_group(wall)[1]
+    if group is not None and group > wall.least_clear_cell_dimension + 1.0e-9:
+        reasons.append(f"the {wall.bars_per_bond_beam} bars per bond beam ({group:.1f} mm wide) do not fit the "
+                       f"least clear cell {wall.least_clear_cell_dimension:.1f} mm (ERV-2)")
+    return reasons
+
+
+def _joint_wire_detailing_reasons(wall: WallInput) -> list[str]:
+    """Joint wire outside its own Clause 12 / 13 detailing: size (12.1.4 / 13.1.4),
+    development in mortar (F-095) and Class B lap (G6, A10), shared by the Vs
+    credit and the seismic area (G9, R1)."""
+    reasons = []
+    if not 3.0 <= wall.joint_wire_diameter <= min(5.0, wall.mortar_joint_thickness / 2.0):
+        reasons.append("wire diameter outside the joint-reinforcement limits")
+    ld = _joint_wire_ld(wall)
+    if ld is None:
+        reasons.append(f"Type N mortar: in-mortar f'gr not declared (joint_reinforcement_fgr; "
+                       f"{_edition_clause(wall, '12.4.1.3', '13.4.1.3')})")
+    else:
+        if wall.available_horizontal_development < ld.length:
+            reasons.append(f"available development {wall.available_horizontal_development:.0f} mm < ld "
+                           f"{ld.length:.1f} mm")
+        # G6 (A10, ER-2): counted only where spliced with a Class B lap
+        # (10.15.3 / 11.15.3; 12.5.4.2 / 13.5.4.2).
+        lap = _joint_wire_lap(wall)[0]
+        lap_clause = _edition_clause(wall, "10.15.3; 12.5.4.2", "11.15.3; 13.5.4.2")
+        if wall.provided_wire_lap is None:
+            reasons.append(f"wire lap not entered (provided_wire_lap; Class B lap {lap:.1f} mm, {lap_clause})")
+        elif wall.provided_wire_lap < lap - 1.0e-8:
+            reasons.append(f"wire lap {wall.provided_wire_lap:.0f} mm < Class B lap {lap:.1f} mm ({lap_clause})")
+    return reasons
+
+
+def _horizontal_area_detailed(wall: WallInput) -> tuple[float, str]:
+    """G9 (R1): (horizontal area per level counted in the seismic ratio, reason
+    when it is not counted).
+
+    16.4.5.1 / 16.4.5.4 (S304-14 PDF p117) and 17.4.5.1 / 17.4.5.4 (S304:24 PDF
+    p135-136) ask for steel continuous over the wall length and detailed to
+    develop fy at corners and splices to Clause 12 / 13. So the area counts when
+    continuity is confirmed and the steel meets its own detailing: bond-beam
+    bars developed (end anchorage of _bond_beam_end_anchored, an S304-14 hook
+    with ldh, or the straight ld) and fitting the cell; joint wire within its
+    size limits, developed and lapped (Class B). The 10.15.1.4 / 11.15.1.4
+    spacing and the declared shear anchorage of 12.4.11.2 / 13.4.11.2 (PDF
+    p103 / p120, "transverse reinforcement provided for shear") are not
+    conditions here; they stay with the Vs credit (_horizontal_credit).
+    """
+    kind = wall.horizontal_reinforcement_type
+    area = wall.horizontal_reinforcement_area
+    if kind not in ("Bond beam bars", "Joint reinforcement") or area <= 0.0:
+        return 0.0, "no horizontal reinforcement entered"
+    reasons: list[str] = []
+    if not wall.horizontal_continuity_confirmed:
+        reasons.append("continuity over the wall length not confirmed")
+    if kind == "Bond beam bars":
+        if _bond_beam_end_anchored(wall):
+            pass
+        elif _bond_beam_hook_needs_ldh(wall):
+            ldh = _hook_development(wall)[0]
+            if wall.available_horizontal_development < ldh - 1.0e-8:
+                reasons.append(f"available length to the outside of the hook {wall.available_horizontal_development:.0f} "
+                               f"mm < ldh {ldh:.1f} mm (12.4.5.1)")
+        else:
+            ld = _bond_beam_ld(wall)
+            if ld is None:
+                reasons.append(_bond_beam_layout(wall)[2])
+            elif wall.available_horizontal_development < ld.length:
+                reasons.append(f"available development {wall.available_horizontal_development:.0f} mm < ld "
+                               f"{ld.length:.1f} mm ({_edition_clause(wall, '12.4.2.3', '13.4.2.3')})")
+        reasons.extend(_bond_beam_fit_reasons(wall))
+    else:
+        reasons.extend(_joint_wire_detailing_reasons(wall))
+    return (0.0, "; ".join(reasons)) if reasons else (area, "")
 
 
 def section_point_at_c(
@@ -3061,11 +3237,305 @@ def _urm_dowel_detail(wall: WallInput, sliding: SlidingResult, detailing: Detail
     return text + " The dowels are not used in flexure."
 
 
-def _seismic_gate_active(wall: WallInput) -> bool:
-    """Clause 16 / 17 gate: every wall whose SFRS declaration is missing or true,
-    and every earthquake case, unless the case layer verified the NBC 4.1.8.1
-    simplified-procedure exemption (register I-22)."""
-    return not wall.seismic_exempt_4_1_8_1 and (wall.sfrs_wall is not False or wall.earthquake_case)
+def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
+    """G9 (A1, R1, R2, OP7, ER-1, ER-8, L-3, M-1, UI M-2; register I-22).
+
+    The hazard input decides the hazard-driven rules for every wall: the URM
+    limit (S304-14 4.5.1, PDF p39, and 16.2.1, p115; S304:24 5.5.1, p45, and
+    17.2.1, p132) and, for every reinforced shear wall, loadbearing or not,
+    inside the SFRS or not, the minimum seismic reinforcement of 16.4.5.1 /
+    17.4.5.1 ("Loadbearing walls, including shear walls"; PDF p117 / p135)
+    with the 16.4.5.3-16.4.5.4 / 17.4.5.3-17.4.5.4 spacings (p117 / p136).
+    The SFRS declaration decides the SFRS rules: a conventional-construction
+    wall (Rd = 1.5) gets the 16.5.2 / 17.5.2 spacing at any hazard (PDF p118 /
+    p136) and a review item for the rest; other SFRS walls are not
+    implemented (UNSUPPORTED). An earthquake factor on the case does not enter
+    (PR #1's gate, reversed here in part).
+    """
+    checks: list[Check] = []
+
+    def add(ok: bool, title: str, detail: str, clause: str, *, check_id: str, kind: str = "numeric",
+            unresolved: Unresolved = "", demand: float | None = None, limit: float | None = None, units: str = "",
+            comparison: str | None = None, tolerance: float = 0.0) -> None:
+        checks.append(Check("pass" if ok else "blocked", title, detail, clause, "additional", check_id, kind,
+                            demand, limit, units, comparison, tolerance, "" if ok else unresolved))
+
+    s14 = wall.edition == "S304-14"
+    number = "16" if s14 else "17"
+    reinforced = wall.wall_type != "Unreinforced masonry"
+    applies = _seismic_provisions_apply(wall)
+    high = _seismic_high_hazard(wall)
+    basis = _seismic_basis(wall)
+    threshold = "IEFaSa(0.2) >= 0.35" if s14 else "Seismic Category SC3 or SC4"
+    minimum_clause = f"{number}.4.5.1"
+    urm_clause = "4.5.1; 16.2.1" if s14 else "5.5.1; 17.2.1"
+    conventional = wall.seismic_conventional_construction
+
+    if wall.seismic_exempt_4_1_8_1:
+        checks.append(Check(
+            "pass", "Seismic provisions",
+            (f"NBC 4.1.8.1 simplified procedure declared with verified eligibility: the seismic requirements of the "
+             f"design standard (Clause {number}) do not apply, NBC 4.1.8.1.(15) (register I-22)."),
+            "NBC 4.1.8.1.(15)", check_id="ip.seismic_provisions_not_evaluated", kind="info"))
+    else:
+        if applies is None:
+            detail = (f"{basis}. Enter {'IEFaSa(0.2)' if s14 else 'the Seismic Category (NBC Table 4.1.8.5.-B)'} for "
+                      f"every wall: where {threshold}, unreinforced masonry is not permitted ({urm_clause}) and every "
+                      f"loadbearing wall, shear walls included, needs the minimum seismic reinforcement "
+                      f"({minimum_clause}); {'IEFaSa(0.2) >= 0.75' if s14 else 'SC4'} also sets {number}.5.2 "
+                      f"{'(b)' if s14 else 'b)'} and the tie location ({'12.2.5' if s14 else '13.2.5'}).")
+        elif applies:
+            detail = (f"{basis} ({threshold}): unreinforced masonry is not permitted ({urm_clause}) and the minimum "
+                      f"seismic reinforcement of {minimum_clause} applies to this wall, inside the SFRS or not.")
+        else:
+            detail = (f"{basis}, below {threshold}: unreinforced masonry is permitted by {urm_clause} and the minimum "
+                      f"seismic reinforcement of {minimum_clause} does not apply.")
+        add(applies is not None, "Seismic hazard basis", detail, f"{urm_clause}; {minimum_clause}",
+            check_id="ip.seismic_basis_declared", unresolved="incomplete")
+
+        provisions = SEISMIC_PROVISIONS[wall.edition]
+        if wall.sfrs_wall is None:
+            add(False, "Seismic provisions not evaluated",
+                (f"The SFRS declaration of the wall is missing: declare whether it is part of the SFRS. For an SFRS "
+                 f"wall other than conventional construction these Clause {number} provisions are not implemented: "
+                 f"{provisions} (register I-22)."),
+                number, check_id="ip.seismic_provisions_not_evaluated", unresolved="incomplete")
+        elif wall.sfrs_wall and not conventional:
+            add(False, "Seismic provisions not evaluated",
+                (f"The wall is declared part of the SFRS and not as conventional construction (Rd = 1.5): these "
+                 f"Clause {number} provisions are not implemented: {provisions}. This is a coverage gap that no "
+                 "review record clears (register I-22); the hazard-driven minimum steel is checked separately."),
+                number, check_id="ip.seismic_provisions_not_evaluated", unresolved="unsupported")
+        elif wall.sfrs_wall:
+            rest = ("16.5.3 (axial load limit 0.1 f'm where IEFaSa(0.2) >= 0.35) and 16.5.4 (capacity-design shear), "
+                    "the 16.4.1 grade and the other Clause 16 SFRS rules (16.3)" if s14 else
+                    "17.5.3 (c/d <= 600/(600 + fy) in SC3 and SC4) and 17.5.4 (capacity-design shear), the 17.4.1 "
+                    "grade, the 17.3.5 elastic-performance rules where they apply and the other Clause 17 SFRS rules "
+                    "(17.3)")
+            add(wall.seismic_sfrs_confirmed, f"Clause {number} SFRS requirements",
+                (f"Conventional construction (Rd = 1.5): the {number}.5.2 vertical spacing is checked here; {rest} are "
+                 "not computed. " + ("Confirmed as checked separately." if wall.seismic_sfrs_confirmed else
+                                     "Confirm that they are checked separately (seismic_sfrs_confirmed).")),
+                f"{number}.3; {number}.5.3; {number}.5.4", check_id="ip.seismic_sfrs_requirements", kind="review")
+
+        if applies is not None and not reinforced:
+            add(not applies, "Seismic limitation on unreinforced masonry",
+                (f"{basis}: unreinforced masonry shall not be used for loadbearing and lateral-load-resisting masonry "
+                 f"where {threshold}; use reinforced masonry. 16.2.3 / 16.2.4 (partitions, veneer) do not cover shear "
+                 "walls." if applies and s14 else
+                 f"{basis}: unreinforced masonry shall not be used for loadbearing and lateral-load-resisting masonry "
+                 f"in {threshold}; use reinforced masonry. 17.2.3 / 17.2.4 (partitions, veneer) do not cover shear "
+                 "walls." if applies else
+                 f"{basis}, below {threshold}: unreinforced masonry may be used."),
+                urm_clause, check_id="ip.seismic_urm_limit")
+
+        spacing_rule = reinforced and applies is not None and (applies or conventional)
+        if reinforced and applies:
+            # 16.4.5.1 / 17.4.5.1: ratio of the gross area taken perpendicular to
+            # the reinforcement. Vertical: every bar over t lw. Horizontal: Av per
+            # level over t s, counted when continuous and developed (R1).
+            bar_area = BAR_AREAS[wall.bar_size]
+            count = len(section.bar_positions)
+            rho_v = count * bar_area / (wall.thickness * wall.length)
+            counted, reason = _horizontal_area_detailed(wall)
+            has_steel = wall.horizontal_reinforcement_type != "None" and wall.horizontal_reinforcement_area > 0.0
+            rho_h = counted / (wall.thickness * wall.horizontal_reinforcement_spacing) if counted > 0.0 else 0.0
+            add(rho_v >= 0.00067 - 1.0e-12, "Seismic minimum vertical reinforcement",
+                (f"{basis}. rho_v = n As / (t lw) = {count} x {bar_area:.0f} / ({wall.thickness:g} x {wall.length:g}) "
+                 f"= {100.0 * rho_v:.3f}%; minimum = 0.067%."),
+                minimum_clause, check_id="ip.seismic_minimum_vertical_steel", demand=rho_v, limit=0.00067,
+                units="ratio", comparison=">=", tolerance=1e-12)
+            if not has_steel:
+                h_text = "No horizontal reinforcement is entered: rho_h = 0.000%; minimum = 0.067%."
+            elif counted > 0.0:
+                h_text = (f"rho_h = Av / (t s) = {counted:.1f} / ({wall.thickness:g} x "
+                          f"{wall.horizontal_reinforcement_spacing:g}) = {100.0 * rho_h:.3f}%; minimum = 0.067%. "
+                          "Counted as continuous and developed; the shear anchorage of "
+                          f"{'12.4.11.2' if s14 else '13.4.11.2'} is not a condition here (R1).")
+            else:
+                h_text = (f"rho_h = 0.000%; minimum = 0.067%. The entered Av = {wall.horizontal_reinforcement_area:.1f} "
+                          f"mm2 is not counted: {reason} (continuous over the wall length and developed to Clause "
+                          f"{'12' if s14 else '13'}, {number}.4.5.1 / {number}.4.5.4).")
+            add(rho_h >= 0.00067 - 1.0e-12, "Seismic minimum horizontal reinforcement", h_text, minimum_clause,
+                check_id="ip.seismic_minimum_horizontal_steel", demand=rho_h, limit=0.00067, units="ratio",
+                comparison=">=", tolerance=1e-12)
+            add(rho_v + rho_h >= 0.002 - 1.0e-12, "Seismic minimum total reinforcement",
+                (f"rho_v + rho_h = {100.0 * rho_v:.3f}% + {100.0 * rho_h:.3f}% = {100.0 * (rho_v + rho_h):.3f}%; "
+                 "minimum = 0.200%."),
+                minimum_clause, check_id="ip.seismic_total_steel", demand=rho_v + rho_h, limit=0.002, units="ratio",
+                comparison=">=", tolerance=1e-12)
+            if s14:
+                # 16.4.5.1 (S304-14): one 15M equivalent around each masonry panel
+                # and each opening over 1000 mm (ER-1). The wall ends are panel
+                # edges with one bar each in this model; the top and bottom are
+                # confirmed. S304:24 17.4.5.1 keeps only the openings, which are
+                # outside the solid-wall scope.
+                add(bar_area >= BAR_AREAS["15M"] - 1.0e-8, "Seismic reinforcement at panel edges",
+                    (f"End vertical bar {wall.bar_size} = {bar_area:.0f} mm2; at least one 15M equivalent (200 mm2) is "
+                     "required around each masonry panel."),
+                    "16.4.5.1", check_id="ip.seismic_panel_edge_bars", demand=bar_area, limit=BAR_AREAS["15M"],
+                    units="mm2", comparison=">=", tolerance=1e-8)
+                add(wall.seismic_panel_reinforcement_confirmed, "Seismic reinforcement at the panel top and bottom",
+                    ("Reinforcement equivalent to at least one 15M bar around each masonry panel (top and bottom) and "
+                     "around each opening over 1000 mm in width or height, detailed to develop fy at corners and "
+                     "splices: " + ("confirmed." if wall.seismic_panel_reinforcement_confirmed else
+                                    "confirm (seismic_panel_reinforcement_confirmed).")),
+                    "16.4.5.1", check_id="ip.seismic_panel_reinforcement", kind="review")
+            # 16.4.5.4 / 17.4.5.4: continuous over the wall length, s <= 400 mm
+            # (joint reinforcement only) or 1200 mm (bond beams only); one type
+            # at a time here, so item (c) does not arise.
+            kind = wall.horizontal_reinforcement_type
+            if not has_steel:
+                add(False, "Seismic horizontal reinforcement spacing and continuity",
+                    "Horizontal seismic reinforcement is required and none is entered.",
+                    f"{number}.4.5.4", check_id="ip.seismic_horizontal_spacing")
+            else:
+                h_limit = 400.0 if kind == "Joint reinforcement" else 1200.0
+                spacing = wall.horizontal_reinforcement_spacing
+                h_ok = spacing <= h_limit + 1.0e-8 and wall.horizontal_continuity_confirmed
+                add(h_ok, "Seismic horizontal reinforcement spacing and continuity",
+                    (f"{kind}: s = {spacing:.0f} mm; limit = {h_limit:.0f} mm "
+                     f"({'joint reinforcement only' if kind == 'Joint reinforcement' else 'bond beams only'}); "
+                     "continuous over the wall length "
+                     + ("confirmed." if wall.horizontal_continuity_confirmed else "not confirmed.")
+                     + f" The 10.15.1.4 / 11.15.1.4 shear spacing still applies where the steel is required for shear."),
+                    f"{number}.4.5.4", check_id="ip.seismic_horizontal_spacing", demand=spacing, limit=h_limit,
+                    units="mm", comparison="<=", tolerance=1e-8)
+        if spacing_rule:
+            # 16.4.5.3 / 17.4.5.3: s <= min(6(t + 10), 1200), continuous, except as
+            # permitted by 16.5.2 / 17.5.2 for conventional construction: less than
+            # min(12(t + 10), 2400) below 0.75 / SC1-SC3, min(6(t + 10), 1200) at
+            # IEFaSa(0.2) >= 0.75 / SC4.
+            spacing = section.bar_spacing
+            assert spacing is not None
+            t_plus = wall.thickness + 10.0
+            general = min(6.0 * t_plus, 1200.0)
+            if conventional:
+                limit = general if high else min(12.0 * t_plus, 2400.0)
+                ok = spacing < limit - 1.0e-9
+                exception = f"{number}.5.2"
+                clause = f"{number}.4.5.3 / {exception}" if applies else exception
+                text = (f"Conventional construction (Rd = 1.5), {basis}: s_v = {spacing:.1f} mm; limit: less than "
+                        f"min({'6' if high else '12'}(t + 10), {'1200' if high else '2400'}) = {limit:.0f} mm "
+                        f"({exception} {('(b)' if s14 else 'b)') if high else ('(a)' if s14 else 'a)')}).")
+                comparison = "<"
+            else:
+                limit = general
+                ok = spacing <= general + 1.0e-8
+                clause = f"{number}.4.5.3"
+                text = (f"s_v = {spacing:.1f} mm; limit = min(6(t + 10), 1200) = {general:.0f} mm. Conventional "
+                        f"construction (Rd = 1.5) may use the {number}.5.2 limit.")
+                comparison = "<="
+            add(ok, "Seismic vertical reinforcement spacing", text, clause, check_id="ip.seismic_vertical_spacing",
+                demand=spacing, limit=limit, units="mm", comparison=comparison, tolerance=1e-8)
+            if wall.vertical_bars_continuous:
+                add(True, "Seismic vertical reinforcement continuity",
+                    "Vertical bars are continuous over the wall height (laps permitted).", clause,
+                    check_id="ip.seismic_vertical_continuity", kind="review")
+            else:
+                # R2 (audit 027ce19): "this reinforcement", the vertical seismic
+                # steel at the maximum spacing, shall be continuous; bars beyond it
+                # may be cut off under 12.4.8 / 13.4.8. Which bars continue is not
+                # modelled, so the designer confirms it.
+                continuing = (f"the bars that continue over the full height alone give the {minimum_clause} ratios and "
+                              "meet the spacing limit above" if applies else
+                              "the bars that continue over the full height meet the spacing limit above")
+                confirmed = wall.seismic_vertical_continuous_confirmed
+                add(confirmed, "Seismic vertical reinforcement continuity",
+                    ("Some vertical bars are cut off within the height. The vertical seismic reinforcement shall be "
+                     f"continuous; bars beyond it may be cut off under {'12.4.8' if s14 else '13.4.8'}. Which bars "
+                     "continue is not modelled" + (" (the ratios above count every bar at the checked section)"
+                                                   if applies else "")
+                     + f", so the designer confirms that {continuing}. "
+                     + ("Confirmed." if confirmed else "Not yet confirmed (seismic_vertical_continuous_confirmed).")),
+                    clause, check_id="ip.seismic_vertical_continuity", kind="review")
+
+        if wall.bond_pattern == "Stack pattern" and (wall.sfrs_wall is not False or applies):
+            add(False, "Seismic running bond",
+                (f"Stack pattern: shear walls designed to Clause {number} shall be built in 50 % running bond unless "
+                 f"testing or analysis shows otherwise ({number}.1.2); record the test or analysis reference that "
+                 "permits stack pattern."),
+                f"{number}.1.2", check_id="ip.seismic_running_bond", kind="review")
+        if reinforced and _ties_qualify(wall) and wall.sfrs_wall is not False and not conventional:
+            longitudinal = BAR_PROPERTIES[wall.bar_size][1]
+            hinge_limit = min(6.0 * longitudinal, 24.0 * wall.tie_diameter, 0.5 * wall.thickness)
+            add(False, "Seismic compression-steel ties",
+                (f"Compression steel is credited with ties at {wall.tie_spacing:g} mm (12.2.1 / 13.2.1). In the plastic "
+                 f"hinge region of an Rd 2.0 or 3.0 wall, {number}.6.5 requires the {number}.11 buckling-prevention "
+                 f"ties (hoops or seismic cross ties) at s <= min(6 db, 24 dt, 0.5 t) = {hinge_limit:.1f} mm with the "
+                 f"{number}.11.6 Ash; confirm that the section is outside the hinge region, or that such ties are "
+                 "provided."),
+                f"{number}.6.5 / {number}.11.4", check_id="ip.seismic_compression_steel_ties", kind="review")
+
+    if not reinforced:
+        permitted = wall.urm_seismic_permitted or wall.seismic_exempt_4_1_8_1
+        add(permitted, "URM seismic permission",
+            ("Unreinforced shear walls declared permitted by the NBC height and importance limits." if
+             wall.urm_seismic_permitted else
+             "NBC 4.1.8.1 simplified procedure with the 4.1.8.1.(4) URM limits verified." if permitted else
+             "Confirm that the NBC limits permit an unreinforced shear wall here: Table 4.1.8.9 (URM: 30 m in SC1, "
+             "15 m in SC2, not permitted in SC3 or SC4), 4.1.8.10 (High Importance and post-disaster buildings) and "
+             "4.1.8.1.(4) (register I-31). The S304 hazard limit is computed separately "
+             "(Seismic limitation on unreinforced masonry)."),
+            "NBC Table 4.1.8.9; 4.1.8.10", check_id="ip.urm_seismic_permission", kind="review")
+        add(wall.urm_not_combined_confirmed, "Unreinforced shear wall not combined with reinforced shear walls",
+            ("Unreinforced shear walls shall not be combined with reinforced shear walls that share the lateral load "
+             "as a function of wall rigidity: "
+             + ("confirmed." if wall.urm_not_combined_confirmed else "confirm (urm_not_combined_confirmed).")),
+            "4.5.3; 16.2.2" if s14 else "5.5.3; 17.2.2", check_id="ip.urm_not_combined", kind="review")
+    return checks
+
+
+def _construction_checks(wall: WallInput, detailing: DetailingResult) -> list[Check]:
+    """G9 (A11, ERV-4): construction rules the engine cannot compute.
+
+    Toothed joints: S304-14 7.1.4 (PDF p49) / 10.1.3 (p72); S304:24 8.1.4 (p56)
+    / 11.1.3 (p87). Lapped bars in one cell: 12.5.2.2 (p104) / 13.5.2.2 (p121),
+    with the governing lap max(tension, compression). Ties in mortar joints:
+    12.2.5 with 12.1.4 (p98 / p97) / 13.2.5 with 13.1.4 (p114); a tie shortfall
+    only removes the compression-steel credit (F-070), so it is information.
+    """
+    checks: list[Check] = []
+    s14 = wall.edition == "S304-14"
+    reinforced = wall.wall_type != "Unreinforced masonry"
+    confirmed = wall.no_toothed_joints_confirmed
+    checks.append(Check(
+        "pass" if confirmed else "blocked", "Toothed joints in shear wall",
+        ("Toothed joints shall not be used in shear walls, except in single-storey buildings with the cells at the "
+         "toothed joint reinforced with at least a 10M bar and grouted solid: "
+         + ("confirmed." if confirmed else "confirm (no_toothed_joints_confirmed).")),
+        _edition_clause(wall, "10.1.3", "11.1.3") if reinforced else _edition_clause(wall, "7.1.4", "8.1.4"),
+        check_id="ip.toothed_joints", kind="review"))
+    if reinforced and wall.splice_present and detailing.lap_required is not None:
+        limit = min(detailing.lap_required / 5.0, 150.0)
+        same_cell = wall.lap_bars_same_cell_confirmed
+        checks.append(Check(
+            "pass" if same_cell else "blocked", "Lapped bars in the same cell",
+            (f"Non-contact lapped bars shall be in the same cell and not more than min(lap / 5, 150) = "
+             f"min({detailing.lap_required:.1f} / 5, 150) = {limit:.0f} mm apart (governing required lap, tension or "
+             "compression): " + ("confirmed." if same_cell else "confirm (lap_bars_same_cell_confirmed).")),
+            _edition_clause(wall, "12.5.2.2", "13.5.2.2"), check_id="ip.lapped_bars_same_cell", kind="review",
+            limit=limit, units="mm"))
+    if reinforced and wall.compression_reinforcement_tied and wall.ties_in_mortar_joints:
+        high = _seismic_high_hazard(wall)
+        limit = _tie_joint_limit(wall)
+        if high is None:
+            text = (f"Ties in mortar joints with {_seismic_basis(wall)}: they are not permitted where "
+                    f"{'IEFaSa(0.2) >= 0.75' if s14 else 'the Seismic Category is SC4'}, so the compression steel is "
+                    "not credited until the hazard is entered.")
+        elif high:
+            text = (f"{_seismic_basis(wall)}: ties shall be in the grout, not in mortar joints "
+                    f"({'IEFaSa(0.2) >= 0.75' if s14 else 'SC4'}). Compression steel is not credited.")
+        else:
+            fits = 3.0 <= wall.tie_diameter <= limit + 1.0e-9
+            text = (f"Ties in mortar joints: diameter = {wall.tie_diameter:.2f} mm; permitted 3.0 to min(joint / 2, 5) "
+                    f"= min({wall.mortar_joint_thickness:g} / 2, 5) = {limit:.2f} mm"
+                    + ("." if fits else ". Compression steel is not credited."))
+        checks.append(Check(
+            "pass", "Tie location (mortar joint or grout)", text,
+            _edition_clause(wall, "12.2.5 / 12.1.4", "13.2.5 / 13.1.4"), check_id="ip.tie_location", kind="info",
+            demand=wall.tie_diameter, limit=limit, units="mm", comparison="<="))
+    return checks
 
 
 def _bar_cutoff_checks(
@@ -3682,6 +4152,10 @@ def _checks(
                 shortfalls.append(f"tie diameter {wall.tie_diameter:.2f} mm < 3.65 mm")
             if not wall.tie_arrangement_confirmed:
                 shortfalls.append("tie arrangement not confirmed")
+            if not _tie_location_ok(wall):
+                # G9 (A11): 12.2.5 / 13.2.5 with 12.1.4 / 13.1.4 (ip.tie_location).
+                shortfalls.append("ties in mortar joints not permitted or outside 3.0 to min(joint / 2, 5) mm "
+                                  "(see the tie location)")
             # No clause requires ties; untied compression steel is only not
             # counted (10.2.7 / 11.2.7), so this is information (F-070).
             add_check(
@@ -4344,10 +4818,13 @@ def _checks(
             kind="review",
         )
     if section.bar_positions or wall.horizontal_reinforcement_area > 0.0:
-        add(False, "A371 reinforcement clearance and placement",
-            "A371 clearance and placement limits have not been verified because that standard was not supplied. "
-            "Confirm the applicable construction requirements independently; the numeric S304 bar-fit checks "
-            "do not establish A371 compliance (register I-21).",
+        # G9 (ER-13, UI M-3): the designer's confirmation clears the item.
+        add(wall.a371_confirmed, "A371 reinforcement clearance and placement",
+            ("A371 clearance and placement requirements confirmed by the designer (a371_confirmed); the engine "
+             "checks only the S304 bar-fit rules (register I-21)." if wall.a371_confirmed else
+             "A371 clearance and placement limits are not checked by the engine because that standard was not "
+             "supplied; the numeric S304 bar-fit checks do not establish A371 compliance. Confirm the A371 "
+             "requirements independently (a371_confirmed; register I-21)."),
             "CSA A371 (not supplied)", check_id="ip.a371_clearance_and_placement", kind="review")
     grout_weight, grout_status, grout_text = flexure.bond_beam_grout
     if grout_status is not None:
@@ -4414,85 +4891,11 @@ def _checks(
             kind="diagnostic",
         )
 
-    # Seismic gate (plan WP3; register I-22). The case layer declares the SFRS
-    # role, the earthquake case and the 4.1.8.1 exemption; the engine never
-    # evaluates NBC eligibility itself.
-    seismic_clause = "16" if wall.edition == "S304-14" else "17"
-    provisions = SEISMIC_PROVISIONS[wall.edition]
-    if wall.seismic_exempt_4_1_8_1:
-        add_check(
-            "pass",
-            "Seismic provisions",
-            (f"NBC 4.1.8.1 simplified procedure declared with verified eligibility: the seismic requirements of the "
-             f"design standard (Clause {seismic_clause}) do not apply, NBC 4.1.8.1.(15) (register I-22)."),
-            "NBC 4.1.8.1.(15)",
-            check_id="ip.seismic_provisions_not_evaluated",
-            kind="info",
-        )
-    elif _seismic_gate_active(wall):
-        reasons = []
-        if wall.sfrs_wall is None:
-            reasons.append("the SFRS declaration of the wall is missing (declare whether it is part of the SFRS)")
-        elif wall.sfrs_wall:
-            reasons.append("the wall is declared part of the SFRS")
-        if wall.earthquake_case:
-            reasons.append("this case has a non-zero earthquake factor")
-        add(
-            False,
-            "Seismic provisions not evaluated",
-            (f"Clause {seismic_clause} seismic design provisions are not implemented, and {' and '.join(reasons)}: "
-             f"{provisions}. This is a coverage gap that no review record clears; only the NBC 4.1.8.1 simplified "
-             "procedure with verified eligibility (4.1.8.1.(15)) removes it (register I-22)."),
-            seismic_clause,
-            check_id="ip.seismic_provisions_not_evaluated",
-            kind="numeric",
-            unresolved="incomplete" if wall.sfrs_wall is None else "unsupported",
-        )
-    if _seismic_gate_active(wall):
-        if wall.bond_pattern == "Stack pattern":
-            add(
-                False,
-                "Seismic running bond",
-                (f"Stack pattern: shear walls designed to Clause {seismic_clause} shall be built in 50 % running bond "
-                 f"unless testing or analysis shows otherwise ({seismic_clause}.1.2); record the test or analysis "
-                 "reference that permits stack pattern."),
-                f"{seismic_clause}.1.2",
-                check_id="ip.seismic_running_bond",
-                kind="review",
-            )
-        if reinforced and _ties_qualify(wall):
-            longitudinal = BAR_PROPERTIES[wall.bar_size][1]
-            hinge_limit = min(6.0 * longitudinal, 24.0 * wall.tie_diameter, 0.5 * wall.thickness)
-            add(
-                False,
-                "Seismic compression-steel ties",
-                (f"Compression steel is credited with ties at {wall.tie_spacing:g} mm (12.2.1 / 13.2.1). In the plastic "
-                 f"hinge region of an Rd 2.0 or 3.0 wall, {seismic_clause}.6.5 requires the {seismic_clause}.11 "
-                 f"buckling-prevention ties (hoops or seismic cross ties) at s <= min(6 db, 24 dt, 0.5 t) = "
-                 f"{hinge_limit:.1f} mm with the {seismic_clause}.11.6 Ash; confirm that the section is outside the "
-                 "hinge region or the wall is Rd 1.5, or that such ties are provided."),
-                f"{seismic_clause}.6.5 / {seismic_clause}.11.4",
-                check_id="ip.seismic_compression_steel_ties",
-                kind="review",
-            )
-    if wall.wall_type == "Unreinforced masonry":
-        permitted = wall.urm_seismic_permitted or wall.seismic_exempt_4_1_8_1
-        add(
-            permitted,
-            "URM seismic permission",
-            ("Unreinforced shear walls declared permitted for the site and building (category / hazard index and "
-             "height)." if wall.urm_seismic_permitted else
-             "NBC 4.1.8.1 simplified procedure with the 4.1.8.1.(4) URM limits verified." if permitted else
-             (("Unreinforced loadbearing or lateral-load-resisting walls are not permitted where IE Fa Sa(0.2) >= 0.35 "
-               "(4.5.1, 16.2.1)" if wall.edition == "S304-14" else
-               "Unreinforced loadbearing or lateral-load-resisting walls are not permitted in Seismic Category SC3 "
-               "or SC4 (5.5.1, 17.2.1)")
-              + ", nor above the NBC Table 4.1.8.9 URM heights or for High Importance / post-disaster buildings "
-                "(4.1.8.10); confirm from the declared seismic data that URM is permitted (register I-31).")),
-            ("4.5.1; 16.2.1; NBC Table 4.1.8.9" if wall.edition == "S304-14" else "5.5.1; 17.2.1; NBC Table 4.1.8.9"),
-            check_id="ip.urm_seismic_permission",
-            kind="review",
-        )
+    # G9 (A1, R1, R2, A11, ER-1, ER-8, L-3, M-1, UI M-2; register I-22): the
+    # seismic items follow the site hazard and the SFRS declaration, never the
+    # case's earthquake factor; then the construction confirmations.
+    checks.extend(_seismic_checks(wall, section))
+    checks.extend(_construction_checks(wall, detailing))
     infill_clause = "10.12; 7.13" if wall.edition == "S304-14" else "11.12; 8.13"
     if wall.wall_role == "infill_shear_wall":
         add(
@@ -4544,14 +4947,16 @@ def _checks(
                 kind="info",
             )
         )
-    scope_clauses = (("bearing 10.13, corner-bar columns 10.9, toothed joints 10.1.3" if wall.edition == "S304-14"
-                      else "bearing 11.13, corner-bar columns 11.9, toothed joints 11.1.3"))
+    # G9 (A11): toothed joints are now a confirmation (ip.toothed_joints).
+    scope_clauses = (("bearing 10.13, corner-bar columns 10.9" if wall.edition == "S304-14"
+                      else "bearing 11.13, corner-bar columns 11.9"))
     checks.append(
         Check(
             "pass",
             "Solid rectangular wall scope",
             (f"Excluded by scope: flanged walls, openings, building-level load distribution, {scope_clauses}. Seismic "
-             "provisions are reported by ip.seismic_provisions_not_evaluated."),
+             "items follow the entered hazard and the SFRS declaration (ip.seismic_basis_declared; the SFRS rules "
+             "not implemented are reported by ip.seismic_provisions_not_evaluated)."),
             "Declared scope",
             check_id="ip.solid_rectangular_wall_scope",
             kind="info",
@@ -4926,6 +5331,7 @@ __all__ = [
     "INTERPRETATIONS",
     "JOINT_WIRE_MORTAR_FGR",
     "PD_DEAD_LOAD_FACTOR",
+    "SEISMIC_CATEGORIES",
     "SEISMIC_PROVISIONS",
     "TABLE_LD_COEFFICIENT",
     "TABLE_LD_OTHER_CASES",

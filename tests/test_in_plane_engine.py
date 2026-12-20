@@ -487,7 +487,14 @@ class InPlaneEngineTests(unittest.TestCase):
         )
         self.assertAlmostEqual(linked.stability.combined_utilization, linked.pm_utilization + 0.10)
 
-    def test_complete_rectangular_wall_keeps_only_unverified_a371_review(self) -> None:
+    def test_complete_rectangular_wall_clears_once_confirmed(self) -> None:
+        """G9 (ER-1, ER-13, A11): the hazard is stated for every wall, the A371 review is cleared by its
+        confirmation, and toothed joints are confirmed. The seismic minimum applies by hazard to this
+        non-SFRS loadbearing shear wall (S304-14 16.4.5.1, PDF p117; S304:24 17.4.5.1, PDF p135):
+        rho_v = 5 x 200 / (190 x 5000) = 0.105 % >= 0.067 %; 15M bond beams at 200 mm, hooked and
+        continuous: rho_h = 200 / (190 x 200) = 0.526 % >= 0.067 %; sum 0.632 % >= 0.2 %; s_v = 4800 / 4 =
+        1200 mm <= min(6 x 200, 1200) = 1200 mm (16.4.5.3 / 17.4.5.3); s_h = 200 <= 1200 mm (16.4.5.4 /
+        17.4.5.4). S304-14 also asks the 15M-equivalent confirmation at the panel top and bottom."""
         wall = replace(
             self.example,
             horizontal_reinforcement_type="Bond beam bars",
@@ -500,17 +507,30 @@ class InPlaneEngineTests(unittest.TestCase):
             oop_check_provided=True,
             oop_stability_passed=True,
             oop_utilization=0.05,
-            # WP3: declared not part of the SFRS, in a case without E, and the
-            # wall role declared (no seismic or infill gate applies).
+            # WP3: declared not part of the SFRS and the wall role declared
+            # (no SFRS or infill gate applies).
             sfrs_wall=False,
             wall_role="loadbearing_shear_wall",
+            no_toothed_joints_confirmed=True,
         )
         for edition in ("S304-14", "S304:24"):
-            result = calculate_wall(replace(wall, edition=edition))
-            pending = [c for c in result.checks if c.level != "pass"]
+            low = replace(wall, edition=edition, ie_fa_sa02=0.2, seismic_category="SC2")
+            pending = [c for c in calculate_wall(low).checks if c.level != "pass"]
             self.assertEqual([c.check_id for c in pending], ["ip.a371_clearance_and_placement"])
             self.assertEqual(pending[0].kind, "review")
             self.assertIn("register I-21", pending[0].detail)
+            self.assertEqual([c.check_id for c in calculate_wall(replace(low, a371_confirmed=True)).checks
+                              if c.level != "pass"], [])
+            high = replace(low, ie_fa_sa02=0.4, seismic_category="SC3", a371_confirmed=True)
+            pending = [c.check_id for c in calculate_wall(high).checks if c.level != "pass"]
+            self.assertEqual(pending, ["ip.seismic_panel_reinforcement"] if edition == "S304-14" else [])
+            self.assertEqual([c.check_id for c in calculate_wall(
+                replace(high, seismic_panel_reinforcement_confirmed=True)).checks if c.level != "pass"], [])
+            # Without the hazard the basis item is INCOMPLETE (a numeric item: no green message).
+            missing = calculate_wall(replace(low, ie_fa_sa02=None, seismic_category=None, a371_confirmed=True))
+            pending = [c for c in missing.checks if c.level != "pass"]
+            self.assertEqual([(c.check_id, c.kind, c.unresolved) for c in pending],
+                             [("ip.seismic_basis_declared", "numeric", "incomplete")])
 
 
 if __name__ == "__main__":

@@ -297,6 +297,16 @@ def main() -> None:
             help="S304-14 12.2.6 (12.2.2, 12.2.5) / S304:24 13.2.6 (13.2.2, 13.2.5): a review item. Size and spacing "
                  "are checked separately; the compression steel is credited only when all three hold (F-070).",
         )
+        # G9 (A11): ties in mortar joints (12.2.5 with 12.1.4 / 13.2.5 with 13.1.4).
+        ties_in_joints = st.checkbox(
+            "Ties placed in mortar joints (not in grout)",
+            value=False,
+            disabled=not reinforced or not compression_tied,
+            help="S304-14 12.2.5 / S304:24 13.2.5: ties may be in mortar joints or grout, except that they are in grout "
+                 "where IEFaSa(0.2) >= 0.75 (S304-14) / in Seismic Category SC4 (S304:24). Ties in joints need "
+                 "3.0 mm <= d <= min(joint / 2, 5 mm) (12.1.4 / 13.1.4); otherwise, or with the hazard not stated, "
+                 "the compression steel is not credited.",
+        )
         developed = st.checkbox(
             "Vertical bars develop yield on both sides of sliding plane",
             value=True,
@@ -549,6 +559,13 @@ def main() -> None:
             class_a_confirmed = st.checkbox("Class A: As provided/required >= 2 and at most 50% spliced", value=False, disabled=not splice_present or splice_class != "A")
             lap_length = st.number_input("Provided lap length (mm)", min_value=1.0, value=None, step=50.0, disabled=not splice_present,
                                          help="Blank = not entered: the lap-splice check is INCOMPLETE.")
+            # G9 (A11): 12.5.2.2 / 13.5.2.2.
+            lap_same_cell = st.checkbox(
+                "Lapped bars in the same cell, within min(lap / 5, 150 mm)", value=False,
+                disabled=not splice_present or not reinforced,
+                help="S304-14 12.5.2.2 / S304:24 13.5.2.2: non-contact lapped bars are placed in the same cell and not "
+                     "farther apart than 1/5 of the required lap length or 150 mm. Review item, used only with a "
+                     "splice; unchecked = not confirmed.")
             bars_continuous = st.checkbox("Vertical bars continuous over wall height", value=True)
             termination_extension = st.number_input(
                 "Available extension past flexural cutoff (mm)", min_value=0.0, value=None, step=100.0,
@@ -567,6 +584,15 @@ def main() -> None:
                      "loadbearing wall, or between lateral supports of a non-loadbearing wall; only steel above that "
                      "minimum may be terminated (Note to the clause). Review item, used only when the bars are not "
                      "continuous.")
+            # G9 (R2, audit 027ce19).
+            seismic_vertical_continuous = st.checkbox(
+                "Bars that continue over the full height meet the seismic minimum ratios and spacing",
+                value=False, disabled=not cut_off,
+                help="S304-14 16.4.5.3 / S304:24 17.4.5.3 (16.5.2 / 17.5.2 for conventional construction): the vertical "
+                     "seismic reinforcement is continuous; bars beyond it may be cut off under 12.4.8 / 13.4.8. Which "
+                     "bars continue is not modelled: tick when the continuing bars alone give the 16.4.5.1 / 17.4.5.1 "
+                     "ratios (0.067 % vertical, 0.2 % vertical plus horizontal) and meet the seismic spacing limit. "
+                     "Used only when the bars are not continuous and a seismic spacing rule applies.")
             continuing_embedment = st.number_input(
                 "Embedment of continuing bars past the point where the cut-off bars are no longer needed (mm)",
                 min_value=0.0, value=None, step=100.0, disabled=not cut_off,
@@ -581,6 +607,17 @@ def main() -> None:
                      "(S304-14) / t s/(3 fy) (S304:24) with s <= d/(8 beta_b). beta_b = cut-off area / total "
                      "tension area at the section (S304-14 2.3; S304:24 3.2); 1.0 is the most restrictive value.")
             mortar_joint = st.number_input("Mortar-joint thickness (mm)", min_value=1.0, value=10.0, step=1.0)
+            # G9 (A11, ERV-4; ER-13, UI M-3): construction confirmations.
+            no_toothed_joints = st.checkbox(
+                "No toothed joints in this shear wall", value=False,
+                help="S304-14 7.1.4 / 10.1.3; S304:24 8.1.4 / 11.1.3: toothed joints are not used in shear walls, "
+                     "except in single-storey buildings with the cells at the joint reinforced with at least a 10M "
+                     "bar and grouted solid. Review item; unchecked = not confirmed.")
+            a371_confirmed = st.checkbox(
+                "CSA A371 reinforcement clearance and placement confirmed", value=False,
+                help="CSA A371 is not supplied, so its clearance and placement limits are not computed; the S304 "
+                     "bar-fit checks do not establish A371 compliance (register I-21). Review item; unchecked = not "
+                     "confirmed.")
 
         with st.expander("Wall connections"):
             base_connection = st.checkbox("Wall-to-foundation force transfer confirmed", value=False)
@@ -624,6 +661,7 @@ def main() -> None:
         flexural_reinforcement_distributed=DISTRIBUTION_OPTIONS[distribution_choice] if reinforced else None,
         compression_reinforcement_tied=bool(compression_tied and reinforced),
         tie_arrangement_confirmed=bool(tie_arrangement and compression_tied and reinforced),
+        ties_in_mortar_joints=bool(ties_in_joints and compression_tied and reinforced),
         tie_diameter=float(tie_diameter),
         tie_spacing=float(tie_spacing),
         tie_legs_perpendicular_to_t=(int(tie_legs) if tie_legs is not None and compression_tied and reinforced
@@ -681,9 +719,11 @@ def main() -> None:
         splice_class=splice_class,
         class_a_splice_confirmed=bool(class_a_confirmed),
         provided_lap_length=None if lap_length is None else float(lap_length),
+        lap_bars_same_cell_confirmed=bool(lap_same_cell and splice_present and reinforced),
         vertical_bars_continuous=bool(bars_continuous),
         available_termination_extension=None if termination_extension is None else float(termination_extension),
         minimum_vertical_continuous_confirmed=bool(minimum_vertical_continuous and cut_off),
+        seismic_vertical_continuous_confirmed=bool(seismic_vertical_continuous and cut_off),
         continuing_bar_embedment=(float(continuing_embedment)
                                   if cut_off and continuing_embedment is not None else None),
         cutoff_area_ratio=float(cutoff_area_ratio),
@@ -692,6 +732,8 @@ def main() -> None:
         provided_wire_lap=(float(provided_wire_lap) if horizontal_type == "Joint reinforcement"
                            and provided_wire_lap is not None else None),
         mortar_joint_thickness=float(mortar_joint),
+        no_toothed_joints_confirmed=bool(no_toothed_joints),
+        a371_confirmed=bool(a371_confirmed),
         base_connection_confirmed=bool(base_connection),
         top_connection_confirmed=bool(top_connection),
         oop_check_provided=False,

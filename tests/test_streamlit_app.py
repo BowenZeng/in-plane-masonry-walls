@@ -118,12 +118,35 @@ class StreamlitRegressionTests(unittest.TestCase):
     def result(self, case_id, edition):
         return self.results().set_index(["Case ID", "Edition"]).loc[(case_id, edition)]
 
-    def declare_seismic(self, system, sfrs_type=None, role="Loadbearing shear wall"):
+    def declare_seismic(self, system, sfrs_type=None, role="Loadbearing shear wall", hazard=None, category=None,
+                        ticks=()):
+        """G9: hazard (S304-14 IEFaSa(0.2)) and category (S304:24) are entered when given; ticks are
+        checkbox labels of the seismic declaration form."""
         control(self.app, "selectbox", "Seismic force-resisting system (SFRS)").select(system)
         if sfrs_type is not None:
             control(self.app, "selectbox", "SFRS wall type").select(sfrs_type)
         control(self.app, "selectbox", "Shear-wall role").select(role)
+        if hazard is not None:
+            control(self.app, "number_input", "S304-14: IEFaSa(0.2)").set_value(hazard)
+        if category is not None:
+            control(self.app, "selectbox", "S304:24: Seismic Category").select(category)
+        for label in ticks:
+            control(self.app, "checkbox", label).set_value(True)
         control(self.app, "button", "Apply seismic declaration").click()
+        self.run_app()
+
+    def statuses(self):
+        """Check -> Status of the selected case, one Series per edition (S304-14, S304:24)."""
+        return [t.set_index("Check")["Status"] for t in tables(self.app, "Check", "Category", "Clause")]
+
+    def check_results(self):
+        return [t.set_index("Check")["Result"] for t in tables(self.app, "Check", "Category", "Clause")]
+
+    def clear_wall_items(self):
+        """G9: tick every wall-level review item of the default wall: connections, toothed joints, A371."""
+        for label in ("Wall-to-foundation force transfer confirmed", "Wall-to-floor/roof force transfer confirmed",
+                      "No toothed joints in this shear wall", "CSA A371 reinforcement clearance and placement confirmed"):
+            control(self.app, "checkbox", label).set_value(True)
         self.run_app()
 
     def generated_mode(self, load_set=None):
@@ -143,6 +166,9 @@ class StreamlitRegressionTests(unittest.TestCase):
     def banner(self):
         return [w.value for w in self.app.warning
                 if "Seismic provisions not evaluated: S304-14 Clause 16 / S304:24 Clause 17" in w.value]
+
+    def hazard_banner(self):
+        return [w.value for w in self.app.warning if "Seismic hazard not stated" in w.value]
 
     def test_default_case_has_existing_demands_and_all_batch_exports(self):
         frame = self.results()
@@ -170,13 +196,16 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertTrue(before.equals(self.results()))
         self.assertTrue(governing.equals(table(self.app, "Governing case IDs", "Utilization")))
 
-    def test_generated_legacy_set_checks_23_cases_and_copy_keeps_totals_and_seismic_gate(self):
-        # Declared not part of the SFRS: the gate stays only for the E rows (WP3).
-        self.declare_seismic("Not part of the SFRS")
+    def test_generated_legacy_set_checks_23_cases_and_copy_keeps_totals_and_earthquake_flags(self):
+        # Declared not part of the SFRS at a stated low hazard (IEFaSa(0.2) = 0.20, SC2). G9 (L-3, M-1,
+        # UI M-2; register I-22): the E rows keep their earthquake flag through the copy, but the flag no
+        # longer opens a seismic gate; the seismic items follow the hazard in every row.
+        self.declare_seismic("Not part of the SFRS", hazard=0.20, category="SC2")
         self.generated_mode(LEGACY_SET)
         before = self.results().copy()
         self.assertEqual(len(before), 46)  # 14 rows, 9 with W or E: 5 + 2 x 9 = 23 cases x 2 editions
-        self.assertTrue(any("2 enabled case(s) carry an earthquake factor" in text for text in self.banner()))
+        self.assertFalse(self.banner())
+        self.assertFalse(self.hazard_banner())
         control(self.app, "button", "Copy generated cases to direct mode").click()
         self.run_app()
         self.assertEqual(control(self.app, "radio", "Load entry mode").value, "Enter factored cases")
@@ -185,12 +214,14 @@ class StreamlitRegressionTests(unittest.TestCase):
                        "Pd (kN)", "Mr(Pf) (kN-m)", "Vr diagonal (kN)", "Vr sliding (kN)", "Additional checks"):
             self.assertEqual(before[column].tolist(), after[column].tolist())
         self.assertTrue(self.app.session_state["copied_origins"])
-        # A copied earthquake row keeps its flag, so the gate and the banner stay.
-        self.assertTrue(any("2 enabled case(s) carry an earthquake factor" in text for text in self.banner()))
+        flags = {row["Case ID"]: row["Earthquake case"] for row in self.app.session_state["direct_rows"]}
+        self.assertEqual(sorted(case_id for case_id, flag in flags.items() if flag), ["R14[E+]", "R14[E-]"])
+        self.assertFalse(self.banner())
         control(self.app, "selectbox", "Case to inspect / review").select("R14[E+]")
         self.run_app()
-        checks = table(self.app, "Check", "Category", "Clause").set_index("Check")
-        self.assertEqual(checks.loc["Seismic provisions not evaluated", "Status"], "UNSUPPORTED")
+        for statuses in self.statuses():
+            self.assertEqual(statuses["Seismic hazard basis"], "PASS")
+            self.assertNotIn("Seismic provisions not evaluated", statuses.index)
 
     def test_generated_factor_and_contribution_edits_are_applied(self):
         self.generated_mode(LEGACY_SET)
@@ -503,52 +534,198 @@ class StreamlitRegressionTests(unittest.TestCase):
     # F-126 and the WP3 seismic declaration
 
     def test_success_only_without_a_blocked_code_limit(self):
-        """F-126: every IP resistance passes, but the undeclared seismic and role items block the success message."""
+        """F-126 / UI-7 / G9: every IP resistance passes, but the undeclared hazard, SFRS and role items block
+        the success message; once declared, the open review items and diagnostics still hold it back until
+        they are cleared, and a failed linked OOP stability result brings the warning back."""
         self.set_cases([case_row("SAFE")])
         self.assertTrue((self.results()["IP resistance"] == "PASS").all())
         self.assertFalse(self.app.success)
         warning = next(w.value for w in self.app.warning if "Blocked code limits" in w.value)
         self.assertIn("All entered IP resistance cases pass, but", warning)
+        self.assertIn("Seismic hazard basis (S304-14 4.5.1; 16.2.1; 16.4.5.1: INCOMPLETE", warning)
+        self.assertIn("Seismic hazard basis (S304:24 5.5.1; 17.2.1; 17.4.5.1: INCOMPLETE", warning)
         self.assertIn("Seismic provisions not evaluated (S304-14 16: INCOMPLETE", warning)
         self.assertIn("Seismic provisions not evaluated (S304:24 17: INCOMPLETE", warning)
         self.assertIn("Infill shear wall role", warning)
         self.assertTrue(self.banner())
+        self.assertTrue(self.hazard_banner())
+        # M-1 (loads, UI): "Not part of the SFRS" without the hazard no longer reads green.
         self.declare_seismic("Not part of the SFRS")
-        self.assertEqual([s.value for s in self.app.success], ["All entered IP resistance cases pass."])
-        self.assertFalse([w.value for w in self.app.warning if "Blocked code limits" in w.value])
+        self.assertFalse(self.app.success)
         self.assertFalse(self.banner())
+        self.assertTrue(self.hazard_banner())
+        self.assertIn("Seismic hazard basis", next(w.value for w in self.app.warning if "Blocked code limits" in w.value))
+        self.declare_seismic("Not part of the SFRS", hazard=0.20, category="SC2")
+        self.assertFalse(self.hazard_banner())
+        self.assertFalse([w.value for w in self.app.warning if "Blocked code limits" in w.value])
+        warning = next(w.value for w in self.app.warning if "item(s) outstanding" in w.value)
+        self.assertIn("IP resistance cases pass; ", warning)
+        for title in ("A371 reinforcement clearance and placement", "Toothed joints in shear wall",
+                      "Wall-to-foundation connection", "Concurrent minor-axis/OOP check supplied"):
+            self.assertIn(title, warning)
+        self.assertFalse(self.app.success)
+        self.clear_wall_items()
+        self.save_oop_results()
+        self.assertEqual([s.value for s in self.app.success], ["All entered IP resistance cases pass."])
+        self.assertTrue((self.results()["Additional checks"] == "CHECKS CLEAR (limited scope)").all())
+        # UI-7: a supplied OOP stability result that fails is a failed diagnostic: no green message.
+        for edition in ("S304-14", "S304:24"):
+            control(self.app, "checkbox", f"{edition} OOP stability passes").set_value(False)
+        control(self.app, "button", "Save and review case inputs").click()
+        self.run_app()
+        self.assertFalse(self.app.success)
+        warning = next(w.value for w in self.app.warning if "item(s) outstanding" in w.value)
+        self.assertIn("Weak-axis slenderness and stability (S304-14 7.8 / 10.8: BLOCKED, 1 case(s))", warning)
 
     def test_sfrs_wall_never_reads_checks_clear(self):
-        """The seismic gate is independent of the always-unverified A371 review."""
+        """G9 (ER-8): an SFRS wall of conventional construction is checked (16.5.2 / 17.5.2 spacing) and asks
+        for the other SFRS rules to be confirmed; any other SFRS wall stays UNSUPPORTED.
+
+        Default wall, 5-15M at s = (5000 - 200) / 4 = 1200 mm, t = 190: less than min(12 x 200, 2400) = 2400 mm
+        (S304-14 16.5.2(a), PDF p118; S304:24 17.5.2 a), PDF p136), IEFaSa(0.2) = 0.20 / SC2."""
         self.set_cases([case_row("SAFE")])
-        self.set_input("checkbox", "Wall-to-foundation force transfer confirmed", True)
-        self.set_input("checkbox", "Wall-to-floor/roof force transfer confirmed", True)
-        self.declare_seismic("Not part of the SFRS")
+        self.clear_wall_items()
+        self.declare_seismic("Not part of the SFRS", hazard=0.20, category="SC2")
         self.save_oop_results()
-        frame = self.results()
-        self.assertTrue((frame["Supplement review"] == "Reviewed").all())
-        self.assertTrue((frame["Additional checks"] == "OUTSTANDING").all())
-        for checks in tables(self.app, "Check", "Category", "Clause"):
-            statuses = checks.set_index("Check")["Status"]
-            self.assertEqual(set(statuses[~statuses.isin(["PASS", "INFO"])].index),
-                             {"A371 reinforcement clearance and placement"})
-        self.declare_seismic("Part of the SFRS (seismic force-resisting system)", "Conventional construction")
-        self.save_oop_results()  # review again; the A371 review stays pending and the seismic gate is added
+        self.assertEqual([s.value for s in self.app.success], ["All entered IP resistance cases pass."])
+        conventional = "Part of the SFRS (seismic force-resisting system)"
+        self.declare_seismic(conventional, "Conventional construction", hazard=0.20, category="SC2")
+        self.save_oop_results()  # review again: the wall changed
         frame = self.results()
         self.assertTrue((frame["Supplement review"] == "Reviewed").all())
         self.assertTrue((frame["IP resistance"] == "PASS").all())
         self.assertTrue((frame["Additional checks"] == "OUTSTANDING").all())
         self.assertFalse(self.app.success)
+        self.assertFalse(self.banner())
+        titles = ("Clause 16 SFRS requirements", "Clause 17 SFRS requirements")
+        for title, statuses, results in zip(titles, self.statuses(), self.check_results()):
+            self.assertEqual(statuses["Seismic vertical reinforcement spacing"], "PASS")
+            self.assertIn("= 2400 mm", results["Seismic vertical reinforcement spacing"])
+            self.assertEqual(set(statuses[~statuses.isin(["PASS", "INFO"])].index), {title})
+        self.declare_seismic(conventional, "Conventional construction", hazard=0.20, category="SC2",
+                             ticks=("Clause 16 / 17 SFRS requirements checked separately (conventional construction)",))
+        self.save_oop_results()
+        self.assertEqual([s.value for s in self.app.success], ["All entered IP resistance cases pass."])
+        self.declare_seismic(conventional, "Ductile", hazard=0.20, category="SC2")
+        self.save_oop_results()
+        self.assertFalse(self.app.success)
         banner = self.banner()
         self.assertEqual(len(banner), 1)
         self.assertIn("Clause 16", banner[0])
         self.assertIn("Clause 17", banner[0])
-        self.assertIn("declared part of the SFRS (conventional construction)", banner[0])
-        for checks in tables(self.app, "Check", "Category", "Clause"):
-            statuses = checks.set_index("Check")["Status"]
+        self.assertIn("declared part of the SFRS (ductile)", banner[0])
+        for statuses in self.statuses():
             self.assertEqual(statuses["Seismic provisions not evaluated"], "UNSUPPORTED")
-            self.assertEqual(set(statuses[~statuses.isin(["PASS", "INFO"])].index),
-                             {"Seismic provisions not evaluated", "A371 reinforcement clearance and placement"})
+            self.assertEqual(set(statuses[~statuses.isin(["PASS", "INFO"])].index), {"Seismic provisions not evaluated"})
+
+    def test_hazard_inputs_reach_the_seismic_minimum(self):
+        """G9 (A1, ER-1, M-1): a loadbearing shear wall declared outside the SFRS gets the minimum seismic
+        reinforcement from the hazard. Default wall: rho_v = 5 x 200 / (190 x 5000) = 0.105 % >= 0.067 %; no
+        horizontal steel: rho_h = 0 < 0.067 % and the sum 0.105 % < 0.2 % (S304-14 16.4.5.1, PDF p117;
+        S304:24 17.4.5.1, PDF p135). 15M bond beams at 1000 mm, hooked and continuous: rho_h = 200 / (190 x
+        1000) = 0.105 %, sum 0.211 % >= 0.2 %; s_h = 1000 <= 1200 mm (16.4.5.4 / 17.4.5.4)."""
+        self.set_cases([case_row("C")])
+        self.declare_seismic("Not part of the SFRS", hazard=0.40, category="SC3")
+        for statuses, results in zip(self.statuses(), self.check_results()):
+            self.assertEqual(statuses["Seismic minimum vertical reinforcement"], "PASS")
+            self.assertIn("= 0.105%", results["Seismic minimum vertical reinforcement"])
+            self.assertEqual(statuses["Seismic minimum horizontal reinforcement"], "BLOCKED")
+            self.assertEqual(statuses["Seismic minimum total reinforcement"], "BLOCKED")
+        self.assertTrue(any("Seismic minimum total reinforcement" in w.value and "Blocked code limits" in w.value
+                            for w in self.app.warning))
+        self.set_input("selectbox", "Horizontal reinforcement type", "Bond beam bars")
+        self.set_input("selectbox", "Bond-beam bar size", "15M")
+        self.set_input("number_input", "Area Av at each level (mm2)", 200.0)
+        self.set_input("number_input", "Vertical spacing s (mm)", 1000.0)
+        self.set_input("checkbox", "Horizontal reinforcement continuous along wall and at top", True)
+        self.set_input("selectbox", "Bond-beam bar end anchorage", "Standard hook (90 degrees or more) around the end vertical bar")
+        for statuses, results in zip(self.statuses(), self.check_results()):
+            self.assertEqual(statuses["Seismic minimum horizontal reinforcement"], "PASS")
+            self.assertIn("= 0.211%", results["Seismic minimum total reinforcement"])
+            self.assertEqual(statuses["Seismic horizontal reinforcement spacing and continuity"], "PASS")
+        # S304-14 only: the 15M equivalent at the panel top and bottom is confirmed (16.4.5.1, ER-1).
+        s304_14, s304_24 = self.statuses()
+        self.assertEqual(s304_14["Seismic reinforcement at the panel top and bottom"], "BLOCKED")
+        self.assertNotIn("Seismic reinforcement at the panel top and bottom", s304_24.index)
+        self.declare_seismic("Not part of the SFRS", hazard=0.40, category="SC3", ticks=(
+            "S304-14: 15M equivalent at the top and bottom of each panel and around openings over 1000 mm",))
+        self.assertEqual(self.statuses()[0]["Seismic reinforcement at the panel top and bottom"], "PASS")
+
+    def test_conventional_sfrs_type_reaches_the_seismic_spacing_limit(self):
+        """Audit d3dcc02, mapped to the SFRS type (G9). S304-14 16.4.5.3 (PDF p117) / S304:24 17.4.5.3 (PDF
+        p136): s <= min(6(t + 10), 1200) = 1200 mm. 16.5.2(a) (p118) / 17.5.2 a) (p136), Rd = 1.5: less than
+        min(12(t + 10), 2400) = 2400 mm. 4 bars, end bars 100 mm from the ends: s = (5000 - 200) / 3 = 1600 mm."""
+        self.set_cases([case_row("C")])
+        self.set_input("number_input", "Number of bars", 4)
+        self.declare_seismic("Not part of the SFRS", hazard=0.40, category="SC3")
+        for statuses, results in zip(self.statuses(), self.check_results()):
+            self.assertEqual(statuses["Seismic vertical reinforcement spacing"], "BLOCKED")
+            self.assertIn("= 1200 mm", results["Seismic vertical reinforcement spacing"])
+        self.declare_seismic("Part of the SFRS (seismic force-resisting system)", "Conventional construction",
+                             hazard=0.40, category="SC3")
+        for statuses, results in zip(self.statuses(), self.check_results()):
+            self.assertEqual(statuses["Seismic vertical reinforcement spacing"], "PASS")
+            self.assertIn("= 2400 mm", results["Seismic vertical reinforcement spacing"])
+
+    def test_cut_off_bars_in_a_seismic_wall_need_the_continuing_bar_confirmation(self):
+        """R2 (audit 027ce19). S304-14 16.4.5.3 (PDF p117) / S304:24 17.4.5.3 (PDF p136): only the vertical
+        seismic reinforcement must be continuous; other bars may be cut off under 12.4.8 / 13.4.8. Which bars
+        continue is not modelled, so the item is BLOCKED until the designer ticks the confirmation."""
+        self.set_cases([case_row("C")])
+        self.declare_seismic("Not part of the SFRS", hazard=0.40, category="SC3")
+        self.set_input("checkbox", "Vertical bars continuous over wall height", False)
+        for statuses in self.statuses():
+            self.assertEqual(statuses["Seismic vertical reinforcement continuity"], "BLOCKED")
+        self.set_input("checkbox", "Bars that continue over the full height meet the seismic minimum ratios and spacing", True)
+        for statuses in self.statuses():
+            self.assertEqual(statuses["Seismic vertical reinforcement continuity"], "PASS")
+
+    def test_unreinforced_wall_seismic_limit_and_ticks(self):
+        """G9 (A1, ER-1): S304-14 4.5.1 (PDF p39) / S304:24 5.5.1 (PDF p45): no unreinforced masonry at
+        IEFaSa(0.2) >= 0.35 / in SC3 or SC4, a numeric item; 4.5.3 / 5.5.3: not combined with reinforced
+        shear walls (tick); NBC Table 4.1.8.9 height and importance limits (tick)."""
+        self.set_cases([case_row("C", m=10.0, v=5.0)])
+        self.set_input("selectbox", "Wall type", "Unreinforced masonry")
+        self.declare_seismic("Not part of the SFRS", hazard=0.40, category="SC3")
+        for statuses in self.statuses():
+            self.assertEqual(statuses["Seismic limitation on unreinforced masonry"], "BLOCKED")
+            self.assertEqual(statuses["Unreinforced shear wall not combined with reinforced shear walls"], "BLOCKED")
+            self.assertEqual(statuses["URM seismic permission"], "BLOCKED")
+        self.declare_seismic("Not part of the SFRS", hazard=0.20, category="SC2", ticks=(
+            "Unreinforced wall does not share load with reinforced shear walls",
+            "Unreinforced shear walls permitted by the NBC height and importance limits (unreinforced walls only)"))
+        for statuses in self.statuses():
+            self.assertEqual(statuses["Seismic limitation on unreinforced masonry"], "PASS")
+            self.assertEqual(statuses["Unreinforced shear wall not combined with reinforced shear walls"], "PASS")
+            self.assertEqual(statuses["URM seismic permission"], "PASS")
+
+    def test_construction_confirmations_reach_their_items(self):
+        """G9 (A11, ERV-4, ER-13). S304-14 12.5.2.2 (PDF p104) / S304:24 13.5.2.2 (PDF p121): non-contact
+        lapped bars in one cell, not farther apart than min(lap / 5, 150): 15M Class B lap = 1.3 x 411.44 =
+        534.9 mm; 534.9 / 5 = 107 mm. Toothed joints 10.1.3 / 11.1.3 and A371 (register I-21): ticks. Ties
+        in mortar joints (12.2.5 / 13.2.5 with 12.1.4 / 13.1.4): 3.65 mm <= min(10 / 2, 5) = 5 mm."""
+        self.set_cases([case_row("C")])
+        self.set_input("checkbox", "Vertical tension lap splice present", True)
+        for statuses, results in zip(self.statuses(), self.check_results()):
+            self.assertEqual(statuses["Lapped bars in the same cell"], "BLOCKED")
+            self.assertIn("= 107 mm", results["Lapped bars in the same cell"])
+            self.assertEqual(statuses["Toothed joints in shear wall"], "BLOCKED")
+            self.assertEqual(statuses["A371 reinforcement clearance and placement"], "BLOCKED")
+        for label in ("Lapped bars in the same cell, within min(lap / 5, 150 mm)", "No toothed joints in this shear wall",
+                      "CSA A371 reinforcement clearance and placement confirmed"):
+            control(self.app, "checkbox", label).set_value(True)
+        self.run_app()
+        for statuses in self.statuses():
+            self.assertEqual(statuses["Lapped bars in the same cell"], "PASS")
+            self.assertEqual(statuses["Toothed joints in shear wall"], "PASS")
+            self.assertEqual(statuses["A371 reinforcement clearance and placement"], "PASS")
+        self.declare_seismic("Not part of the SFRS", hazard=0.20, category="SC2")
+        self.set_input("checkbox", "Credit tied compression reinforcement", True)
+        self.set_input("checkbox", "Ties placed in mortar joints (not in grout)", True)
+        for statuses, results in zip(self.statuses(), self.check_results()):
+            self.assertEqual(statuses["Tie location (mortar joint or grout)"], "INFO")
+            self.assertIn("permitted 3.0 to min(joint / 2, 5) = min(10 / 2, 5) = 5.00 mm.",
+                          results["Tie location (mortar joint or grout)"])
 
     # New engine inputs, F-059 (8.10.2.3 errata, G1), F-070 and the 7.3 floor
 

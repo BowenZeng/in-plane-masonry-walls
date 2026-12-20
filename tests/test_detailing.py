@@ -402,6 +402,21 @@ class CompressionDevelopmentAndLap(unittest.TestCase):
         self.assertEqual(status(result, "ip.class_tension_lap_splice"), "PASS")
         self.assertEqual(status(result, "ip.compression_lap_splice"), "BLOCKED")
 
+    def test_same_cell_limit_follows_the_governing_lap(self):
+        # G9 (A11; deferred from G6): 12.5.2.2 (S304-14 PDF p104) / 13.5.2.2 (S304:24 PDF p121): non-contact
+        # lapped bars in one cell, not more than min(lap / 5, 150) apart, with the governing required lap.
+        # Class A tension lap 411.44 mm; tied, so the compression lap max(0.073 x 400 x 16, 300) = 467.2 mm
+        # governs: min(467.2 / 5, 150) = min(93.44, 150) = 93 mm.
+        for edition in EDITIONS:
+            result = calculate_wall(tied(edition, splice_present=True, splice_class="A",
+                                         class_a_splice_confirmed=True, provided_lap_length=500.0))
+            self.assertAlmostEqual(result.detailing.lap_required, 467.2, places=6)
+            item = check_by_id(result, "ip.lapped_bars_same_cell")
+            self.assertIn("= 93 mm apart", item.detail)
+            self.assertAlmostEqual(item.limit, 93.44, places=6)
+            self.assertEqual(status(result, "ip.lapped_bars_same_cell"), "BLOCKED")
+            self.assertEqual(item.clause, "12.5.2.2" if edition == "S304-14" else "13.5.2.2")
+
     def test_confining_ties_allow_0_83(self):
         # 6 mm ties at 100 mm (<= min(16 x 16 = 256, 48 x 6 = 288, 190)), two legs: 2 x 28.274 = 56.55 mm2
         # >= 0.0015 x 190 x 100 = 28.5 mm2 -> 0.83 x 467.2 = 387.776 mm. The Class A tension lap 411.44 governs.

@@ -68,6 +68,13 @@ _CONDITION_FIELDS = (("importance", "importance category", None), ("occupancy", 
 SEISMIC_SYSTEMS = {UNDECLARED: None, "Part of the SFRS (seismic force-resisting system)": True,
                    "Not part of the SFRS": False}
 SFRS_TYPES = (UNDECLARED, "Conventional construction", "Moderately ductile", "Ductile", "Unreinforced", "Other")
+CONVENTIONAL = "Conventional construction"
+# G9 (A1, L-3, M-1): the site hazard of every wall; each edition reads its own.
+SEISMIC_CATEGORY_OPTIONS = {UNDECLARED: None, **{category: category for category in engine.SEISMIC_CATEGORIES}}
+_SEISMIC_DEFAULTS = {"system": UNDECLARED, "sfrs_type": UNDECLARED, "wall_role": UNDECLARED,
+                     "analysis_basis": UNDECLARED, "urm_permitted": False, "ie_fa_sa02": None,
+                     "seismic_category": UNDECLARED, "sfrs_confirmed": False, "panel_confirmed": False,
+                     "urm_not_combined": False}
 _ROLE_LABELS = {"loadbearing_shear_wall": "Loadbearing shear wall",
                 "non_loadbearing_shear_wall": "Non-loadbearing shear wall",
                 "infill_shear_wall": "Infill shear wall"}
@@ -122,8 +129,7 @@ def _initialize() -> None:
                            "soil_depth_m": None, "soil_resisting": False, "soil_saturated": UNDECLARED,
                            "coupling_beam_axial": False},
         "nbc_version": 0,
-        "seismic_declaration": {"system": UNDECLARED, "sfrs_type": UNDECLARED, "wall_role": UNDECLARED,
-                                "analysis_basis": UNDECLARED, "urm_permitted": False},
+        "seismic_declaration": dict(_SEISMIC_DEFAULTS),
         "seismic_version": 0,
         "generated_weight": lc.ADD_SELF_WEIGHT,
         "direct_supplements": {}, "generated_supplements": {}, "copied_origins": {},
@@ -149,8 +155,8 @@ def _action_columns() -> dict:
             lc.NCB_COLUMN, help="Part of the lateral axial load that is coupling-beam axial load; only this part may add "
             "compression to Pd. Blank = 0.", format="%.3f"),
         lc.EQ_COLUMN: st.column_config.CheckboxColumn(
-            lc.EQ_COLUMN, help="Tick when this row's actions include earthquake load: the Clause 16 / 17 seismic gate "
-            "then applies even to a wall declared outside the SFRS.", default=False),
+            lc.EQ_COLUMN, help="Tick when this row's actions include earthquake load; recorded with the case. The "
+            "Clause 16 / 17 items follow the site hazard and the SFRS declaration, not this flag (G9).", default=False),
     }
 
 
@@ -356,7 +362,7 @@ def _load_cases(wall: engine.WallInput, mode: str, section: str, basis: str, cho
         cases = lc.factored_cases_from_rows(st.session_state.direct_rows, section=section, load_basis=basis)
         origins = st.session_state.copied_origins
         # A direct row has no factors: a copied generated case keeps its
-        # earthquake flag from its origin so the seismic gate stays (WP3).
+        # earthquake flag from its origin (a case label since G9).
         return tuple(replace(c, provenance={**c.provenance, "copied_from": origins[c.case_id]},
                              source="Direct factored case copied from generated actions",
                              earthquake_case=c.earthquake_case or bool(origins[c.case_id].get("earthquake_case")))
@@ -383,41 +389,81 @@ def _load_cases(wall: engine.WallInput, mode: str, section: str, basis: str, cho
 
 
 def _seismic_form(wall: engine.WallInput) -> None:
-    declared = st.session_state.seismic_declaration
+    declared = {**_SEISMIC_DEFAULTS, **st.session_state.seismic_declaration}
     version = st.session_state.seismic_version
+    reinforced = wall.wall_type != "Unreinforced masonry"
 
     def pick(column, label, options, key, help_text):
         options = list(options)
         return column.selectbox(label, options, index=options.index(declared[key]),
                                 key=f"seismic_{key}_{version}", help=help_text)
 
-    with st.expander("Seismic declaration (S304-14 Clause 16 / S304:24 Clause 17)",
-                     expanded=declared["system"] == UNDECLARED or declared["wall_role"] == UNDECLARED):
+    open_items = (declared["system"] == UNDECLARED or declared["wall_role"] == UNDECLARED
+                  or declared["ie_fa_sa02"] is None or declared["seismic_category"] == UNDECLARED)
+    with st.expander("Seismic declaration (S304-14 Clause 16 / S304:24 Clause 17)", expanded=open_items):
         with st.form("seismic_declaration_form"):
             columns = st.columns(2)
+            # G9 (A1, L-3, M-1): the hazard of the site, entered for every wall.
+            hazard = columns[0].number_input(
+                "S304-14: IEFaSa(0.2)", min_value=0.0, value=declared["ie_fa_sa02"], step=0.05, format="%.3f",
+                placeholder="Required", key=f"seismic_hazard_{version}",
+                help="Seismic hazard index of the site (NBC 2015 basis of S304-14). At 0.35 or more unreinforced "
+                     "masonry is not permitted (4.5.1, 16.2.1) and every loadbearing wall, shear walls included, needs "
+                     "the 16.4.5.1 minimum seismic reinforcement, inside the SFRS or not; 0.75 or more also sets 16.5.2(b) "
+                     "and 12.2.5. Blank = not stated: the S304-14 results are INCOMPLETE.")
+            category = pick(columns[1], "S304:24: Seismic Category", SEISMIC_CATEGORY_OPTIONS, "seismic_category",
+                            "NBC 2025 Table 4.1.8.5.-B. In SC3 or SC4 unreinforced masonry is not permitted (5.5.1, "
+                            "17.2.1) and every loadbearing wall, shear walls included, needs the 17.4.5.1 minimum "
+                            "seismic reinforcement; SC4 also sets 17.5.2 b) and 13.2.5. Not declared: the S304:24 "
+                            "results are INCOMPLETE.")
             system = pick(columns[0], "Seismic force-resisting system (SFRS)", SEISMIC_SYSTEMS, "system",
-                          "Whether this wall is part of the SFRS. Not declared: the Clause 16 / 17 gate is INCOMPLETE "
-                          "in every case; an SFRS wall is always a coverage gap (Clause 16 / 17 not implemented).")
+                          "Whether this wall is part of the SFRS. Not declared: the Clause 16 / 17 SFRS item is "
+                          "INCOMPLETE. An SFRS wall of conventional construction (Rd = 1.5) gets the 16.5.2 / 17.5.2 "
+                          "spacing and a confirmation for the other SFRS rules; other SFRS walls are a coverage gap "
+                          "(not implemented). The hazard-driven minimum steel applies either way.")
             sfrs_type = pick(columns[1], "SFRS wall type", SFRS_TYPES, "sfrs_type",
-                             "Required for an SFRS wall (conventional, moderately ductile, ductile, unreinforced); "
-                             "recorded with the cases. It does not remove the gate in this release.")
+                             "Required for an SFRS wall. Conventional construction (Rd = 1.5, reinforced walls) is "
+                             "checked for 16.5.2 / 17.5.2; moderately ductile, ductile, unreinforced and other SFRS walls "
+                             "are not evaluated.")
             role = pick(columns[0], "Shear-wall role", ROLE_OPTIONS, "wall_role",
                         "S304-14 10.12 / S304:24 11.12: infill shear walls are not evaluated (UNSUPPORTED). "
                         "Not declared: the role item is INCOMPLETE.")
             basis = pick(columns[1], "Earthquake analysis basis", ANALYSIS_BASES, "analysis_basis",
-                         "The NBC procedure that produced the E actions. The NBC 4.1.8.1 simplified-procedure "
-                         "exemption needs its eligibility test on declared hazard values (4.1.8.1.(2)), which this "
-                         "view does not perform, so no basis removes the gate here.")
+                         "The NBC procedure that produced the E actions; recorded with the cases. The NBC 4.1.8.1 "
+                         "exemption (4.1.8.1.(15)) is not applied in this view because its eligibility (4.1.8.1.(2)) "
+                         "is not tested: the seismic items follow the entered hazard.")
+            sfrs_confirmed = st.checkbox(
+                "Clause 16 / 17 SFRS requirements checked separately (conventional construction)",
+                value=declared["sfrs_confirmed"], key=f"seismic_sfrs_confirmed_{version}",
+                disabled=not reinforced,
+                help="S304-14 16.5.3 (axial limit) and 16.5.4 (capacity-design shear), 16.4.1 grade and 16.3; S304:24 "
+                     "17.5.3 (c/d limit), 17.5.4, 17.4.1, 17.3.5 and 17.3: not computed. Used only for an SFRS wall of "
+                     "conventional construction; unchecked = not confirmed (review item open).")
+            panel = st.checkbox(
+                "S304-14: 15M equivalent at the top and bottom of each panel and around openings over 1000 mm",
+                value=declared["panel_confirmed"], key=f"seismic_panel_{version}", disabled=not reinforced,
+                help="S304-14 16.4.5.1 (IEFaSa(0.2) >= 0.35): reinforcement equivalent to at least one 15M bar around "
+                     "each masonry panel and each opening over 1000 mm, developed at corners and splices. The end "
+                     "vertical bars are checked; this confirms the top and bottom.")
             urm = st.checkbox(
-                "Unreinforced shear walls permitted by the seismic data (unreinforced walls only)",
+                "Unreinforced shear walls permitted by the NBC height and importance limits (unreinforced walls only)",
                 value=declared["urm_permitted"], key=f"seismic_urm_{version}",
-                disabled=wall.wall_type != "Unreinforced masonry",
-                help="S304-14 4.5.1 / 16.2.1; S304:24 5.5.1 / 17.2.1; NBC Table 4.1.8.9: confirm from the seismic "
-                     "category or hazard index and the building that URM shear walls are permitted. "
+                disabled=reinforced,
+                help="NBC Table 4.1.8.9 (URM: 30 m in SC1, 15 m in SC2, not permitted in SC3 / SC4), 4.1.8.10 and "
+                     "4.1.8.1.(4). The S304 hazard limit (4.5.1 / 5.5.1) is computed from the hazard above. "
                      "Unchecked = not confirmed (the review item stays open).")
+            urm_not_combined = st.checkbox(
+                "Unreinforced wall does not share load with reinforced shear walls",
+                value=declared["urm_not_combined"], key=f"seismic_urm_not_combined_{version}",
+                disabled=reinforced,
+                help="S304-14 4.5.3 / 16.2.2; S304:24 5.5.3 / 17.2.2: unreinforced shear walls are not combined with "
+                     "reinforced shear walls that share the lateral load by rigidity. Unchecked = not confirmed.")
             if st.form_submit_button("Apply seismic declaration"):
-                st.session_state.seismic_declaration = {"system": system, "sfrs_type": sfrs_type, "wall_role": role,
-                                                        "analysis_basis": basis, "urm_permitted": bool(urm)}
+                st.session_state.seismic_declaration = {
+                    "system": system, "sfrs_type": sfrs_type, "wall_role": role, "analysis_basis": basis,
+                    "urm_permitted": bool(urm), "ie_fa_sa02": None if hazard is None else float(hazard),
+                    "seismic_category": category, "sfrs_confirmed": bool(sfrs_confirmed),
+                    "panel_confirmed": bool(panel), "urm_not_combined": bool(urm_not_combined)}
                 st.session_state.seismic_version += 1
                 st.rerun()
         if declared["system"] != UNDECLARED and SEISMIC_SYSTEMS[declared["system"]] and declared["sfrs_type"] == UNDECLARED:
@@ -425,68 +471,96 @@ def _seismic_form(wall: engine.WallInput) -> None:
 
 
 def _seismic_record() -> dict[str, object]:
-    declared = st.session_state.seismic_declaration
+    declared = {**_SEISMIC_DEFAULTS, **st.session_state.seismic_declaration}
     system = SEISMIC_SYSTEMS[declared["system"]]
     return {"system": "undeclared" if system is None else "sfrs_wall" if system else "not_sfrs_component",
             "sfrs_type": declared["sfrs_type"] if system else "not applicable",
             "wall_role": ROLE_OPTIONS[declared["wall_role"]] or "undeclared",
             "analysis_basis": ANALYSIS_BASES[declared["analysis_basis"]],
-            "urm_seismic_permitted": bool(declared["urm_permitted"])}
+            "ie_fa_sa02": declared["ie_fa_sa02"],
+            "seismic_category": SEISMIC_CATEGORY_OPTIONS[declared["seismic_category"]],
+            "sfrs_requirements_confirmed": bool(declared["sfrs_confirmed"]),
+            "panel_reinforcement_confirmed": bool(declared["panel_confirmed"]),
+            "urm_seismic_permitted": bool(declared["urm_permitted"]),
+            "urm_not_combined_confirmed": bool(declared["urm_not_combined"])}
 
 
 def _seismic_wall(wall: engine.WallInput) -> engine.WallInput:
-    """The wall with its seismic declaration; earthquake_case stays with the case layer."""
-    declared = st.session_state.seismic_declaration
-    return replace(wall, sfrs_wall=SEISMIC_SYSTEMS[declared["system"]], wall_role=ROLE_OPTIONS[declared["wall_role"]],
-                   urm_seismic_permitted=bool(declared["urm_permitted"]) and wall.wall_type == "Unreinforced masonry")
+    """The wall with its seismic declaration (G9: hazard, SFRS type and confirmations)."""
+    declared = {**_SEISMIC_DEFAULTS, **st.session_state.seismic_declaration}
+    system = SEISMIC_SYSTEMS[declared["system"]]
+    reinforced = wall.wall_type != "Unreinforced masonry"
+    conventional = bool(system) and declared["sfrs_type"] == CONVENTIONAL and reinforced
+    return replace(wall, sfrs_wall=system, wall_role=ROLE_OPTIONS[declared["wall_role"]],
+                   ie_fa_sa02=declared["ie_fa_sa02"],
+                   seismic_category=SEISMIC_CATEGORY_OPTIONS[declared["seismic_category"]],
+                   seismic_conventional_construction=conventional,
+                   seismic_sfrs_confirmed=bool(declared["sfrs_confirmed"]) and conventional,
+                   seismic_panel_reinforcement_confirmed=bool(declared["panel_confirmed"]) and reinforced,
+                   urm_seismic_permitted=bool(declared["urm_permitted"]) and not reinforced,
+                   urm_not_combined_confirmed=bool(declared["urm_not_combined"]) and not reinforced)
 
 
-def _seismic_banner(container, wall: engine.WallInput, cases, batch: lc.BatchResult) -> None:
-    """Banner naming Clause 16 / 17 whenever the seismic gate is active (WP3)."""
-    earthquake = [c.case_id for c in cases if c.enabled and c.earthquake_case]
-    engine_gate = any(check.check_id == "ip.seismic_provisions_not_evaluated" and check.level != "pass"
-                      for member in batch.results if member.result is not None for check in member.result.checks)
-    if wall.sfrs_wall is False and not earthquake and not engine_gate:
-        return
+def _seismic_banner(container, wall: engine.WallInput) -> None:
+    """G9: banners for the seismic items still open: the hazard not stated, the SFRS
+    declaration missing, or an SFRS wall whose Clause 16 / 17 provisions are not
+    implemented (register I-22). An earthquake factor on a case no longer opens it."""
+    missing = [label for label, value in (("the S304-14 IEFaSa(0.2)", wall.ie_fa_sa02),
+                                          ("the S304:24 Seismic Category", wall.seismic_category)) if value is None]
+    if missing:
+        container.warning(
+            f"**Seismic hazard not stated:** enter {' and '.join(missing)} in the seismic declaration. The hazard "
+            "decides the URM limit (S304-14 4.5.1 / S304:24 5.5.1) and the minimum seismic reinforcement of every "
+            "loadbearing shear wall, inside the SFRS or not (16.4.5.1 / 17.4.5.1); until then the seismic hazard "
+            "basis is INCOMPLETE.")
     record = _seismic_record()
     reasons = []
     if wall.sfrs_wall is None:
         reasons.append("the SFRS declaration of the wall is missing")
-    elif wall.sfrs_wall:
+    elif wall.sfrs_wall and not wall.seismic_conventional_construction:
         sfrs_type = record["sfrs_type"]
         reasons.append("the wall is declared part of the SFRS"
                        + (f" ({sfrs_type.lower()})" if sfrs_type != UNDECLARED else " (type not declared)"))
-    if earthquake:
-        listed = ", ".join(earthquake[:6]) + (", ..." if len(earthquake) > 6 else "")
-        reasons.append(f"{len(earthquake)} enabled case(s) carry an earthquake factor ({listed})")
-    text = ("**Seismic provisions not evaluated: S304-14 Clause 16 / S304:24 Clause 17.** The seismic design provisions "
-            f"are not implemented, and {' and '.join(reasons) or 'the engine gate is active'}. The affected cases are a "
-            "coverage gap (UNSUPPORTED; INCOMPLETE while the SFRS declaration is missing) and never read "
-            "CHECKS CLEAR; no review record clears them (register I-22).")
+    if not reasons:
+        return
+    text = ("**Seismic provisions not evaluated: S304-14 Clause 16 / S304:24 Clause 17.** The SFRS design provisions "
+            f"other than conventional construction (Rd = 1.5) are not implemented, and {' and '.join(reasons)}. The "
+            "cases are a coverage gap (UNSUPPORTED; INCOMPLETE while the SFRS declaration is missing) and never read "
+            "CHECKS CLEAR; no review record clears them (register I-22). The hazard-driven minimum seismic "
+            "reinforcement is checked in every case.")
     if record["analysis_basis"] == "nbc_4_1_8_1_simplified":
-        text += (" The NBC 4.1.8.1 simplified procedure is declared, but its eligibility (4.1.8.1.(2)) is not tested in "
-                 "this view, so the gate stays.")
+        text += (" The NBC 4.1.8.1 simplified procedure is declared; its exemption is not applied in this view "
+                 "(eligibility, 4.1.8.1.(2), not tested).")
     container.warning(text)
 
 
 def _status_message(batch: lc.BatchResult) -> None:
-    """F-126: success only when every case passes and no numeric code limit is blocked."""
+    """F-126 / UI-7: success only when every case passes, no numeric code limit is
+    blocked, and no case has an open review item or a failed diagnostic."""
     limits = reports.blocked_code_limits(batch)
-    if batch.all_ip_pass and not limits:
+    outstanding = reports.outstanding_items(batch)
+    if batch.results and batch.all_ip_pass and not limits and not outstanding:
         st.success("All entered IP resistance cases pass.")
         return
     if not batch.results:
         st.info("No enabled cases to evaluate.")
         return
-    if batch.all_ip_pass:
+    if batch.all_ip_pass and limits:
         text = "All entered IP resistance cases pass, but numeric code limits are not met or not evaluated"
+    elif batch.all_ip_pass:
+        text = f"IP resistance cases pass; {len(outstanding)} item(s) outstanding"
     else:
         counts = Counter(r.resistance_status for r in batch.results)
         text = "Case / edition evaluations: " + ", ".join(f"{n} {status}" for status, n in sorted(counts.items()))
+
+    def listing(rows):
+        return "; ".join(f"{row['Check']} ({row['Edition']} {row['Clause']}: {row['Status']}, "
+                         f"{len(row['Case IDs'])} case(s))" for row in rows)
+
     if limits:
-        listed = "; ".join(f"{row['Check']} ({row['Edition']} {row['Clause']}: {row['Status']}, "
-                           f"{len(row['Case IDs'])} case(s))" for row in limits)
-        text += f". Blocked code limits: {listed}"
+        text += f". Blocked code limits: {listing(limits)}"
+    if outstanding:
+        text += f". Outstanding review and diagnostic items: {listing(outstanding)}"
     st.warning(text + ".")
 
 
@@ -645,7 +719,7 @@ def render_batch(wall: engine.WallInput) -> None:
     if mode == GENERATED:
         st.caption("If combination-specific second-order analysis is needed, copy these cases and enter final concurrent P/M/V in direct mode. "
                    "Copying replaces the direct-mode table; generation provenance, D_cnt, the signed lateral axial "
-                   "loads and the earthquake flag are retained, so the copied cases keep their Pd and seismic gate.")
+                   "loads and the earthquake flag are retained, so the copied cases keep their Pd.")
         st.button("Copy generated cases to direct mode", on_click=_copy_generated, args=(cases,),
                   disabled=not cases or any(c.error for c in cases))
     # G8 (A6, reverses F-045): between courses the engine computes each case's
@@ -660,7 +734,7 @@ def render_batch(wall: engine.WallInput) -> None:
         selected_id = st.selectbox("Case to inspect / review", list(selectable), key="inspected_case")
         _supplement_editor(wall, selectable[selected_id], storage_key)
     batch = lc.check_load_cases(wall, cases, st.session_state[storage_key])
-    _seismic_banner(banner, wall, cases, batch)
+    _seismic_banner(banner, wall)
     st.subheader("All-case resistance results")
     _status_message(batch)
     st.caption("IP resistance status covers the implemented section checks. Detailing, connections, OOP, analysis assumptions "
