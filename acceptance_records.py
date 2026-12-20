@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 
 # Owner decision 2 (3 November 2026), register I-40: squat walls (hw/lw < 1)
 # with a bar in tension are UNSUPPORTED in the biaxial section check until a
-# method is established (doc/squat_biaxial_method.md, owner-reviewed),
+# method is established (owner-reviewed method document: none yet, BX-6),
 # implemented, independently validated and accepted:
 # {"version": "...", "method": "...", "applicability": {...}, "decision_date": "YYYY-MM-DD",
 #  "decided_by": "<name>", "evidence": {"biaxial_section.py": "<sha256>",

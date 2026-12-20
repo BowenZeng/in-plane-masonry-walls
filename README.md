@@ -111,7 +111,8 @@ conventions, second-order analysis, exports, and the Python batch API.
 - Vertical/horizontal reinforcement area and spacing, development, anchorage, lap, termination, tie, wire-size, and masonry-clearance checks.
 - Vertical bars terminated within the wall height: continuity of the minimum vertical steel as a designer review (S304-14 10.15.1.2 / S304:24 11.15.1.2), extension max(d, 12 db) past the flexural cut-off (12.4.8.3 / 13.4.8.3), continuing-bar embedment ld + max(d, 12 db) (12.4.8.4 / 13.4.8.4), and the tension-zone cut-off rule, Vf <= 2/3 Vr or excess horizontal steel with s <= d/(8 beta_b) (12.4.8.5 / 13.4.8.5).
 - Wall-to-foundation and wall-to-floor/roof confirmation gates.
-- Required wall-level interface to the existing OOP tool for concurrent minor-axis utilization and weak-axis stability, with a separate utilization for each edition.
+- Required wall-level interface to the existing OOP tool for concurrent minor-axis utilization and weak-axis stability, with a separate utilization for each edition. S304-14 10.8 / S304:24 11.8 are checked with the linear screen in-plane + OOP utilization <= 1.0 (the 10.9.3 / 11.9.3 form, textbook Eq. 7.12): a missing OOP result is INCOMPLETE, and a failed stability result or a sum above 1 (not shown by the screen; a more detailed analysis is not run) is a blocked code limit.
+- `biaxial_section.py` is a strain-compatible (P, M_ip, M_oop) section solver kept as a library function; the app does not call it. It refuses unreinforced walls, squat walls with a bar in tension, walls whose 10.6.1 / 11.6.1 width acting with each bar does not cover the wall length, and (status INCOMPLETE) demands without the minimum moment Pf x 0.1t or declared secondary effects.
 - Free-standing-wall tensile limits, prior cracking of unreinforced walls, and explicit tie and Class A splice eligibility.
 
 The current release intentionally excludes flanged walls, openings, coupled walls, infill-frame action, building-level load distribution and torsion, and seismic system classification/capacity design.
@@ -133,10 +134,11 @@ are skipped below 1.61.1.
 python -m unittest discover -s tests -v
 python verify_in_plane.py
 python verify_independent.py
+python verify_biaxial_independent.py
 python -m py_compile in_plane_engine.py load_combinations.py batch_reporting.py batch_ui.py streamlit_app.py
 ```
 
-The 42-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures. A separate solver checks 1,152 material, geometry, loading, flexural, and shear combinations independently of the production helpers. The regression suite includes real Streamlit input transitions and chart checks.
+The 42-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures. A separate solver checks 1,152 material, geometry, loading, flexural, and shear combinations independently of the production helpers. The regression suite includes real Streamlit input transitions and chart checks. `verify_biaxial_independent.py` checks the biaxial library solver against an independent fiber-grid reference, closed-form uniaxial blocks, clause anchors and the refusal rules (about 3 minutes); a fast subset runs in the unit tests.
 
 The app checks the entered wall-section actions; it does not solve a building or derive member actions from support conditions. Enter concurrent factored actions, including applicable second-order effects. Generated actions assume linear superposition; copy them to direct mode when final combination-specific analysis is needed. OOP stability, connection force transfer, and detailed reinforcement layout remain explicit designer inputs. Sampled P-M CSV points describe plotted curves; the design check uses direct equilibrium. For the partial-grout lower option, the governing method is evaluated at each case's Pf; both discrete and smeared curves are identified on the chart.
 

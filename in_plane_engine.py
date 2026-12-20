@@ -274,22 +274,48 @@ INTERPRETATIONS = {
                       "masonry_check has no URM route; UI/batch URM runs carry the URM seismic items (hazard limit, NBC height review, not combined with reinforced walls) and the face-shell declaration item",
                       "F-031, F-052, F-090, F-098"),
     # Release 0.4.0 (biaxial_section.py, plan WP-E2).
-    "I-38": _register("10.8 / 11.8 demonstration for walls (no wall equation; 10.9.3 / 11.9.3 is the column form)",
-                      "plane-section 2-D resistance at fixed P along the applied moment direction "
-                      "(biaxial_section.biaxial_resistance; rotated axis, eps_mu 0.003, 0.85 phi_m f'm,k blocks of "
-                      "depth beta_1,k c, kdev fy tension, tied compression steel only); demand: concurrent signed P, "
-                      "M_ip and total M_oop at the section from a bound, current external second-order record or "
-                      "an enforced reconstruction; the Table 4 Note 2 alternative is not taken; the additive screen "
-                      "stays a diagnostic",
+    # G12 (BX-4, UI-8, BXV-1): 10.8 / 11.8 (S304-14 PDF p79, S304:24 PDF p94) give no wall equation;
+    # the linear form of 10.9.3 / 11.9.3 (PDF p80 / p94-95) is the textbook's method for walls (Eq. 7.12)
+    # and the conservative side of the 11.9.3 Note, so the app keeps it as its 10.8 / 11.8 check.
+    "I-38": _register("10.8 / 11.8 for walls (no wall equation; 10.9.3 / 11.9.3 is the column form)",
+                      "the app checks the linear screen in-plane utilization + OOP utilization <= 1.0 (the 10.9.3 / "
+                      "11.9.3 form, used for walls by the textbook, Eq. 7.12) with the linked OOP result; a sum above "
+                      "1 is not shown by the screen (a more detailed analysis can still pass the wall, S304:24 11.9.3 "
+                      "Note; S304-14 10.1.1) and the app runs no such analysis. biaxial_section.biaxial_resistance "
+                      "(plane sections at fixed P along the applied moment direction: rotated axis, eps_mu 0.003, "
+                      "0.85 phi_m f'm,k blocks of depth beta_1,k c, kdev fy tension, tied compression steel only) is "
+                      "a library function that the app does not call (G12, BX-4, UI-8). G12 (BXV-1) makes the three "
+                      "out-of-plane items code limits (PR #1: diagnostics that no top-line status counted); this "
+                      "reverses PR #1's 'the additive screen stays a diagnostic'",
                       "P",
-                      "section.biaxial_resistance INCOMPLETE without a usable demand; UNSUPPORTED for squat sections "
-                      "with a bar in tension (I-40), net tension and spacing beyond 4t / 6t",
-                      "F-077, F-102"),
+                      "ip.concurrent_minor_axis_oop_check_supplied INCOMPLETE without a linked OOP result; "
+                      "ip.weak_axis_slenderness_and_stability and ip.conservative_major_minor_interaction_screen "
+                      "BLOCKED when not met; all three are listed as blocked code limits. biaxial_resistance: "
+                      "unsupported_unreinforced (BX-3), unsupported_effective_width where the 10.6.1 / 11.6.1 width "
+                      "(4t / 6t, unit length in stack pattern) centred on each bar leaves masonry uncounted (BX-2), "
+                      "unsupported_squat (I-40), net_tension, no_root and incomplete_demand (I-39)",
+                      "F-077, F-102, BX-2, BX-3, BX-4, BXV-1, UI-8"),
+    "I-39": _register("Stability and secondary effects in the biaxial section check (10.8 Note / 11.8 Note; "
+                      "10.7 / 11.7)",
+                      "biaxial_section.biaxial_resistance is a section check at fixed P: it does not demonstrate "
+                      "compression-zone stability, lateral buckling or span-wise second-order effects. Its demand "
+                      "must be the total M_oop at the section with the secondary effects of 10.7.3-10.7.4 / "
+                      "11.7.3-11.7.4 (declared by the caller) and at least the minimum primary moment Pf x 0.1t "
+                      "(10.7.2, S304-14 PDF p76; 11.7.2, S304:24 PDF p90-91); lateral buckling is met through the "
+                      "slenderness in the axial and minor-axis capacities (10.8 Note / 11.8 Note), which the OOP "
+                      "record supplies",
+                      "P",
+                      "biaxial_resistance status incomplete_demand (load factor for information only, verdict "
+                      "INCOMPLETE) when |M_oop| < 0.1 t Pf for Pf > 0 or secondary_effects_included is not True",
+                      "BX-6, BXV-2"),
     "I-40": _register("Squat-wall biaxial section method (hw/lw < 1 with a bar in tension)",
-                      "owner decision 2026-11-04: option (c), keep UNSUPPORTED; no squat method implemented", "G",
-                      "section.biaxial_resistance UNSUPPORTED for squat sections with tension steel; "
-                      "an acceptance dictionary cannot activate the general model",
-                      "F-077"),
+                      "owner decision 2026-11-04: option (c), keep UNSUPPORTED; no squat method implemented "
+                      "(10.2.1 / 10.2.8, S304-14 PDF p72 / p74; 11.2.1 / 11.2.8, S304:24 PDF p87-88)", "G",
+                      "biaxial_resistance status unsupported_squat (lam None, SQUAT_DETAIL) for hw/lw < 1 with a bar "
+                      "in tension in the solved state or, under an in-plane moment, in the in-plane state at P; "
+                      "uniaxial_ip None for such a wall (G12, BX-1; PR #1 returned status 'ok'); an acceptance "
+                      "dictionary cannot activate the general model",
+                      "F-077, BX-1"),
 }
 
 BAR_PROPERTIES = {
@@ -4934,38 +4960,57 @@ def _checks(
             check_id="ip.wall_to_floor_roof_connection",
             kind="review",
         )
+    # G12 (BXV-1, BX-4; register I-38): the 10.8 / 11.8 items are code limits, so a missing, failed or
+    # unshown item reaches the blocked-code-limit list and the banner (PR #1: diagnostics no top-line
+    # status counted). 10.8 / 11.8 (S304-14 PDF p79, S304:24 PDF p94) give no wall equation; the screen is
+    # the linear form of 10.9.3 / 11.9.3 (PDF p80 / p94-95), which the textbook uses for walls (Eq. 7.12).
+    # A sum above 1 is "not shown", not FAIL: a more detailed analysis can pass the wall (11.9.3 Note).
+    s14_oop = wall.edition == "S304-14"
+    oop_clause = "7.8 / 10.8" if s14_oop else "8.8 / 11.8"
+    oop_item = "10.8 (c)" if s14_oop else "11.8 c)"
     add(
         stability.oop_check_provided,
         "Concurrent minor-axis/OOP check supplied",
-        "OOP utilization is linked to this wall-level result." if stability.oop_check_provided else "Run the OOP wall tool for the same axial load and section, then enter its utilization.",
-        "7.8 / 10.8" if wall.edition == "S304-14" else "8.8 / 11.8",
+        ("OOP utilization is linked to this wall-level result." if stability.oop_check_provided else
+         f"No out-of-plane result is linked: the concurrent minor-axis bending and secondary effects of {oop_item} "
+         "are not evaluated. Run the OOP wall tool for the same axial load and section, then enter its utilization."),
+        oop_clause,
         "external",
         check_id="ip.concurrent_minor_axis_oop_check_supplied",
-        kind="diagnostic",
+        kind="numeric",
+        unresolved="incomplete",
     )
     if stability.oop_check_provided:
         add(
             stability.oop_stability_passed,
             "Weak-axis slenderness and stability",
             "The linked OOP stability check passes." if stability.oop_stability_passed else "The linked OOP stability check does not pass.",
-            "7.8 / 10.8" if wall.edition == "S304-14" else "8.8 / 11.8",
+            oop_clause,
             "external",
             check_id="ip.weak_axis_slenderness_and_stability",
-            kind="diagnostic",
+            kind="numeric",
         )
+        screen_form = "10.9.3" if s14_oop else "11.9.3"
+        if stability.combined_utilization is None:
+            screen_text = "No combined resistance is available at the entered axial load and moment."
+        elif stability.combined_utilization <= 1.0 + 1.0e-8:
+            screen_text = (f"In-plane utilization + OOP utilization = {stability.combined_utilization:.3f} <= 1.000 "
+                           f"(linear form of {screen_form}; textbook Eq. 7.12).")
+        else:
+            screen_text = (f"In-plane utilization + OOP utilization = {stability.combined_utilization:.3f} > 1.000: "
+                           f"{oop_item} is not shown by the linear screen (linear form of {screen_form}; textbook "
+                           f"Eq. 7.12). A more detailed analysis of the compression zone ("
+                           f"{'10.1.1' if s14_oop else '11.9.3 Note'}) can give a sum above 1 and is needed; "
+                           "this app does not run one (register I-38).")
         add(
             stability.combined_utilization is not None
             and stability.combined_utilization <= 1.0 + 1.0e-8,
             "Conservative major/minor interaction screen",
-            (
-                f"In-plane utilization + OOP utilization = {stability.combined_utilization:.3f}; limit = 1.000."
-                if stability.combined_utilization is not None
-                else "No combined resistance is available at the entered axial load and moment."
-            ),
-            "Rational wall-level interaction screen",
+            screen_text,
+            f"{oop_clause}; {screen_form} form",
             "external",
             check_id="ip.conservative_major_minor_interaction_screen",
-            kind="diagnostic",
+            kind="numeric",
         )
 
     # G9 (A1, R1, R2, A11, ER-1, ER-8, L-3, M-1, UI M-2; register I-22): the

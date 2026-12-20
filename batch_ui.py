@@ -726,8 +726,12 @@ def _selected_details(batch: lc.BatchResult, selected_id: str | None) -> None:
                                         "Check": c.title, "Result": c.detail, "Clause": c.clause}
                                        for c in result.checks]), hide_index=True, width="stretch",
                          key=f"selected_checks_{member.edition}")
+            # G12 (BXV-1, BX-4; register I-38): the linear screen is the app's 10.8 / 11.8 check.
             st.caption(f"Combined IP/OOP interaction screen: {result.stability.combined_utilization if result.stability.combined_utilization is not None else 'not evaluated'}. "
-                       "This is the existing rational interaction screen, not a complete wall-compliance verdict.")
+                       "In-plane + OOP utilization <= 1.0 is the linear form of S304-14 10.9.3 / S304:24 11.9.3 "
+                       "(textbook Eq. 7.12). A sum above 1 is not shown by this screen and is listed as a blocked code "
+                       "limit; a more detailed analysis can still pass the wall (S304:24 11.9.3 Note) but this app "
+                       "does not run one.")
             with st.expander("Section model and reinforcement layout"):
                 st.write({"Effective area (mm2)": result.section.area,
                           "Gross area (mm2)": result.section.gross_area,
@@ -797,7 +801,8 @@ def render_batch(wall: engine.WallInput) -> None:
                            "Computed Auc (mm2)",
                            "Vr stack joint (kN)", "Axial compression utilization", "Axial tension utilization",
                            "P-M utilization", "Diagonal shear utilization", "Sliding utilization", "Stack-joint shear utilization",
-                           "IP resistance", "Additional checks", "Supplement review", "Issues"]
+                           "IP resistance", "OOP interaction (10.8 / 11.8) status", "Additional checks",
+                           "Supplement review", "Issues"]
         st.dataframe(frame[display_columns], hide_index=True, width="stretch", key="case_results")
         # G11 (L-4): both editions are checked with the same cases; the load basis is the chosen set's.
         st.caption("Both editions are checked with the same cases. With the NBC 2025 set the S304-14 column uses NBC "

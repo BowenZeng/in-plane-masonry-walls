@@ -12,6 +12,20 @@ fixed axial force P along the applied moment direction. It does not
 demonstrate compression-zone stability, lateral buckling or span-wise
 second-order effects (I-39; those come from the demand records).
 
+Library function: the app does not call it (G12, BX-4 / UI-8). The app's
+10.8 / 11.8 item is the linear screen in_plane_engine reports (10.9.3 /
+11.9.3 form; textbook Eq. 7.12), which the clauses permit (register I-38).
+
+What the module refuses (G12; status, lam None): unreinforced walls (BX-3;
+Clause 7 / 8 limit the block to e <= 0.33 of the section and need an
+uncracked section beyond it), walls whose 10.6.1 / 11.6.1 width acting with
+each bar does not cover the wall length (BX-2; the masonry is modelled over
+the full length), and squat walls with a bar in tension (BX-1, register
+I-40; plane sections do not apply to deep members, 10.2.1 / 10.2.8 and
+11.2.1 / 11.2.8). A demand without the minimum primary moment Pf x 0.1t
+(10.7.2 / 11.7.2) or without declared secondary effects is
+"incomplete_demand" (BXV-2, register I-39): lam is then for information only.
+
 Geometry (mm): x along the wall (0..L), y through the thickness (0..t).
 Grouted segments of the in-plane section are one rectangle over [0, t] at
 f'm,g; hollow segments are two face shells [0, tf] and [t - tf, t] at f'm,ug
@@ -36,8 +50,12 @@ THETA_SAMPLES = 72
 ROOT_ITERATIONS = 60
 C_ITERATIONS = 80
 SQUAT_DETAIL = "squat-wall biaxial method outstanding (WP-E2d, register I-40)"
+# Minimum primary moment Pf x 0.10t (S304-14 10.7.2, PDF p76; S304:24 11.7.2, PDF p90-91).
+MINIMUM_ECCENTRICITY_RATIO = 0.10
+# Vertical spacing of reinforced bond beams up to which S304:24 11.6.1 b) i) takes 6t in stack pattern (PDF p89).
+STACK_BOND_BEAM_SPACING_LIMIT = 1200.0
 # The interpretation entries this module implements (owned by the in-plane engine register).
-BIAXIAL_INTERPRETATIONS = {key: ip.INTERPRETATIONS[key] for key in ("I-38", "I-40")}
+BIAXIAL_INTERPRETATIONS = {key: ip.INTERPRETATIONS[key] for key in ("I-38", "I-39", "I-40")}
 
 
 @dataclass(frozen=True)
@@ -69,7 +87,50 @@ class BiaxialSection:
     face_shell: float | None
 
 
+def _unreinforced_detail(wall: ip.WallInput) -> str:
+    """BX-3: why an unreinforced wall is outside the module."""
+    s14 = wall.edition == "S304-14"
+    clauses = "7.2.1 Note 2, 7.2.2 and 7.2.3" if s14 else "8.2.1 Note 2, 8.2.2 and 8.2.3"
+    return (f"unreinforced wall: Clause {'7' if s14 else '8'} allows the rectangular block only up to e = 0.33 of the "
+            f"section dimension and needs an uncracked section beyond it ({clauses}); the module's reinforced "
+            f"plane-section model does not apply")
+
+
+def effective_width_reason(wall: ip.WallInput) -> str | None:
+    """BX-2: None when the width acting with each bar in minor-axis bending covers the wall length, else why not.
+
+    S304-14 10.6.1 (PDF p74): the lesser of the bar spacing and 4t (running
+    bond) or the length of the reinforced unit (stack pattern). S304:24 11.6.1
+    (PDF p89): 6t for running bond or for stack pattern with reinforced bond
+    beams at a vertical spacing not exceeding 1200 mm; the unit length for other
+    stack pattern. The module counts the masonry over the full length, which is
+    the clause model only when the width, centred on each bar, leaves no gap:
+    s <= 4t / 6t and the end distance e <= s/2. The unit-length rule is not
+    modelled (no unit length input).
+    """
+    s14 = wall.edition == "S304-14"
+    t = wall.thickness
+    spacing = (wall.length - 2.0 * wall.end_bar_distance) / (wall.bar_count - 1)
+    bond_beams = (wall.horizontal_reinforcement_type == "Bond beam bars" and wall.horizontal_reinforcement_area > 0.0
+                  and wall.horizontal_reinforcement_spacing <= STACK_BOND_BEAM_SPACING_LIMIT + 1.0e-9)
+    if wall.bond_pattern == "Stack pattern" and (s14 or not bond_beams):
+        clause = "10.6.1(b)(ii)" if s14 else "11.6.1 b) ii)"
+        return (f"stack pattern{'' if s14 else ' without reinforced bond beams at 1200 mm or less'}: the width acting "
+                f"with one bar is the length of the reinforced unit ({clause}), which the module does not model")
+    factor = 4.0 if s14 else 6.0
+    clause = "10.6.1(b)(i)" if s14 else "11.6.1 b) i)"
+    if spacing > factor * t + 1.0e-9:
+        return (f"bar spacing s = {spacing:.1f} mm > {factor:.0f}t = {factor * t:.0f} mm ({clause}): the width "
+                f"acting with each bar leaves masonry between the bars uncounted, which the module does not model")
+    if wall.end_bar_distance > spacing / 2.0 + 1.0e-9:
+        return (f"end distance {wall.end_bar_distance:.1f} mm > s/2 = {spacing / 2.0:.1f} mm ({clause}): the width "
+                f"s acting with the end bar does not reach the wall end, which the module does not model")
+    return None
+
+
 def build_section(wall: ip.WallInput, cover_to_bar_centre: float | None = None) -> BiaxialSection:
+    if wall.wall_type == "Unreinforced masonry":
+        raise ip.CalculationError(f"Biaxial section check: {_unreinforced_detail(wall)} (BX-3).")
     section = ip.section_properties(wall, "Discrete")
     t = wall.thickness
     cover = t / 2.0 if cover_to_bar_centre is None else cover_to_bar_centre
@@ -170,7 +231,16 @@ def resultants(section: BiaxialSection, theta: float, c: float) -> tuple[float, 
 
 
 def neutral_axis_at_axial(section: BiaxialSection, theta: float, p: float) -> float | None:
-    """c with P(c) = P (bisection; P is non-decreasing in c), or None when P is not reached."""
+    """c with P(c) = P by bisection, or None when P is not reached.
+
+    Without tied compression steel P(c) is non-decreasing in c. With tied
+    compression steel it is not (BXV-3): when a compressed bar enters the
+    grout block its displaced grout, 0.85 phi_m f'm,g Ab, is deducted at once
+    (the (Ae - As) form of 10.4.2 / 11.4.2), so P(c) has small downward steps
+    and a P inside a step is carried at up to three depths. The bisection
+    returns one of them; the load factor then depends on the bracket within
+    about 1e-3 relative (2.5e-4 in the BXV-3 wall).
+    """
     extent = depth_extent(section, theta)
     lo, hi = 1.0e-9 * extent, extent / 0.5
     p_lo = resultants(section, theta, lo)[0]
@@ -212,7 +282,10 @@ def _theta(section: BiaxialSection, psi: float) -> float:
 
 @dataclass
 class BiaxialResult:
-    status: str                        # "ok", "over_capacity", "net_tension", "no_root"
+    # "ok"; "incomplete_demand" (lam for information only, BXV-2); "unsupported_unreinforced" (BX-3),
+    # "unsupported_effective_width" (BX-2), "unsupported_squat" (BX-1), "net_tension", "no_root" (lam None);
+    # "over_capacity" (P > Pr,max). detail says why.
+    status: str
     p: float
     m_ip: float
     m_oop: float
@@ -231,6 +304,18 @@ class BiaxialResult:
     axial_cap: float = 0.0
     squat: bool = False
     notes: list = field(default_factory=list)
+    detail: str = ""
+
+    @property
+    def verdict(self) -> str:
+        """PASS / FAIL only for a usable demand on a supported section; otherwise INCOMPLETE or UNSUPPORTED."""
+        if self.status == "ok":
+            return "PASS" if self.lam is not None and self.lam >= 1.0 - 1.0e-9 else "FAIL"
+        if self.status == "over_capacity":
+            return "FAIL"
+        if self.status == "incomplete_demand":
+            return "INCOMPLETE"
+        return "UNSUPPORTED"
 
 
 def _solve(section: BiaxialSection, p: float, m_ip: float, m_oop: float, samples: int):
@@ -300,48 +385,107 @@ def uniaxial_limit(section: BiaxialSection, p: float, plane: str, sense: float =
     return abs(found[0] if plane == "ip" else found[1])
 
 
+def tension_bar_count(section: BiaxialSection, theta: float, c: float) -> int:
+    """Bars with tensile strain (depth u > c) at the neutral-axis angle theta and depth c."""
+    nx, ny = _direction(theta)
+    origin = _origin(section, nx, ny)
+    return sum(1 for x, y in section.bars if nx * x + ny * y - origin > c)
+
+
+def _squat_detail(wall: ip.WallInput, bars: int, state: str) -> str:
+    s14 = wall.edition == "S304-14"
+    clauses = "10.2.1 and 10.2.8" if s14 else "11.2.1 and 11.2.8"
+    return (f"{SQUAT_DETAIL}: hw/lw = {wall.height / wall.length:.3f} < 1 with {bars} bar(s) in tension in the {state}; "
+            f"plane sections do not apply to deep members and the reduced moment arm is not modelled ({clauses})")
+
+
+def _demand_reasons(wall: ip.WallInput, p: float, m_oop: float, secondary_effects_included: bool) -> list[str]:
+    """BXV-2 / register I-39: why the demand cannot show 10.8 (c) / 11.8 c)."""
+    s14 = wall.edition == "S304-14"
+    reasons = []
+    minimum = MINIMUM_ECCENTRICITY_RATIO * wall.thickness * p / 1000.0
+    if p > 0.0 and abs(m_oop) + 1.0e-9 < minimum:
+        reasons.append(f"|M_oop| = {abs(m_oop):.3f} kN-m < Pf x 0.1t = {p:.3f} x 0.1 x {wall.thickness:.0f} / 1000 = "
+                       f"{minimum:.3f} kN-m, the minimum primary moment ({'10.7.2' if s14 else '11.7.2'})")
+    if not secondary_effects_included:
+        reasons.append("M_oop not declared to include the secondary effects "
+                       f"({'10.7.3-10.7.4' if s14 else '11.7.3-11.7.4'})")
+    return reasons
+
+
 def biaxial_resistance(wall: ip.WallInput, p: float, m_ip: float, m_oop: float, *,
-                       cover_to_bar_centre: float | None = None, samples: int = THETA_SAMPLES) -> BiaxialResult:
+                       cover_to_bar_centre: float | None = None, samples: int = THETA_SAMPLES,
+                       secondary_effects_included: bool = False) -> BiaxialResult:
     """Biaxial resistance at fixed P along the applied moment direction (register I-38).
 
     status "ok": lam is the factor with (P, lam M_ip, lam M_oop) on the
-    resistance surface (lam >= 1 passes); "over_capacity": P > Pr,max;
-    "net_tension": P < 0 (unsupported); "no_root": no section state carries P
-    in that direction. The reversed out-of-plane sense is solved as a
-    diagnostic (reversed_lambda), never substituted.
+    resistance surface (lam >= 1 passes; verdict PASS / FAIL);
+    "incomplete_demand": lam as for "ok" but for information only, because
+    |M_oop| < Pf x 0.1t or the secondary effects are not declared included
+    (secondary_effects_included; register I-39, BXV-2); "over_capacity":
+    P > Pr,max; "net_tension": P < 0 (unsupported); "no_root": no section state
+    carries P in that direction; "unsupported_unreinforced" (BX-3),
+    "unsupported_effective_width" (BX-2, effective_width_reason) and
+    "unsupported_squat" (BX-1, register I-40: hw/lw < 1 with a bar in tension
+    in the solved state, or under an in-plane moment in the in-plane state at
+    P) give lam None. uniaxial_ip is None for a squat wall whose in-plane state
+    at P has a bar in tension (not the 10.2.8 / 11.2.8 Mr). The reversed
+    out-of-plane sense is solved as a diagnostic (reversed_lambda), never
+    substituted.
     """
+    if wall.wall_type == "Unreinforced masonry":
+        return BiaxialResult("unsupported_unreinforced", p, m_ip, m_oop, detail=_unreinforced_detail(wall))
     section = build_section(wall, cover_to_bar_centre)
     result = BiaxialResult("ok", p, m_ip, m_oop, axial_cap=section.axial_cap, squat=section.squat)
+    width = effective_width_reason(wall)
+    if width is not None:
+        result.status, result.detail = "unsupported_effective_width", width
+        return result
     if p < 0.0:
-        result.status = "net_tension"
+        result.status, result.detail = "net_tension", "net axial tension: not supported by the module"
         return result
     if p > section.axial_cap + 1.0e-9:
-        result.status = "over_capacity"
+        result.status, result.detail = "over_capacity", f"P = {p:.3f} kN > Pr,max = {section.axial_cap:.3f} kN"
         return result
-    result.uniaxial_ip = uniaxial_limit(section, p, "ip", m_ip if m_ip else 1.0)
+    theta_ip = 0.0 if (m_ip if m_ip else 1.0) >= 0.0 else math.pi
+    in_plane = moments_at_axial(section, theta_ip, p)
+    in_plane_tension = 0 if in_plane is None else tension_bar_count(section, theta_ip, in_plane[2])
+    if in_plane is not None and not (section.squat and in_plane_tension > 0):
+        result.uniaxial_ip = abs(in_plane[0])
     result.uniaxial_oop = uniaxial_limit(section, p, "oop", m_oop if m_oop else 1.0)
+    if section.squat and m_ip != 0.0 and in_plane_tension > 0:
+        result.status, result.tension_bars = "unsupported_squat", in_plane_tension
+        result.detail = _squat_detail(wall, in_plane_tension, "in-plane state at P")
+        return result
+    reasons = _demand_reasons(wall, p, m_oop, secondary_effects_included)
     if m_ip == 0.0 and m_oop == 0.0:
         result.lam = math.inf
-        return result
-    solved = _solve(section, p, m_ip, m_oop, samples)
-    if solved is None:
-        result.status = "no_root"
-        return result
-    (lam, theta, c, mr_ip, mr_oop, force, residual), multiplicity = solved
-    nx, ny = _direction(theta)
-    origin = _origin(section, nx, ny)
-    result.lam, result.theta, result.c, result.mr_ip, result.mr_oop = lam, theta, c, mr_ip, mr_oop
-    result.residual_direction = residual
-    result.residual_axial = abs(force - p) / max(abs(p), 0.85 * ip.PHI_M * section.fm_grouted
-                                                 * section.length * section.thickness / 1000.0)
-    result.multiplicity = multiplicity
-    result.tension_bars = sum(1 for x, y in section.bars if nx * x + ny * y - origin > c)
-    if m_oop != 0.0:
-        reversed_solution = _solve(section, p, m_ip, -m_oop, samples)
-        result.reversed_lambda = reversed_solution[0][0] if reversed_solution else None
+    else:
+        solved = _solve(section, p, m_ip, m_oop, samples)
+        if solved is None:
+            result.status, result.detail = "no_root", "no section state carries P in the moment direction"
+            return result
+        (lam, theta, c, mr_ip, mr_oop, force, residual), multiplicity = solved
+        result.tension_bars = tension_bar_count(section, theta, c)
+        if section.squat and result.tension_bars > 0:
+            result.status = "unsupported_squat"
+            result.detail = _squat_detail(wall, result.tension_bars, "solved state")
+            return result
+        result.lam, result.theta, result.c, result.mr_ip, result.mr_oop = lam, theta, c, mr_ip, mr_oop
+        result.residual_direction = residual
+        result.residual_axial = abs(force - p) / max(abs(p), 0.85 * ip.PHI_M * section.fm_grouted
+                                                     * section.length * section.thickness / 1000.0)
+        result.multiplicity = multiplicity
+        if m_oop != 0.0:
+            reversed_solution = _solve(section, p, m_ip, -m_oop, samples)
+            result.reversed_lambda = reversed_solution[0][0] if reversed_solution else None
+    if reasons:
+        result.status = "incomplete_demand"
+        result.detail = "; ".join(reasons) + ": the load factor is for information only (register I-39)"
     return result
 
 
-__all__ = ["BIAXIAL_INTERPRETATIONS", "BiaxialResult", "BiaxialSection", "Region", "SQUAT_DETAIL",
-           "biaxial_resistance", "build_section", "depth_extent", "moments_at_axial", "neutral_axis_at_axial",
-           "resultants", "uniaxial_limit"]
+__all__ = ["BIAXIAL_INTERPRETATIONS", "BiaxialResult", "BiaxialSection", "MINIMUM_ECCENTRICITY_RATIO", "Region",
+           "SQUAT_DETAIL", "STACK_BOND_BEAM_SPACING_LIMIT", "biaxial_resistance", "build_section", "depth_extent",
+           "effective_width_reason", "moments_at_axial", "neutral_axis_at_axial", "resultants",
+           "tension_bar_count", "uniaxial_limit"]

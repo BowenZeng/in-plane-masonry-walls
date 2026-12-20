@@ -49,6 +49,22 @@ def check_status(check) -> str:
     return "BLOCKED"
 
 
+# G12 (BXV-1; register I-38): the out-of-plane items of S304-14 7.8 / 10.8 and S304:24 8.8 / 11.8.
+OOP_INTERACTION_CHECK_IDS = ("ip.concurrent_minor_axis_oop_check_supplied", "ip.weak_axis_slenderness_and_stability",
+                             "ip.conservative_major_minor_interaction_screen")
+
+
+def interaction_status(result) -> str:
+    """One status for the 10.8 / 11.8 items of a case (G12, BXV-1): BLOCKED when a linked
+    stability check fails or the linear screen does not show the interaction, INCOMPLETE
+    without a linked OOP result, PASS when every item passes."""
+    statuses = [check_status(c) for c in result.checks if c.check_id in OOP_INTERACTION_CHECK_IDS]
+    for word in ("BLOCKED", "INCOMPLETE"):
+        if word in statuses:
+            return word
+    return "PASS" if statuses else "Not evaluated"
+
+
 def load_set(case) -> str:
     """The load-combination set of a case (G11, L-4): the generated set, the set a
     copied row came from while it is unedited, or the project's own factored case."""
@@ -120,7 +136,9 @@ def result_rows(batch: BatchResult) -> list[dict[str, object]]:
                "Computed Auc (mm2)": result.sliding.computed_uncracked_area if result else None,
                "Vr stack joint (kN)": result.shear.stack_vertical_resistance if result else None,
                "Flexural method at Pf": result.curve_method if result else None,
-               "Combined IP/OOP interaction screen": result.stability.combined_utilization if result else None}
+               "Combined IP/OOP interaction screen": result.stability.combined_utilization if result else None,
+               # G12 (BXV-1): the 10.8 / 11.8 items in one column (INCOMPLETE without a linked OOP result).
+               "OOP interaction (10.8 / 11.8) status": interaction_status(result) if result else None}
         for name in ("Axial compression", "Axial tension", "P-M", "Diagonal shear", "Sliding", "Stack-joint shear"):
             check = next((c for c in member.resistance_checks if c.check == name), None)
             row[f"{name} utilization"] = check.utilization if check else None
@@ -156,8 +174,10 @@ def outstanding_items(batch: BatchResult) -> list[dict[str, object]]:
 
     Same row shape as blocked_code_limits: one row per edition, check and
     status, with the IDs of the cases where the item is open. A review item is
-    open until confirmed; a diagnostic (e.g. a supplied OOP stability result
-    that fails, or the combined screen above 1.0) is open when it fails.
+    open until confirmed; a diagnostic is open when it fails. Since G12 (BXV-1)
+    the engine emits no diagnostic item: the out-of-plane items (OOP result
+    linked, stability, linear screen) are numeric and listed by
+    blocked_code_limits.
     """
     found: dict[tuple[str, str, str, str], list[str]] = {}
     for member in batch.results:

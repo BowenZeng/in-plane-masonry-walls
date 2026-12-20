@@ -273,6 +273,52 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(batch.results[0].additional_status, "OUTSTANDING")
         self.assertIsNone(batch.results[0].result.stability.combined_utilization)
 
+    def test_oop_items_are_code_limits_with_their_own_column(self):
+        """G12 (BXV-1; register I-38): the 10.8 / 11.8 items (S304-14 PDF p79, S304:24 PDF p94) reach the
+        blocked-code-limit list, which keeps the banner from reading green, and the case row's own column.
+
+        P 300 / M 300 / V 20 kN (Pf 300 >= Pd = 0.9 (150 + 102.98) = 227.68 kN). Mr(Pf) = 1353.07 kN-m (S304-14,
+        engine, unchanged by G12): P-M utilization 300 / 1353.07 = 0.2217. With a linked OOP utilization of 0.95
+        the linear screen (10.9.3 form; textbook Eq. 7.12) reads 0.2217 + 0.95 = 1.172 > 1: not shown, BLOCKED
+        (PR #1: a diagnostic no top-line status counted). S304:24 with a failed linked stability check: BLOCKED.
+        No linked result: INCOMPLETE. 0.10 with stability: PASS and no row."""
+        oop_items = set(reports.OOP_INTERACTION_CHECK_IDS)
+        case = replace(self.case, actions=lc.Action(300, 300, 20))
+
+        def oop_limits(batch):
+            titles = {"Concurrent minor-axis/OOP check supplied", "Weak-axis slenderness and stability",
+                      "Conservative major/minor interaction screen"}
+            return {(r["Edition"], r["Check"]): r["Status"] for r in reports.blocked_code_limits(batch)
+                    if r["Check"] in titles}
+
+        missing = lc.check_load_cases(self.wall, [case])
+        self.assertEqual(oop_limits(missing), {("S304-14", "Concurrent minor-axis/OOP check supplied"): "INCOMPLETE",
+                                               ("S304:24", "Concurrent minor-axis/OOP check supplied"): "INCOMPLETE"})
+        self.assertEqual({row["OOP interaction (10.8 / 11.8) status"] for row in reports.result_rows(missing)},
+                         {"INCOMPLETE"})
+        self.assertFalse([r for r in reports.outstanding_items(missing) if "OOP" in r["Check"]])
+        self.assertTrue(all(c.kind == "numeric" for m in missing.results for c in m.result.checks
+                            if c.check_id in oop_items))
+        supplement = lc.review_supplement(self.wall, case, lc.CaseSupplement(oop={
+            "S304-14": lc.LinkedOOP(.95, True), "S304:24": lc.LinkedOOP(.10, False)}))
+        failed = lc.check_load_cases(self.wall, [case], {"C1": supplement})
+        s14 = failed.results[0].result
+        self.assertAlmostEqual(s14.pm_utilization, 300 / 1353.0735, places=6)
+        self.assertAlmostEqual(s14.stability.combined_utilization, 1.1717, places=4)
+        screen = next(c for c in s14.checks if c.check_id == "ip.conservative_major_minor_interaction_screen")
+        self.assertIn("1.172 > 1.000: 10.8 (c) is not shown by the linear screen", screen.detail)
+        self.assertEqual(screen.clause, "7.8 / 10.8; 10.9.3 form")
+        self.assertEqual(oop_limits(failed), {("S304-14", "Conservative major/minor interaction screen"): "BLOCKED",
+                                              ("S304:24", "Weak-axis slenderness and stability"): "BLOCKED"})
+        self.assertEqual([row["OOP interaction (10.8 / 11.8) status"] for row in reports.result_rows(failed)],
+                         ["BLOCKED", "BLOCKED"])
+        self.assertTrue(failed.all_ip_pass)   # the IP resistance status stays the in-plane checks
+        passing = lc.review_supplement(self.wall, case, lc.CaseSupplement(oop={
+            "S304-14": lc.LinkedOOP(.10, True), "S304:24": lc.LinkedOOP(.10, True)}))
+        clear = lc.check_load_cases(self.wall, [case], {"C1": passing})
+        self.assertEqual(oop_limits(clear), {})
+        self.assertEqual({row["OOP interaction (10.8 / 11.8) status"] for row in reports.result_rows(clear)}, {"PASS"})
+
     def test_oop_is_specific_to_case_and_edition_and_stale_on_changed_actions(self):
         supplement = lc.review_supplement(self.wall, self.case, lc.CaseSupplement(oop={
             "S304-14": lc.LinkedOOP(.1, True), "S304:24": lc.LinkedOOP(.3, False)}))

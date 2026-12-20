@@ -569,7 +569,9 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertTrue((self.results()["Supplement review"] == "STALE").all())
         self.assertTrue(any("stale" in warning.value for warning in self.app.warning))
         checks = table(self.app, "Check", "Category", "Clause").set_index("Check")
-        self.assertEqual(checks.loc["Concurrent minor-axis/OOP check supplied", "Status"], "BLOCKED")
+        # G12 (BXV-1): a stale link leaves 10.8 / 11.8 not evaluated: an INCOMPLETE code limit (was a BLOCKED diagnostic).
+        self.assertEqual(checks.loc["Concurrent minor-axis/OOP check supplied", "Status"], "INCOMPLETE")
+        self.assertTrue((self.results()["OOP interaction (10.8 / 11.8) status"] == "INCOMPLETE").all())
 
     def test_reordering_and_mode_switching_retain_case_inputs(self):
         self.set_cases([case_row("A"), case_row("B")])
@@ -751,8 +753,9 @@ class StreamlitRegressionTests(unittest.TestCase):
 
     def test_success_only_without_a_blocked_code_limit(self):
         """F-126 / UI-7 / G9: every IP resistance passes, but the undeclared hazard, SFRS and role items block
-        the success message; once declared, the open review items and diagnostics still hold it back until
-        they are cleared, and a failed linked OOP stability result brings the warning back.
+        the success message; once declared, the missing OOP link (G12: a code limit), then the open review
+        items still hold it back until they are cleared, and a failed linked OOP stability result brings the
+        warning back.
 
         G10 (UI M-4): P 300 kN, so Pf >= Pd = 0.9 (150 + 102.98) = 227.68 kN (P 200 kN now leaves 'Case Pd
         above Pf' INCOMPLETE); M 50 / V 20 kN still pass every resistance check."""
@@ -776,25 +779,38 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertIn("Seismic hazard basis", next(w.value for w in self.app.warning if "Blocked code limits" in w.value))
         self.declare_seismic("Not part of the SFRS", hazard=0.20, category="SC2")
         self.assertFalse(self.hazard_banner())
+        # G12 (BXV-1): with no linked OOP result 10.8 / 11.8 is not evaluated: a blocked code limit (INCOMPLETE).
+        warning = next(w.value for w in self.app.warning if "Blocked code limits" in w.value)
+        self.assertNotIn("Seismic hazard basis", warning)
+        self.assertIn("Concurrent minor-axis/OOP check supplied (S304-14 7.8 / 10.8: INCOMPLETE, 1 case(s))", warning)
+        self.assertIn("Concurrent minor-axis/OOP check supplied (S304:24 8.8 / 11.8: INCOMPLETE, 1 case(s))", warning)
+        self.assertFalse(self.app.success)
+        self.save_oop_results()
         self.assertFalse([w.value for w in self.app.warning if "Blocked code limits" in w.value])
         warning = next(w.value for w in self.app.warning if "item(s) outstanding" in w.value)
         self.assertIn("IP resistance cases pass; ", warning)
         for title in ("A371 reinforcement clearance and placement", "Toothed joints in shear wall",
-                      "Wall-to-foundation connection", "Concurrent minor-axis/OOP check supplied"):
+                      "Wall-to-foundation connection"):
             self.assertIn(title, warning)
+        self.assertNotIn("OOP", warning)
         self.assertFalse(self.app.success)
-        self.clear_wall_items()
+        self.clear_wall_items()   # the wall changed: the saved OOP link is stale, 10.8 / 11.8 INCOMPLETE again
+        warning = next(w.value for w in self.app.warning if "Blocked code limits" in w.value)
+        self.assertIn("Concurrent minor-axis/OOP check supplied (S304-14 7.8 / 10.8: INCOMPLETE, 1 case(s))", warning)
+        self.assertNotIn("Outstanding review", warning)
         self.save_oop_results()
         self.assertEqual([s.value for s in self.app.success], ["All entered IP resistance cases pass."])
         self.assertTrue((self.results()["Additional checks"] == "CHECKS CLEAR (limited scope)").all())
-        # UI-7: a supplied OOP stability result that fails is a failed diagnostic: no green message.
+        self.assertTrue((self.results()["OOP interaction (10.8 / 11.8) status"] == "PASS").all())
+        # UI-7 / G12 (BXV-1): a supplied OOP stability result that fails is a failed code limit: no green message.
         for edition in ("S304-14", "S304:24"):
             control(self.app, "checkbox", f"{edition} OOP stability passes").set_value(False)
         control(self.app, "button", "Save and review case inputs").click()
         self.run_app()
         self.assertFalse(self.app.success)
-        warning = next(w.value for w in self.app.warning if "item(s) outstanding" in w.value)
+        warning = next(w.value for w in self.app.warning if "Blocked code limits" in w.value)
         self.assertIn("Weak-axis slenderness and stability (S304-14 7.8 / 10.8: BLOCKED, 1 case(s))", warning)
+        self.assertTrue((self.results()["OOP interaction (10.8 / 11.8) status"] == "BLOCKED").all())
 
     def test_sfrs_wall_never_reads_checks_clear(self):
         """G9 (ER-8): an SFRS wall of conventional construction is checked (16.5.2 / 17.5.2 spacing) and asks

@@ -51,6 +51,30 @@ statement, with a different integration method from production:
 Every reference case uses available_vertical_development = 5000 mm so that
 kdev = 1 (the engine's ld is not re-derived here). The single kdev < 1 case is
 compared only between production objects (biaxial uniaxial_ip vs engine Mr).
+
+G12 (BX-5, T-3, BXV-3), read from the clauses rather than the module:
+
+* Tied compression steel (S304-14 10.2.7 / 12.2.1, 10.4.2; S304:24 11.2.7 /
+  13.2.1, 11.4.2): ties of 3.65 mm or more at s <= min(16 db, 48 dt, t),
+  arrangement confirmed, not in mortar joints. A tied bar in compression
+  carries phi_s min(fy, Es eps) A less the grout it displaces, 0.85 phi_m
+  f'm,g A, while it lies inside the grout block; Pr,max = 0.80 [0.85 phi_m
+  f'm (Ae - Ast) + phi_s fy Ast]. With ties P(c) has small downward steps, so
+  the equilibrium depth need not be unique (BXV-3); the lambda tolerance
+  (1e-3) covers it.
+* Status gates re-derived from the clauses: unreinforced walls (Clause 7 / 8
+  block limits), the 10.6.1 / 11.6.1 width acting with each bar (4t / 6t,
+  unit length in stack pattern; the full-length model holds only for s <= 4t
+  / 6t and end distance <= s/2), squat walls hw/lw < 1 with a bar in tension
+  (10.2.1 / 10.2.8, 11.2.1 / 11.2.8; register I-40), and the minimum primary
+  moment Pf x 0.1t with declared secondary effects (10.7.2 / 11.7.2; register
+  I-39) for status "ok" (else "incomplete_demand", lambda still compared).
+* Clause anchors: a corner-triangle compression block (closed form, lambda =
+  1), the out-of-plane quadratic of the 3200 mm layout (48.394 / 41.956
+  kN-m) and the tied out-of-plane state at c = 150 mm (48.195 kN-m).
+* The 3200 mm layouts are 3200 mm high (hw/lw = 1, not squat), so their
+  in-plane limit is also compared with the engine; tied, Type N and 240 mm
+  walls and P up to 0.9 Pr,max are added.
 """
 
 from __future__ import annotations
@@ -74,8 +98,11 @@ ES = 200000.0
 EPS_MU = 0.003
 BLOCK = 0.85 * PHI_M
 BAR_AREAS_REF = {"10M": 100.0, "15M": 200.0, "20M": 300.0, "25M": 500.0}
+BAR_DIAMETERS_REF = {"10M": 11.3, "15M": 16.0, "20M": 19.5, "25M": 25.2}
 FULLY = "Fully grouted reinforced masonry"
 PARTIAL = "Partially grouted reinforced masonry"
+UNREINFORCED = "Unreinforced masonry"
+MINIMUM_ECCENTRICITY = 0.10  # 10.7.2 / 11.7.2: minimum primary moment Pf x 0.10 t
 
 # CSA Table 4, concrete block masonry, f'm in MPa, read from the supplied
 # editions. unit strength: (Type S ungrouted, Type S grouted/solid,
@@ -171,14 +198,31 @@ class Section:
         self.x_c = sum(a * (r[0] + r[1]) / 2 for a, r in zip(areas, regions)) / self.area
         self.y_c = t / 2
         self.p_full = sum(BLOCK * r[4] * a for a, r in zip(areas, regions))  # N
-        self.axial_cap = 0.8 * self.p_full / 1000.0
-        self.beta_min = min(beta_1_ref(r[4]) for r in regions)
         self.kdev, self.fy = float(kdev), float(wall.fy)
+        # Ties (S304-14 12.2.1 / S304:24 13.2.1): >= 3.65 mm at s <= min(16 db, 48 dt, t), arrangement
+        # confirmed; ties in mortar joints are not used by the reference walls.
+        if wall.ties_in_mortar_joints:
+            raise ValueError("reference walls do not place ties in mortar joints")
+        self.ties = bool(wall.compression_reinforcement_tied and wall.tie_arrangement_confirmed
+                         and wall.tie_diameter >= 3.65
+                         and wall.tie_spacing <= min(16.0 * BAR_DIAMETERS_REF[wall.bar_size],
+                                                     48.0 * wall.tie_diameter, t))
+        # Pr,max (10.4.1 / 10.4.2; 11.4.1 / 11.4.2): with ties 0.80 [0.85 phi_m f'm (Ae - Ast) + phi_s fy Ast].
+        steel_cap = self.ab.sum() * (PHI_S * self.fy - BLOCK * self.f_g) if self.ties else 0.0
+        self.axial_cap = 0.8 * (self.p_full + steel_cap) / 1000.0
+        self.beta_min = min(beta_1_ref(r[4]) for r in regions)
+        self.beta_grout = beta_1_ref(self.f_g)
 
     def steel(self, u, c):
+        """Signed bar forces, tension positive (N). Tied bars in compression carry phi_s min(fy, Es eps) A,
+        less the grout they displace (0.85 phi_m f'm,g A) while inside the grout block u <= beta_1,g c."""
         eps = EPS_MU * (u - c) / c
-        stress = np.where(eps > 0.0, np.minimum(self.kdev * self.fy, ES * eps), 0.0)
-        return PHI_S * self.ab * stress
+        tension = np.where(eps > 0.0, np.minimum(self.kdev * self.fy, ES * eps), 0.0) * PHI_S * self.ab
+        if not self.ties:
+            return tension
+        compression = np.where(eps < 0.0, np.minimum(self.fy, -ES * eps), 0.0) * PHI_S * self.ab
+        displaced = np.where((eps < 0.0) & (u <= self.beta_grout * c), BLOCK * self.f_g * self.ab, 0.0)
+        return tension - np.maximum(0.0, compression - displaced)
 
     # ---- closed-form rectangular blocks for theta = 0, pi, pi/2, -pi/2 ----
     def axis_resultant(self, axis, c):
@@ -345,8 +389,10 @@ class FiberGrid:
         return (np.abs(self.s.L * cos) + np.abs(self.s.t * sin)) / self.s.beta_min * 1.001 + 1.0
 
     def solve(self, thetas, p, bits=32):
-        """Vectorised equilibrium for many angles (the scan): bisection on c
-        (P is non-decreasing in c), linear blend of the final bracket."""
+        """Vectorised equilibrium for many angles (the scan): bisection on c, linear blend of the final
+        bracket. P rises with c for untied bars; with tied bars the displaced-grout deduction makes P step
+        down where a bar enters the block (BXV-3), so where several roots exist the bracket found is one of
+        them; the tied cases of run_extended_matrix agree with production at the P values used."""
         th = np.atleast_1d(np.asarray(thetas, dtype=float))
         cos, sin = np.cos(th)[:, None], np.sin(th)[:, None]
         lo = np.zeros_like(th)
@@ -577,14 +623,59 @@ def make_wall(edition, length, height, wall_type, end_distance, **extra):
     return WallInput(**data)
 
 
+TIES = dict(compression_reinforcement_tied=True, tie_arrangement_confirmed=True, tie_diameter=3.65, tie_spacing=150.0)
+# 240 mm unit, Type N mortar, 20 MPa units, 20M bars: face shells of the engine's reference table
+# (mortar-bedded 38.6 mm, S304:24 minimum 35.0 mm) declared as inputs.
+N240 = dict(thickness=240.0, mortar_type="Type N", nominal_unit_strength=20.0, bar_size="20M",
+            face_shell_thickness=38.6, minimum_face_shell_thickness=35.0, least_clear_cell_dimension=150.0)
+
 WALLS = {
     "F077-24": make_wall("S304:24", 3000, 3000, FULLY, 100),
     "F077-14": make_wall("S304-14", 3000, 3000, FULLY, 100),
-    "L3200-FG-24": make_wall("S304:24", 3200, 3000, FULLY, 200),
-    "L3200-FG-14": make_wall("S304-14", 3200, 3000, FULLY, 200),
-    "L3200-PG-24": make_wall("S304:24", 3200, 3000, PARTIAL, 200),
-    "L3200-PG-14": make_wall("S304-14", 3200, 3000, PARTIAL, 200),
+    # G12 (BX-1, BX-5): 3200 mm high, hw/lw = 1.0, so not squat (10.2.8 / 11.2.8 apply below 1.0).
+    "L3200-FG-24": make_wall("S304:24", 3200, 3200, FULLY, 200),
+    "L3200-FG-14": make_wall("S304-14", 3200, 3200, FULLY, 200),
+    "L3200-PG-24": make_wall("S304:24", 3200, 3200, PARTIAL, 200),
+    "L3200-PG-14": make_wall("S304-14", 3200, 3200, PARTIAL, 200),
+    # G12 (T-3, BX-5): tied compression steel, Type N with another thickness.
+    "F077T-24": make_wall("S304:24", 3000, 3000, FULLY, 100, **TIES),
+    "F077T-14": make_wall("S304-14", 3000, 3000, FULLY, 100, **TIES),
+    "PG3200T-24": make_wall("S304:24", 3200, 3200, PARTIAL, 200, **TIES),
+    "N240-24": make_wall("S304:24", 3200, 3200, PARTIAL, 200, **N240),
+    "N240-14": make_wall("S304-14", 3200, 3200, FULLY, 200, **N240),
 }
+
+
+def expected_gate(wall):
+    """G12: the unsupported status a wall must get, read from the clauses, or None.
+
+    Unreinforced: Clause 7 / 8 (S304-14 7.2.1-7.2.3, S304:24 8.2.1-8.2.3) limit
+    the block to e <= 0.33 of the section. Width acting with one bar in minor-axis
+    bending (S304-14 10.6.1, S304:24 11.6.1): lesser of the spacing and 4t / 6t
+    (running bond; S304:24 also stack pattern with bond beams at <= 1200 mm), or
+    the reinforced unit length (other stack pattern). The full-length section
+    model is that width only when the bands, centred on the bars, leave no gap.
+    """
+    if wall.wall_type == UNREINFORCED:
+        return "unsupported_unreinforced"
+    s14 = wall.edition == "S304-14"
+    stack = wall.bond_pattern == "Stack pattern"
+    beams = (wall.horizontal_reinforcement_type == "Bond beam bars" and wall.horizontal_reinforcement_area > 0.0
+             and wall.horizontal_reinforcement_spacing <= 1200.0)
+    if stack and (s14 or not beams):
+        return "unsupported_effective_width"
+    spacing = (wall.length - 2.0 * wall.end_bar_distance) / (wall.bar_count - 1)
+    width = min(spacing, (4.0 if s14 else 6.0) * wall.thickness)
+    if width < spacing - 1e-9 or wall.end_bar_distance > width / 2.0 + 1e-9:
+        return "unsupported_effective_width"
+    return None
+
+
+def expected_demand_status(wall, p, mf, secondary=True):
+    """10.7.2 / 11.7.2 minimum primary moment Pf x 0.1t and declared secondary effects (register I-39)."""
+    if (p > 0.0 and abs(mf[1]) < MINIMUM_ECCENTRICITY * wall.thickness * p / 1000.0 - 1e-9) or not secondary:
+        return "incomplete_demand"
+    return "ok"
 F077_MOMENTS = {"F077-24": (640.0, 20.25), "F077-14": (640.0, 24.30)}
 F077_PLANNING = {"F077-24": 0.98, "F077-14": 1.13}
 
@@ -650,12 +741,12 @@ class Validation:
         return self._record(group, case, quantity, actual, expected, None, "equal", None, actual == expected)
 
     # -- production / engine --
-    def production(self, wall_id, p, m_ip, m_oop, cover=None, samples=72, kdev_wall=None):
-        key = (wall_id, kdev_wall is not None, p, m_ip, m_oop, cover, samples)
+    def production(self, wall_id, p, m_ip, m_oop, cover=None, samples=72, kdev_wall=None, secondary=True):
+        key = (wall_id, kdev_wall is not None, p, m_ip, m_oop, cover, samples, secondary)
         if key not in self._production:
             wall = kdev_wall if kdev_wall is not None else WALLS[wall_id]
             self._production[key] = biaxial_resistance(wall, p, m_ip, m_oop, cover_to_bar_centre=cover,
-                                                       samples=samples)
+                                                       samples=samples, secondary_effects_included=secondary)
         return self._production[key]
 
     def engine_mr(self, wall, p):
@@ -672,7 +763,8 @@ class Validation:
         case = label or f"{wall_id} cover={'t/2' if cover is None else cover} P={p:.3f} M=({mf[0]:.4f},{mf[1]:.4f})"
         res = self.production(wall_id, p, mf[0], mf[1], cover)
         ref = self.ref.lam(wall_id, cover, p, mf)
-        self.equal(group, case, "status", res.status, "ok")
+        self.equal(group, case, "gate (clauses)", expected_gate(wall), None)
+        self.equal(group, case, "status", res.status, expected_demand_status(wall, p, mf))
         self.rel(group, case, "lambda", res.lam, ref["lam"], LAM_TOL,
                  fiber_levels=ref.get("levels"), reference_theta=ref.get("theta"), production_theta=res.theta,
                  reference_c=ref.get("c"), production_c=res.c,
@@ -699,10 +791,11 @@ class Validation:
         ip_ref = sec.uniaxial_ip(p, mf[0])
         oop_ref = sec.uniaxial_oop(p, mf[1])
         self.rel(group, case, "uniaxial_ip vs closed form", res.uniaxial_ip, ip_ref, IP_TOL)
-        if wall.height / wall.length >= 1.0:
-            engine = self.engine_mr(wall, p)
-            self.rel(group, case, "uniaxial_ip vs engine Mr", res.uniaxial_ip, engine, IP_TOL)
-            self.rel(group, case, "closed form vs engine Mr (reference)", ip_ref, engine, IP_TOL)
+        # G12: every matrix wall has hw/lw >= 1 (squat walls are refused, group "clause anchors").
+        self.equal(group, case, "not squat", wall.height / wall.length >= 1.0, True)
+        engine = self.engine_mr(wall, p)
+        self.rel(group, case, "uniaxial_ip vs engine Mr", res.uniaxial_ip, engine, IP_TOL)
+        self.rel(group, case, "closed form vs engine Mr (reference)", ip_ref, engine, IP_TOL)
         self.rel(group, case, "uniaxial_oop vs closed form", res.uniaxial_oop, oop_ref, OOP_TOL)
 
     # -- groups --
@@ -733,6 +826,121 @@ class Validation:
                     self.biaxial_case("3200 layout", wall_id, p, moment_pair(degrees))
                 for degrees in (0, 10, 45, 90, -10, -45, -90):
                     self.biaxial_case("3200 layout cover 70", wall_id, p, moment_pair(degrees), cover=70.0)
+
+    def run_extended_matrix(self):
+        """G12 (T-3, BX-5): tied compression steel, Type N, a 240 mm wall and P up to 0.9 Pr,max."""
+        for wall_id in ("F077T-24", "F077T-14", "PG3200T-24", "N240-24", "N240-14"):
+            cap = self.ref.section(wall_id).axial_cap
+            for p in (0.3 * cap, 0.9 * cap):
+                for degrees in (0, 45, 85, 90):
+                    self.biaxial_case("tied / Type N / 240", wall_id, p, moment_pair(degrees))
+
+    def run_clause_anchors(self):
+        """G12 (BX-1, BX-2, BX-3, BX-5, BXV-2, T-3): hand anchors from the clauses and the status gates."""
+        group = "clause anchors"
+        # (a) Corner-triangle block (10.2 / 11.2: eps 0.003, 0.85 phi_m f'm over beta_1 c, untied bars).
+        # theta = 85 deg, c = 200 mm, a = 160 mm: legs a / cos = 1835.79 mm along x, a / sin = 160.61 mm
+        # through t, both inside the 3000 x 190 section, so the block is the triangle at the corner (0, 0).
+        for wall_id in ("F077-24", "F077-14"):
+            sec = self.ref.section(wall_id)
+            theta, c = math.radians(85.0), 200.0
+            a = beta_1_ref(sec.f_g) * c
+            lx, ly = a / math.cos(theta), a / math.sin(theta)
+            assert lx < sec.L and ly < sec.t
+            force = BLOCK * sec.f_g * 0.5 * lx * ly
+            u = sec.xb * math.cos(theta) + sec.yb * math.sin(theta)
+            bars = sec.steel(u, c)
+            p = (force - bars.sum()) / 1e3
+            m_ip = (force * (sec.x_c - lx / 3.0) - (bars * (sec.x_c - sec.xb)).sum()) / 1e6
+            m_oop = (force * (sec.y_c - ly / 3.0) - (bars * (sec.y_c - sec.yb)).sum()) / 1e6
+            res = self.production(wall_id, p, m_ip, m_oop)
+            case = f"{wall_id} corner triangle theta=85 c=200: P={p:.4f} M=({m_ip:.4f},{m_oop:.4f})"
+            self.equal(group, case, "status", res.status, expected_demand_status(WALLS[wall_id], p, (m_ip, m_oop)))
+            self.rel(group, case, "lambda = 1", res.lam, 1.0, 1e-9)
+            self.rel(group, case, "theta", res.theta, theta, 1e-9)
+            self.rel(group, case, "c", res.c, c, 1e-9)
+            self.equal(group, case, "tension bars", res.tension_bars, int((u > c).sum()))
+        # (b) Out-of-plane quadratic of the 3200 x 190 layout, P 128 kN, bars at t/2 elastic:
+        # 0.85 phi_m f'm L beta_1 c^2 + (n phi_s A Es 0.003 - P) c - n phi_s A Es 0.003 d = 0.
+        for wall_id, hand in (("L3200-FG-24", 48.394), ("L3200-FG-14", 41.956)):
+            sec = self.ref.section(wall_id)
+            k_m = BLOCK * sec.f_g * sec.L * beta_1_ref(sec.f_g)
+            k_s = PHI_S * sec.ab.sum() * ES * EPS_MU
+            d = sec.t - sec.cover
+            c = (-(k_s - 128e3) + math.sqrt((k_s - 128e3) ** 2 + 4.0 * k_m * k_s * d)) / (2.0 * k_m)
+            assert ES * EPS_MU * (d - c) / c <= sec.fy
+            closed = k_m * c * (sec.y_c - beta_1_ref(sec.f_g) * c / 2.0) / 1e6
+            res = self.production(wall_id, 128.0, 0.0, 30.0)
+            case = f"{wall_id} out-of-plane quadratic P=128"
+            self.rel(group, case, "closed form vs hand", closed, hand, 2e-5)
+            self.rel(group, case, "uniaxial_oop vs closed form", res.uniaxial_oop, closed, OOP_TOL)
+        # (c) Tied out-of-plane state, S304-14 F-077 with ties (f'm,g 7.5), c = 150 mm, a = 120 mm > d = 95:
+        # C = 0.51 x 7.5 x 3000 x 120 = 1377.0 kN; bars 8 x 0.85 x 200 x 600 x 55 / 150 = 299.2 kN less
+        # 8 x 0.51 x 7.5 x 200 = 6.12 kN displaced grout; P = 1670.08 kN; M = 1377.0 x (95 - 60) = 48.195 kN-m.
+        sec = self.ref.section("F077T-14")
+        state = sec.axis_resultant((1, 1), 150.0)
+        res = self.production("F077T-14", 1670.08, 0.0, 40.0)
+        case = "F077T-14 tied out-of-plane c=150"
+        self.equal(group, case, "ties qualify (12.2.1)", sec.ties, True)
+        self.rel(group, case, "closed-form P vs hand", state[0], 1670.08, 1e-9)
+        self.rel(group, case, "closed-form M vs hand", state[2], 48.195, 1e-9)
+        self.rel(group, case, "uniaxial_oop vs hand", res.uniaxial_oop, 48.195, OOP_TOL)
+        # (d) Gates that refuse the wall (lambda None).
+        squat = {ed: make_wall(ed, 3000, 2000, FULLY, 100) for ed in ("S304:24", "S304-14")}
+        gates = [
+            ("squat 3000 x 2000, P 120, (640, 20.25)", squat["S304:24"], 120.0, (640.0, 20.25), "unsupported_squat"),
+            ("squat 3000 x 2000, P 120, (640, 24.30)", squat["S304-14"], 120.0, (640.0, 24.30), "unsupported_squat"),
+            ("5000 x 190, 6-20M at 960 > 4t = 760", make_wall("S304-14", 5000, 5000, FULLY, 100, bar_size="20M",
+                                                              bar_count=6, nominal_unit_strength=20.0),
+             300.0, (500.0, 40.0), "unsupported_effective_width"),
+            ("3000 x 190, e = 200 > s/2 = 185.7", make_wall("S304:24", 3000, 3000, FULLY, 200),
+             120.0, (300.0, 20.0), "unsupported_effective_width"),
+            ("stack pattern, no bond beams", make_wall("S304:24", 3000, 3000, FULLY, 100, bond_pattern="Stack pattern"),
+             120.0, (300.0, 20.0), "unsupported_effective_width"),
+            ("unreinforced hollow 3000 x 3000", WallInput(edition="S304-14", wall_type=UNREINFORCED, length=3000.0,
+                                                          height=3000.0, face_shell_thickness=36.2),
+             200.0, (100.0, 2.0), "unsupported_unreinforced"),
+        ]
+        for label, wall, p, mf, status in gates:
+            res = biaxial_resistance(wall, p, mf[0], mf[1], secondary_effects_included=True)
+            if status == "unsupported_squat":
+                sec = Section(wall)
+                c_ip = sec.axis_solution((0, 1), p)["c"]
+                self.equal(group, label, "reference: hw/lw < 1 with a bar in tension in plane",
+                           wall.height / wall.length < 1.0 and bool((sec.xb > c_ip).any()), True)
+            else:
+                self.equal(group, label, "gate (clauses)", expected_gate(wall), status)
+            self.equal(group, label, "status", res.status, status)
+            self.equal(group, label, "lambda is None", res.lam is None, True)
+        # (e) Gates that do not refuse: a squat wall at high P whose bars are all in compression under a
+        # pure out-of-plane moment, S304:24 6-20M at 960 <= 6t = 1140, S304:24 stack pattern with bond
+        # beams at 1200, and the demand rule (secondary effects not declared).
+        wall = squat["S304-14"]
+        sec = Section(wall)
+        oop = sec.axis_solution((1, 1), 1000.0)
+        res = biaxial_resistance(wall, 1000.0, 0.0, 24.0, secondary_effects_included=True)
+        case = "squat 3000 x 2000 S304-14, P 1000, (0, 24)"
+        self.equal(group, case, "reference: no bar in tension (c > d)", oop["c"] > sec.t - sec.cover, True)
+        self.equal(group, case, "status", res.status, "ok")
+        self.rel(group, case, "lambda", res.lam, abs(oop["moop"]) / 24.0, OOP_TOL)
+        self.equal(group, case, "uniaxial_ip None (squat, bars in tension in plane)", res.uniaxial_ip, None)
+        for label, wall in (("S304:24 6-20M at 960", make_wall("S304:24", 5000, 5000, FULLY, 100, bar_size="20M",
+                                                                bar_count=6, nominal_unit_strength=20.0)),
+                            ("S304:24 stack pattern, 15M bond beams at 1200",
+                             make_wall("S304:24", 3000, 3000, FULLY, 100, bond_pattern="Stack pattern",
+                                       horizontal_reinforcement_type="Bond beam bars", horizontal_bar_size="15M",
+                                       horizontal_reinforcement_area=200.0,
+                                       horizontal_reinforcement_spacing=1200.0))):
+            sec = Section(wall)
+            res = biaxial_resistance(wall, 300.0, 0.0, 30.0, secondary_effects_included=True)
+            self.equal(group, label, "gate (clauses)", expected_gate(wall), None)
+            self.equal(group, label, "status", res.status, "ok")
+            self.rel(group, label, "lambda", res.lam, sec.uniaxial_oop(300.0, 1) / 30.0, OOP_TOL)
+        res = self.production("F077-24", 120.0, 640.0, 20.25, secondary=False)
+        case = "F077-24 F-077 P=120, secondary effects not declared"
+        self.equal(group, case, "status", res.status, expected_demand_status(WALLS["F077-24"], 120.0,
+                                                                            (640.0, 20.25), secondary=False))
+        self.equal(group, case, "lambda still computed", res.lam is not None, True)
 
     def run_identities(self):
         group = "identity (production only)"
@@ -853,6 +1061,8 @@ def run_validation():
     f077 = v.run_f077_case()
     v.run_f077_matrix()
     v.run_layout_matrix()
+    v.run_extended_matrix()
+    v.run_clause_anchors()
     v.run_identities()
     v.run_status_cases()
     v.run_self_checks()

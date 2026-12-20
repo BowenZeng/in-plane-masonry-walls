@@ -223,8 +223,11 @@ declaration is missing). Earthquake and Enabled cells accept true/false, 1/0,
 or blank; other text makes the row INVALID. “All entered IP resistance cases
 pass” requires every enabled case and edition to pass the implemented resistance
 checks with no blocked code limit and no outstanding review or diagnostic item;
-it is not a wall-level CSA compliance certificate. The existing additive IP/OOP utilization remains a
-separately labelled rational interaction screen.
+it is not a wall-level CSA compliance certificate. The additive IP/OOP utilization is the app's
+S304-14 10.8 / S304:24 11.8 check (the linear form of 10.9.3 / 11.9.3, textbook Eq. 7.12): a case
+without a linked OOP result is INCOMPLETE, and a failed linked stability result or a sum above 1 (not
+shown by the screen) is a blocked code limit; the column "OOP interaction (10.8 / 11.8) status" shows it
+per case and edition.
 
 The governing table identifies maximum utilization and all tied case IDs for each
 check and edition. Undefined or unevaluated cases appear in the unranked column
