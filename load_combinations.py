@@ -33,8 +33,11 @@ SELF_WEIGHT_INCLUDED = "Already included in D"
 DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is not added"
 # Bumped whenever a calculation rule changes, so reviewed case supplements go
 # stale. 2026-12 G1: S304:24 8.10.2.3 June 2025 errata (vm with sqrt(f'm)) and
-# WallInput.apply_proposed_8_10_2_3_correction removed (register I-5).
-CALCULATION_SEMANTICS = "IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); audit port 2026-12 G1 (S304:24 8.10.2.3 errata)"
+# WallInput.apply_proposed_8_10_2_3_correction removed (register I-5). G2:
+# squat walls, S304:24 11.2.8 dew at the area centroid of the bars in tension
+# (ND-1) and no a >= d cut-off (ND-4) (register I-10).
+CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); audit port 2026-12 G1 (S304:24 8.10.2.3 errata); "
+                         "G2 (squat dew at the tension-steel centroid; no a >= d cut-off)")
 
 
 @dataclass(frozen=True)

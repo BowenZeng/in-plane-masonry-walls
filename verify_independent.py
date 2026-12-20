@@ -14,8 +14,11 @@ matrix the tension in Pf is taken as the lateral uplift, N_lat = min(0, Pf). The
 reference forms that Pd itself and the engine receives it as the case Pd.
 
 WP-readings: no eccentricity cap on the reinforced section (F-063); the squat
-reduced-arm model is undefined where its moment is negative or a = beta1 c >= d
-(F-058, register I-10), and both sides then report no Mr; eps_x is doubled
+reduced-arm model puts every bar in tension at d; S304:24 11.2.8 (PDF p88) also
+limits d to the centroid of the steel in tension, here the mean position of the
+equal 15M bars in tension (ND-1); the model is undefined only where its moment
+is negative (F-058, register I-10), and both sides then report no Mr; a = beta1 c
+>= d is not a limit (ND-4: neither 10.2.8 nor 11.2.8 limits the block); eps_x is doubled
 under axial tension only when Mf <= |Pf| e_t, e_t = sum x (x - lw/2) / sum x
 (F-065, register I-7); the bond-beam courses (25 declared 200 mm courses per
 5000 mm of height) add (1 - s_f)(1 - glf) grout to the partially grouted
@@ -94,13 +97,12 @@ def reference(wall):
         if height < length and tensile_forces:
             reduced_depth = min(0.67 * length, 0.7 * height)
             if wall.edition == "S304:24":
-                # Force-weighted tension resultant (F-068).
-                reduced_depth = min(reduced_depth, sum(x * t for x, t in tensile_forces) / sum(t for _, t in tensile_forces))
+                # 11.2.8 dew: centroid of the (equal-area) bars in tension (ND-1).
+                reduced_depth = min(reduced_depth, sum(x for x, _ in tensile_forces) / len(tensile_forces))
             reduction = sum(tension * (x - reduced_depth) for x, tension in tensile_forces)
             # Deep-section model outside its range (F-058): negative reduced-arm
-            # moment, or the stress block reaching the tension resultant.
-            block = max(0.8 - 0.01 * max(0, f - 20) for _, _, _, f in segments) * depth
-            if m - reduction < 0 or block >= reduced_depth:
+            # moment only; the stress block may reach d (ND-4).
+            if m - reduction < 0:
                 valid = False
             m -= max(0, reduction)
         return p / 1000, max(0, m) / 1e6, valid

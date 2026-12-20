@@ -121,9 +121,13 @@ INTERPRETATIONS = {
                      "discrete segments (Table 4 Note 3 second option); the smeared value is reported beside it",
                      "P", "none", "F-071"),
     "I-10": _register("Squat-wall deep-section model (10.2.8 / 11.2.8)",
-                      "plane-section bar forces with the resultant at d (force-weighted tension centroid in S304:24)",
-                      "P", "P-M UNSUPPORTED when the reduced-arm moment is negative or a >= d",
-                      "F-055, F-058, F-068"),
+                      "plane-section bar forces, every bar in tension acting at d (textbook Example 7.1(d)); "
+                      "S304-14 d = min(0.67 lw, 0.7 hw) (10.2.8, PDF p74); S304:24 dew = least of 0.67 lw, 0.7 hw "
+                      "and the area centroid of the bars in tension (11.2.8, PDF p88; dew, 3.2, PDF p35), which "
+                      "replaces the force-weighted centroid of F-068 (ND-1)",
+                      "P", "P-M UNSUPPORTED when the reduced-arm moment is negative; a = beta1 c >= d is noted, "
+                      "not blocked, since neither clause limits the compression block (ND-4)",
+                      "F-055, F-058, F-068, ND-1, ND-4"),
     "I-12": _register("dcs reading",
                       "S304:24 outside masonry surface (t/2 for a centred bar, the wall end for vertical bars, 2s/3); "
                       "S304-14 'closest masonry surface' = min(least clear cell / 2, t/2, end_bar_distance); "
@@ -416,7 +420,8 @@ class InteractionPoint:
     # (10.2.8 / 11.2.8) and the unclipped reduced-arm moment in kN-m.
     reduced_depth: float | None = None
     reduced_moment: float | None = None
-    note: str = ""  # why the point is invalid
+    # Why the point is invalid; on a valid squat point, the a >= d remark (ND-4).
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -544,8 +549,8 @@ class WallResult:
     alternate_curve_method: str | None = None
     pd_basis: str = ""
     # "ok"; "outside_axial_range" (Pf beyond Pr,max or Tr); or
-    # "deep_section_model_outside_range" (squat reduced-arm moment negative or
-    # a >= d, register I-10).
+    # "deep_section_model_outside_range" (squat reduced-arm moment negative,
+    # register I-10).
     moment_resistance_reason: str = "ok"
     # Development factor kdev = min(1, available / ld) of the vertical bars
     # (register I-13); bond-beam course grout included in self_weight (F-042).
@@ -1484,9 +1489,10 @@ def section_point_at_c(
     """Return the strain-compatible strong-axis resistance at one neutral axis.
 
     Tension bars are stressed to at most kdev fy (register I-13, F-047). For
-    squat walls the tension resultant is moved to d (10.2.8 / 11.2.8, the
-    engine's deep-section reading, register I-10); the point is flagged
-    invalid when that reduced-arm moment is negative or a = beta1 c >= d.
+    squat walls every bar in tension acts at d (10.2.8 / 11.2.8, textbook
+    Example 7.1(d), register I-10); S304:24 also limits d to the area centroid
+    of the bars in tension (ND-1). The point is flagged invalid when that
+    reduced-arm moment is negative; a = beta1 c >= d is only noted (ND-4).
     No eccentricity cap applies to reinforced sections (F-063).
     """
 
@@ -1533,9 +1539,13 @@ def section_point_at_c(
     design_depth: float | None = None
     if squat:
         design_depth = min(0.67 * wall.length, 0.70 * wall.height)
-        if wall.edition == "S304:24" and sum(t for _, t in tension) > 0.0:
-            # Force-weighted resultant of the tension bars (F-068; register I-10).
-            tensile_centroid = sum(x * t for x, t in tension) / sum(t for _, t in tension)
+        if wall.edition == "S304:24":
+            # S304:24 11.2.8 (PDF p88) and the dew symbol (3.2, PDF p35): the third limit is the
+            # distance to the centroid of the reinforcing steel in tension, an area centroid
+            # sum(As x) / sum(As). Every vertical bar has the size bar_size, so it is the mean
+            # position of the bars in tension (ND-1; replaces the force-weighted resultant of
+            # F-068, register I-10).
+            tensile_centroid = sum(bar_area * x for x, _ in tension) / (bar_area * len(tension))
             design_depth = min(design_depth, tensile_centroid)
 
     tension_force = 0.0
@@ -1562,8 +1572,10 @@ def section_point_at_c(
             note = (f"reduced-arm moment {reduced_moment / 1.0e6:.2f} kN-m < 0 with the tension resultant at "
                     f"d = {design_depth:.0f} mm")
         elif block >= design_depth:
-            valid = False
-            note = f"compression block a = beta1 c = {block:.1f} mm >= d = {design_depth:.0f} mm"
+            # S304-14 10.2.8 (PDF p74) and S304:24 11.2.8 (PDF p88) cap the effective depth only;
+            # neither limits the compression block, so the point stays valid and is noted (ND-4).
+            note = (f"compression block a = beta1 c = {block:.1f} mm >= d = {design_depth:.0f} mm; the clause "
+                    "sets no limit on a, so the reduced-arm moment from equilibrium is used")
     return InteractionPoint(
         p=axial_force / 1000.0,
         m=max(moment_nmm, 0.0) / 1_000_000.0,
@@ -2155,13 +2167,18 @@ class _Flexure:
 def _squat_text(wall: WallInput, point: InteractionPoint | None) -> str:
     clause = _edition_clause(wall, "10.2.8", "11.2.8")
     d067, d07 = 0.67 * wall.length, 0.70 * wall.height
-    centroid = ", force-weighted tension centroid" if wall.edition == "S304:24" else ""
+    # S304:24 11.2.8 (PDF p88): dew is also limited to the centroid of the steel in tension (ND-1).
+    centroid = ", centroid of the bars in tension" if wall.edition == "S304:24" else ""
+    reading = "every bar in tension acts at d (textbook Example 7.1(d) reading, register I-10)"
     if point is None or point.reduced_depth is None:
         return (f"Squat wall (hw/lw < 1), deep-section model ({clause}): no bar in tension at this Pf, so the "
-                f"plane-section moment applies; d = min(0.67 lw = {d067:.0f}, 0.7 hw = {d07:.0f}{centroid}) - engine "
-                "reading, not confirmed (register I-10).")
-    return (f"Deep-section model ({clause}): tension resultant at d = {point.reduced_depth:.0f} mm = min(0.67 lw = "
-            f"{d067:.0f}, 0.7 hw = {d07:.0f}{centroid}) - engine reading, not confirmed (register I-10).")
+                f"plane-section moment applies; d = min(0.67 lw = {d067:.0f}, 0.7 hw = {d07:.0f}{centroid}); "
+                f"{reading}.")
+    text = (f"Deep-section model ({clause}): tension resultant at d = {point.reduced_depth:.0f} mm = min(0.67 lw = "
+            f"{d067:.0f}, 0.7 hw = {d07:.0f}{centroid}); {reading}.")
+    if point.valid and point.note:
+        text += f" Note: {point.note} (ND-4)."
+    return text
 
 
 def _seismic_gate_active(wall: WallInput) -> bool:
