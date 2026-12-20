@@ -46,7 +46,7 @@ class HorizontalSpacingHeightLimitTests(unittest.TestCase):
         # required for in-plane shear and the spacing rule applies in full.
         common = dict(length=6000.0, height=3000.0, factored_shear=600.0, horizontal_reinforcement_type="Bond beam bars",
                       horizontal_reinforcement_area=200.0, horizontal_reinforcement_spacing=2000.0,
-                      horizontal_anchorage_confirmed=True, horizontal_continuity_confirmed=True)
+                      bond_beam_anchorage="mechanical", bars_per_bond_beam=2, horizontal_continuity_confirmed=True)
         s14 = engine.calculate_wall(wall(edition="S304-14", **common))
         s24 = engine.calculate_wall(wall(edition="S304:24", **common))
         self.assertTrue(s14.shear.horizontal_steel_required)

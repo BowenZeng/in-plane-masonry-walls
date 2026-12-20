@@ -67,7 +67,7 @@ class AuditRegressions(unittest.TestCase):
 
     def test_nominal_diameter_and_uncredited_transverse_steel_in_development(self):
         plain = calculate_wall(WallInput())
-        transverse = calculate_wall(WallInput(horizontal_reinforcement_type="Bond beam bars", horizontal_reinforcement_area=200.0, horizontal_anchorage_confirmed=True))
+        transverse = calculate_wall(WallInput(horizontal_reinforcement_type="Bond beam bars", horizontal_reinforcement_area=200.0))
         expected = 1.15 * 0.8 * 400 * 200 / (2.5 * 16.0 * math.sqrt(20.0))
         self.assertAlmostEqual(plain.detailing.vertical_development_required, expected)
         self.assertEqual(transverse.detailing.vertical_development_required, plain.detailing.vertical_development_required)
@@ -121,14 +121,14 @@ class AuditRegressions(unittest.TestCase):
             self.assertEqual(no_dowels.sliding.resistance, 0.0)
 
     def test_squat_cap_requires_full_length_load_distribution(self):
-        base = WallInput(height=2500.0, horizontal_reinforcement_type="Bond beam bars", horizontal_reinforcement_area=200.0, horizontal_anchorage_confirmed=True, horizontal_continuity_confirmed=True)
+        base = WallInput(height=2500.0, horizontal_reinforcement_type="Bond beam bars", horizontal_reinforcement_area=200.0, horizontal_continuity_confirmed=True)
         regular = calculate_wall(base)
         confirmed = calculate_wall(replace(base, squat_shear_distribution_confirmed=True))
         self.assertAlmostEqual(confirmed.shear.maximum_resistance / regular.shear.maximum_resistance, 1.5)
 
     def test_stack_spacing_and_missing_joint_actions_are_blocked(self):
         for kind, spacing in (("Bond beam bars", 1000.0), ("Joint reinforcement", 500.0)):
-            result = calculate_wall(WallInput(bond_pattern="Stack pattern", horizontal_reinforcement_type=kind, horizontal_reinforcement_area=200.0, horizontal_reinforcement_spacing=spacing, horizontal_anchorage_confirmed=True, horizontal_continuity_confirmed=True))
+            result = calculate_wall(WallInput(bond_pattern="Stack pattern", horizontal_reinforcement_type=kind, horizontal_reinforcement_area=200.0, horizontal_reinforcement_spacing=spacing, horizontal_continuity_confirmed=True))
             checks = {c.title: c.level for c in result.checks}
             self.assertEqual(checks["Stack-pattern head-joint reinforcement"], "blocked")
             self.assertEqual(checks["Stack-pattern vertical joint shear"], "blocked")

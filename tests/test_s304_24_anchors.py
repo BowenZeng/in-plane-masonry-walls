@@ -29,7 +29,7 @@ def wall(**overrides) -> WallInput:
         unit_geometry_confirmed=True,
         available_vertical_development=3000.0,
         available_horizontal_development=3000.0,
-        horizontal_anchorage_confirmed=True,
+        bond_beam_anchorage="mechanical",
         horizontal_continuity_confirmed=True,
     )
     values.update(overrides)

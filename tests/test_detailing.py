@@ -104,7 +104,7 @@ class DcsFromOutsideSurface(unittest.TestCase):
             result = calculate_wall(build(
                 edition=edition, horizontal_reinforcement_type="Bond beam bars", horizontal_bar_size="25M",
                 horizontal_reinforcement_area=500.0, horizontal_reinforcement_spacing=600.0,
-                horizontal_anchorage_confirmed=True, horizontal_continuity_confirmed=True))
+                bond_beam_anchorage="mechanical", bars_per_bond_beam=1, horizontal_continuity_confirmed=True))
             self.assertAlmostEqual(result.detailing.horizontal_development_required, expected, places=2)
 
     def test_unreinforced_dowel_25m(self):
@@ -120,7 +120,7 @@ def bond_beam(edition="S304-14", **changes):
     """One 15M per bond beam at s = 200 mm, mechanical end anchorage, continuous, k1 = 1.0 declared."""
     values = dict(edition=edition, horizontal_reinforcement_type="Bond beam bars", horizontal_bar_size="15M",
                   horizontal_reinforcement_area=200.0, horizontal_reinforcement_spacing=200.0,
-                  horizontal_anchorage_confirmed=True, horizontal_continuity_confirmed=True)
+                  bond_beam_anchorage="mechanical", bars_per_bond_beam=1, horizontal_continuity_confirmed=True)
     values.update(changes)
     return build(**values)
 
@@ -622,7 +622,7 @@ def cut(edition="S304-14", **changes):
 
 
 BOND_BEAM_15M = dict(horizontal_reinforcement_type="Bond beam bars", horizontal_bar_size="15M",
-                     horizontal_reinforcement_area=200.0, horizontal_anchorage_confirmed=True,
+                     horizontal_reinforcement_area=200.0, bond_beam_anchorage="mechanical",
                      horizontal_continuity_confirmed=True)
 CUT_OFF_IDS = ("ip.continuing_bar_embedment", "ip.bar_cutoff_in_tension_zone")
 

@@ -366,11 +366,6 @@ class WallInput:
     horizontal_reinforcement_area: float = 0.0
     horizontal_reinforcement_spacing: float = 200.0
     horizontal_fy: float = 400.0
-    # Former joint-reinforcement anchorage tick. Not read since G5 (ERV-1):
-    # joint wire needs no end anchorage (S304-14 10.15.3 / S304:24 11.15.3);
-    # bond-beam bars use the declared bond_beam_anchorage (F-080). Kept so
-    # saved inputs and case records still load.
-    horizontal_anchorage_confirmed: bool = False
     horizontal_continuity_confirmed: bool = False
     # Bar-location factor k1 of the bond-beam bars (12.4.2.5(a) / 13.4.2.5 a)):
     # True = more than 300 mm of fresh grout below (1.3); False = 300 mm or less

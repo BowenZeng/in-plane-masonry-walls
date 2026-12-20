@@ -606,7 +606,6 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
             horizontal_bar_size="15M",
             horizontal_reinforcement_area=200.0,
             horizontal_reinforcement_spacing=800.0,
-            horizontal_anchorage_confirmed=True,
             horizontal_continuity_confirmed=True,
             available_horizontal_development=2000.0,
             bond_beam_anchorage="mechanical",
@@ -627,7 +626,6 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
                         replace(
                             wire,
                             edition=edition,
-                            horizontal_anchorage_confirmed=confirmed,
                             horizontal_continuity_confirmed=confirmed,
                         )
                     )
@@ -738,7 +736,6 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
             horizontal_bar_size="15M",
             horizontal_reinforcement_area=200.0,
             horizontal_reinforcement_spacing=800.0,
-            horizontal_anchorage_confirmed=True,
             horizontal_continuity_confirmed=True,
             bond_beam_anchorage="mechanical",
             stack_joint_area=800.0,

@@ -206,7 +206,7 @@ def main():
             minimum_face_shell_thickness={140: 25, 190: 30, 240: 35, 290: 35}[thickness],
             least_clear_cell_dimension=min(100.0, thickness - 2 * {140: 26, 190: 36.2, 240: 38.6, 290: 41.4}[thickness]),
             height=(3000, 5000, 7500, 5000)[load_index], bar_count=5 if reinforced else 0,
-            horizontal_bar_size="15M", horizontal_anchorage_confirmed=True, horizontal_continuity_confirmed=True,
+            horizontal_bar_size="15M", horizontal_continuity_confirmed=True,
             bond_beam_anchorage="standard_hook",  # F-080: hook-anchored 15M bond-beam bars
             bond_beam_levels_above_section=int((3000, 5000, 7500, 5000)[load_index] // 200),
             bond_beam_course_height=200.0,  # F-042: declared courses above the base section

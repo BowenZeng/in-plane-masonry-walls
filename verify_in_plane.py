@@ -21,7 +21,6 @@ def complete_wall(**changes: object) -> WallInput:
         horizontal_bar_size="15M",
         horizontal_reinforcement_area=200.0,
         horizontal_reinforcement_spacing=200.0,
-        horizontal_anchorage_confirmed=True,
         horizontal_continuity_confirmed=True,
         bond_beam_anchorage="standard_hook",  # F-080: declared end anchorage of the 15M bond-beam bars
         unit_geometry_confirmed=True,

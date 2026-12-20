@@ -306,7 +306,6 @@ class InPlaneEngineTests(unittest.TestCase):
                 horizontal_reinforcement_type="Bond beam bars",
                 horizontal_reinforcement_area=200.0,
                 horizontal_reinforcement_spacing=200.0,
-                horizontal_anchorage_confirmed=False,
                 # F-074: two 10M bars per level (Av 200 > Ab 100) at a declared
                 # 40 mm clear spacing inside the bond beam.
                 bars_per_bond_beam=2,
@@ -378,7 +377,6 @@ class InPlaneEngineTests(unittest.TestCase):
                 horizontal_reinforcement_type="Joint reinforcement",
                 horizontal_reinforcement_area=21.0,
                 horizontal_reinforcement_spacing=800.0,
-                horizontal_anchorage_confirmed=True,
                 horizontal_continuity_confirmed=True,
                 joint_wire_diameter=5.5,
                 mortar_joint_thickness=10.0,

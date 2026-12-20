@@ -2,7 +2,7 @@
 
 The audit tests were written for an engine with input defaults that PR #1 removed
 (least clear cell 100 mm, face shells 36.2 mm, coarse grout, a 1200 mm lap, a Pd
-fallback, a single anchorage tick). PR #1 asks for those as declarations. This
+fallback). PR #1 asks for those as declarations. This
 fixture declares them the way the audit's hand values assume, so the expected
 numbers in the ported tests stay as worked from the clauses:
 
@@ -17,12 +17,13 @@ numbers in the ported tests stay as worked from the clauses:
 - Pd: when a test gives none, the case Pd 0.9 (D + self-weight) with its basis,
   the audit engine's dead-load rule (D = unfactored_dead_load_above, 150 kN);
 - not part of the SFRS (sfrs_wall False) as a loadbearing shear wall, so the
-  Clause 16 / 17 gate does not mask the checks the tests read;
-- bond beams whose end anchorage the audit test confirmed
-  (horizontal_anchorage_confirmed) are declared 'mechanical' (fy developed for
-  any size, F-080), with bars_per_bond_beam from the area when it is a whole
-  number of bars. Two or more bars per beam need their clear spacing declared
-  by the test itself.
+  Clause 16 / 17 gate does not mask the checks the tests read.
+
+Bond-beam end anchorage is not added here: a test that needs it declares
+bond_beam_anchorage (and bars_per_bond_beam / their clear spacing) itself. The
+audit's single anchorage tick, which this fixture used to turn into
+'mechanical', is gone (WallInput.horizontal_anchorage_confirmed removed in the
+G5 review).
 
 Any of these can be overridden by passing the field explicitly.
 """
@@ -54,13 +55,6 @@ def WallInput(**values):  # noqa: N802 - fixture with the engine's signature
     values.setdefault("provided_lap_length", 1200.0)
     values.setdefault("sfrs_wall", False)
     values.setdefault("wall_role", "loadbearing_shear_wall")
-    if (values.get("horizontal_reinforcement_type") == "Bond beam bars"
-            and values.get("horizontal_reinforcement_area", 0.0) > 0.0
-            and values.get("horizontal_anchorage_confirmed")):
-        values.setdefault("bond_beam_anchorage", "mechanical")
-        bars = values["horizontal_reinforcement_area"] / BAR_AREAS[values.get("horizontal_bar_size", "10M")]
-        if abs(bars - round(bars)) < 1.0e-9 and round(bars) >= 1:
-            values.setdefault("bars_per_bond_beam", int(round(bars)))
     wall = _EngineWallInput(**values)
     if "dead_load_compression" not in values:
         dead = wall.unfactored_dead_load_above + (wall_self_weight(wall) if wall.include_wall_self_weight_in_pd else 0.0)

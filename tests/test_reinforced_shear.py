@@ -24,7 +24,7 @@ The seismic B1 test (16.4.5 minimum with steel not required for shear) waits for
 the seismic minimum horizontal steel to PR #1.
 """
 
-from dataclasses import replace
+from dataclasses import fields, replace
 import math
 import pathlib
 import sys
@@ -33,6 +33,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 from audit_fixture import WallInput, calculate_wall, check_by_id, status, trace  # noqa: E402
+from in_plane_engine import WallInput as EngineWallInput  # noqa: E402
 from load_combinations import case_pd  # noqa: E402
 
 SPACING = "ip.horizontal_shear_reinforcement_spacing"
@@ -70,7 +71,6 @@ class HorizontalSteelRequiredForShear(unittest.TestCase):
             horizontal_bar_size="15M",
             horizontal_reinforcement_area=200.0,
             horizontal_reinforcement_spacing=2400.0,
-            horizontal_anchorage_confirmed=False,
             horizontal_continuity_confirmed=False,
         )
         # S304-14 10.10.2.1 (p80), 10.10.2.3 (p81): f'm = 7.5 MPa; dv = 0.8 lw = 3200 mm (4 bars read as
@@ -723,8 +723,9 @@ class ShearSteelAnchorageMeans(unittest.TestCase):
         # verticals at 1200 mm (200 < 0.002 x 190 x 1200 = 456 mm2) give zs = dv = 4000 mm:
         # beta = 230 / (1000 + 1.4 x 4000) = 0.034848; Vm = 0.6 x 0.034848 x 3 x 190 x 4000 = 47.673 kN;
         # theta = 42 deg, dv cot theta = 4442 > hw = 3000: Vs = 0.85 x 20.927 x 485 x 3000 / 400 = 64.703 kN;
-        # Vr = 47.673 + 64.703 = 112.376 kN with or without the former tick (PR #1 without it: Vs = 0,
-        # Vr = 47.67 kN).
+        # Vr = 47.673 + 64.703 = 112.376 kN (PR #1 without its anchorage tick: Vs = 0, Vr = 47.67 kN). G5
+        # review: the unread tick WallInput.horizontal_anchorage_confirmed is removed, as the 8.10.2.3 option
+        # was in G1, so passing it is a TypeError.
         # G6 (A10, ER-2): the wire is credited only with its Class B lap entered (11.15.3; 13.5.4.2):
         # ld = max(1.15 x 0.8 x 485 x 10.4635 / (9.125 x sqrt 10) = 161.8, 300) = 300 mm, lap = 1.3 x 300 = 390 mm.
         area = 2.0 * math.pi / 4.0 * 3.65 ** 2
@@ -733,18 +734,20 @@ class ShearSteelAnchorageMeans(unittest.TestCase):
         self.assertAlmostEqual(vm, 47.673, places=3)
         self.assertAlmostEqual(vs, 64.703, places=3)
         self.assertAlmostEqual(vm + vs, 112.376, places=3)
-        for tick in (False, True):
-            with self.subTest(tick=tick):
-                result = calculate_wall(self.wall(
-                    "S304:24", horizontal_reinforcement_type="Joint reinforcement", horizontal_reinforcement_area=area,
-                    horizontal_reinforcement_spacing=400.0, horizontal_fy=485.0, bond_beam_anchorage=None,
-                    available_horizontal_development=600.0, shear_method="Simplified",
-                    horizontal_anchorage_confirmed=tick, provided_wire_lap=390.0))
-                self.assertAlmostEqual(result.shear.steel_resistance, vs, places=6)
-                self.assertAlmostEqual(result.shear.resistance, vm + vs, places=6)
-                self.assertEqual(status(result, ANCHORAGE), "INFO")
-                self.assertIn("needs no end hook or mechanical anchorage", check_by_id(result, ANCHORAGE).detail)
-                self.assertEqual(check_by_id(result, ANCHORAGE).clause, "11.15.3")
+        result = calculate_wall(self.wall(
+            "S304:24", horizontal_reinforcement_type="Joint reinforcement", horizontal_reinforcement_area=area,
+            horizontal_reinforcement_spacing=400.0, horizontal_fy=485.0, bond_beam_anchorage=None,
+            available_horizontal_development=600.0, shear_method="Simplified", provided_wire_lap=390.0))
+        self.assertAlmostEqual(result.shear.steel_resistance, vs, places=6)
+        self.assertAlmostEqual(result.shear.resistance, vm + vs, places=6)
+        self.assertEqual(status(result, ANCHORAGE), "INFO")
+        self.assertIn("needs no end hook or mechanical anchorage", check_by_id(result, ANCHORAGE).detail)
+        self.assertEqual(check_by_id(result, ANCHORAGE).clause, "11.15.3")
+        self.assertNotIn("horizontal_anchorage_confirmed", {f.name for f in fields(EngineWallInput)})
+        with self.assertRaises(TypeError):
+            EngineWallInput(horizontal_anchorage_confirmed=True)
+        with self.assertRaises(TypeError):
+            self.wall("S304:24", horizontal_anchorage_confirmed=True)
 
 
 if __name__ == "__main__":
