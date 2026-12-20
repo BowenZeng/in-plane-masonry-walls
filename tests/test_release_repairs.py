@@ -1,7 +1,9 @@
 """Release repair oracles, independent volume/arithmetic and boundary checks."""
 from dataclasses import replace
+import hashlib
 import math
 import unittest
+from unittest import mock
 
 import in_plane_engine as ip
 import load_combinations as lc
@@ -323,6 +325,34 @@ class DowelHelperTests(unittest.TestCase):
         every = ip.developed_dowel_area(base, bars_developed=True, developed_bar_count=None,
                                         available_development=math.inf)
         self.assertEqual(every.effective_area, 5 * 200.0)
+
+
+
+class CalculationSemanticsTests(unittest.TestCase):
+    """Port review (G1-G7): each port group that changes a calculation rule appends its entry to
+    lc.CALCULATION_SEMANTICS, which case_fingerprint hashes, so reviewed case supplements go stale. No test
+    pinned the bump: deleting the G7 entry left every test passing. A group that changes a rule adds its tag
+    to TAGS and updates PINNED here on purpose (the comment above CALCULATION_SEMANTICS says so)."""
+
+    TAGS = ("IP release repairs 2026-11", "G1 (", "G2 (", "G3 (", "G4 (", "G5 (", "G6 (", "G7 (")
+    PINNED = "bc52329862628b99cc7c357acb1a243a92859fa8c0fc3be3921350db9bb79763"
+
+    def test_every_port_group_entry_is_present(self):
+        for tag in self.TAGS:
+            with self.subTest(tag=tag):
+                self.assertIn(tag, lc.CALCULATION_SEMANTICS)
+
+    def test_the_string_is_pinned(self):
+        digest = hashlib.sha256(lc.CALCULATION_SEMANTICS.encode("utf-8")).hexdigest()
+        self.assertEqual(digest, self.PINNED, "CALCULATION_SEMANTICS changed: update TAGS and PINNED on purpose")
+
+    def test_the_string_feeds_the_case_fingerprint(self):
+        base = wall()
+        case = lc.LoadCase(case_id="C1", name="D only", actions=lc.Action(p=100.0, m=10.0, v=5.0))
+        before = lc.case_fingerprint(base, case)
+        with mock.patch.object(lc, "CALCULATION_SEMANTICS", lc.CALCULATION_SEMANTICS + "; later group"):
+            self.assertNotEqual(lc.case_fingerprint(base, case), before)
+        self.assertEqual(lc.case_fingerprint(base, case), before)
 
 
 if __name__ == "__main__":

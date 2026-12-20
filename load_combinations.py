@@ -40,8 +40,18 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # ERV-3: ft = 0, no Auc across it, entered flashing friction). G4: base dowels
 # of unreinforced walls in C at the support joint (B3, ER-6); unreinforced
 # horizontal steel no longer checked against reinforced-wall limits (B2, ER-7).
+# G5: S304-14 dv = max(0.9 d, 0.72 lw) without distributed flexural steel
+# (ER-5, ND-5); end anchorage of horizontal shear steel (ERV-1: hooks of any
+# size, no straight ld with end anchorage, no joint-wire anchorage tick); no
+# end-bar tributary minimum (ND-6). G6: bond-beam epoxy k2 (A7, ER-3);
+# compression ld and lap with the 0.83 tie factor (A8, ER-10); joint-wire
+# fy <= 485 MPa, Class B lap and smooth wire (A9, A10, ER-2); bond-beam bar
+# groups (ERV-2); k1 not declared (UI-6).
 # G7: terminated vertical bars checked (minimum-steel continuity review item,
 # continuing-bar embedment, tension-zone cut-off) instead of UNSUPPORTED (A5).
+# tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
+# group that changes a calculation rule appends its entry here and updates the
+# tag list and the pinned hash there on purpose.
 CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); audit port 2026-12 G1 (S304:24 8.10.2.3 errata); "
                          "G2 (squat dew at the tension-steel centroid; no a >= d cut-off); "
                          "G3 (full solid / semi-solid units; flashing at the checked section); "
