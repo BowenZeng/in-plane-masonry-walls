@@ -52,6 +52,8 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # G5 review: bond-beam hooks anchor 10M / 15M bars in both editions (12.4.11.2 /
 # 13.4.11.2); a 20M / 25M hook needs ldh in S304-14 (register I-17) and does
 # not anchor in S304:24 (11.10.2.1).
+# G7 review: the 12.4.8.5 / 13.4.8.5 spacing limit uses the tension-centroid d;
+# the 12.4.8.3 / 13.4.8.3 extension has no default (INCOMPLETE when blank).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -65,7 +67,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "wire Class B lap and smooth wire; bond-beam bar groups; k1 not declared); "
                          "G7 (terminated vertical bars: 10.15.1.2 review, 12.4.8.4 embedment, 12.4.8.5 cut-off); "
                          "G5 review (bond-beam hooks: 10M / 15M both editions, S304-14 20M / 25M with ldh, "
-                         "S304:24 none)")
+                         "S304:24 none); "
+                         "G7 review (12.4.8.5 s <= d/(8 beta_b) with the tension-centroid d, no default "
+                         "termination extension)")
 
 
 @dataclass(frozen=True)

@@ -326,7 +326,9 @@ class CompressionDevelopmentAndLap(unittest.TestCase):
         for edition in EDITIONS:
             result = calculate_wall(tied(edition, bar_size="20M", in_situ_grout_strength=50.0,
                                          available_vertical_development=330.0))
-            self.assertAlmostEqual(result.detailing.vertical_tension_development, 320.26, places=2)
+            # G7 review: the duplicate key vertical_tension_development is gone; vertical_development_required
+            # is the tension ld.
+            self.assertFalse(hasattr(result.detailing, "vertical_tension_development"))
             self.assertAlmostEqual(result.detailing.vertical_development_required, 320.26, places=2)
             self.assertAlmostEqual(result.detailing.vertical_compression_development, 343.2, places=6)
             self.assertEqual(status(result, "ip.vertical_bar_development_at_critical_section"), "PASS")
@@ -639,8 +641,12 @@ class TerminatedVerticalBars(unittest.TestCase):
     beyond the point where the terminated bars are no longer needed for flexure.
     12.4.8.5 / 13.4.8.5 (same pages): no cut-off in a tension zone unless a) Vf <= 2/3 Vr (including the shear
     steel provided), or b) excess stirrup area >= bw s/(3 fy) (S304-14; bw = t, 2.3 PDF p29) or t s/(3 fy)
-    (S304:24) with s <= d/(8 beta_b) (beta_b: S304-14 2.3 PDF p34; S304:24 3.2 PDF p41). d = depth of the
-    extreme tension bar (textbook 7.4.1, as PR #1 already used for 12.4.8.3).
+    (S304:24) with s <= d/(8 beta_b) (beta_b: S304-14 2.3 PDF p34; S304:24 3.2 PDF p41). d: in 12.4.8.3 /
+    12.4.8.4 the depth of the extreme tension bar (textbook 7.4.1, as PR #1 already used for 12.4.8.3); in
+    12.4.8.5 the clause d to the centroid of the tension reinforcement (S304-14 2.3 PDF p29; S304:24 Clause 3),
+    the tension-half centroid used for dv (register I-6; G7 review). Fixture wall: bars at 100 / 1300 / 2500 /
+    3700 / 4900, tension half x >= 2500: d = (2500 + 3700 + 4900) / 3 = 3700 mm.
+    12.4.8.3 / 13.4.8.3: extension max(d, 12 db) past the flexural cut-off; no default (G7 review).
 
     15M ld, both editions: S304-14 dcs = min(cell/2 50, t/2 95, e 100, 2s/3 800) = 50 -> 2.5 db = 40;
     S304:24 dcs = min(95, 100, 800) = 95 -> 40: equation 1.15 x 0.8 x 400 x 200 / (40 x 4.47214) = 73600 /
@@ -744,7 +750,8 @@ class TerminatedVerticalBars(unittest.TestCase):
         # / 200 = 816.0 kN; Vr,max = 0.4 x 0.6 x sqrt 7.5 x 190 x 4000 = 499.52 kN = Vr.
         # a): 340 > 2/3 x 499.52 = 333.02. b): Av required = (340000 - 229809) x 200 / (0.6 x 0.85 x 400 x
         # 4000) = 27.01 mm2; excess 172.99 >= bw s/(3 fy) = 190 x 200 / 1200 = 31.67; s = 200 <= d/(8 beta_b)
-        # = 4900 / 8 = 612.5. Pass.
+        # = 3700 / 8 = 462.5 (G7 review: d = tension-half centroid 3700 mm; was 4900 / 8 = 612.5). Pass on b)
+        # alone: no single demand / limit (those of a) are reported only when a) holds or nothing holds).
         result = calculate_wall(cut(dead_load_compression=200.0, factored_shear=340.0, factored_moment=1360.0,
                                     **BOND_BEAM_15M))
         self.assertAlmostEqual(result.shear.resistance, 499.52, delta=0.01)
@@ -753,31 +760,43 @@ class TerminatedVerticalBars(unittest.TestCase):
         text = check_by_id(result, "ip.bar_cutoff_in_tension_zone").detail
         self.assertIn("200.0 - 27.0 = 173.0", text)
         self.assertIn("bw s/(3 fy)", text)
+        self.assertIn("s = 200 mm <= d/(8 beta_b) = 3700/(8 x 1.00) = 462 mm", text)
+        self.assertIsNone(check_by_id(result, "ip.bar_cutoff_in_tension_zone").demand)
+        self.assertIsNone(check_by_id(result, "ip.bar_cutoff_in_tension_zone").limit)
         # Without the horizontal steel neither condition holds.
         bare = calculate_wall(cut(dead_load_compression=200.0, factored_shear=340.0, factored_moment=1360.0))
         self.assertEqual(status(bare, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
 
     def test_condition_b_spacing_and_beta_b(self):
-        # lw = hw = 2000, 3-15M (d = 1900, dv = 0.8 lw = 1600), Pd = 200, Vf = 150, Mf = 240 (ratio 1.0).
-        # Vm = 0.6 (0.43818 x 190 x 1600 + 50000) = 109.92 kN; Vr,max = 0.24 sqrt 7.5 x 190 x 1600 = 199.81 kN
-        # = Vr (Vs >= 163.2 kN). a): 150 > 2/3 x 199.81 = 133.21.
+        # lw = hw = 2000, 3-15M at 100 / 1000 / 1900 (dv = 0.8 lw = 1600), Pd = 200, Vf = 150, Mf = 240
+        # (ratio 1.0). Vm = 0.6 (0.43818 x 190 x 1600 + 50000) = 109.92 kN; Vr,max = 0.24 sqrt 7.5 x 190 x 1600
+        # = 199.81 kN = Vr (Vs >= 163.2 kN). a): 150 > 2/3 x 199.81 = 133.21.
+        # 12.4.8.5 d (G7 review): tension half x >= 1000 (the mid-length bar included, register I-6):
+        # d = (1000 + 1900) / 2 = 1450 mm (the extreme-bar 1900 mm before).
         # s = 400 (<= 10.15.1.4(b) min(2400, 0.5 lw = 1000)): Av required = 40076 x 400 / (0.51 x 400 x 1600)
-        # = 49.11; excess 150.89 >= 190 x 400 / 1200 = 63.33, but s = 400 > 1900/8 = 237.5: blocked.
-        # beta_b = 0.5: 1900/4 = 475 >= 400: pass. s = 200: required 24.56, excess 175.44 >= 31.67,
-        # 200 <= 237.5: pass.
+        # = 49.11; excess 150.89 >= 190 x 400 / 1200 = 63.33, but s = 400 > 1450/8 = 181.25: blocked.
+        # beta_b = 0.5: 1450/4 = 362.5 < 400: blocked (PASS before, with 1900/4 = 475); beta_b = 0.45:
+        # 1450/3.6 = 402.8 >= 400: pass. s = 200: required 24.56, excess 175.44 >= 31.67, but 200 > 181.25:
+        # blocked (PASS before, 200 <= 237.5); beta_b = 0.5: 200 <= 362.5: pass.
         squat = dict(length=2000.0, height=2000.0, bar_count=3, dead_load_compression=200.0,
                      factored_shear=150.0, factored_moment=240.0, **BOND_BEAM_15M)
         wide = calculate_wall(cut(horizontal_reinforcement_spacing=400.0, **squat))
         self.assertAlmostEqual(wide.shear.resistance, 199.81, delta=0.01)
         self.assertAlmostEqual(wide.shear.required_horizontal_area, 49.11, delta=0.01)
         self.assertEqual(status(wide, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
-        self.assertIn("s = 400 mm > d/(8 beta_b) = 1900/(8 x 1.00) = 238 mm",
+        self.assertIn("s = 400 mm > d/(8 beta_b) = 1450/(8 x 1.00) = 181 mm",
                       check_by_id(wide, "ip.bar_cutoff_in_tension_zone").detail)
         half = calculate_wall(cut(horizontal_reinforcement_spacing=400.0, cutoff_area_ratio=0.5, **squat))
-        self.assertEqual(status(half, "ip.bar_cutoff_in_tension_zone"), "PASS")
+        self.assertEqual(status(half, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
+        self.assertIn("s = 400 mm > d/(8 beta_b) = 1450/(8 x 0.50) = 362 mm",
+                      check_by_id(half, "ip.bar_cutoff_in_tension_zone").detail)
+        fewer = calculate_wall(cut(horizontal_reinforcement_spacing=400.0, cutoff_area_ratio=0.45, **squat))
+        self.assertEqual(status(fewer, "ip.bar_cutoff_in_tension_zone"), "PASS")
         close = calculate_wall(cut(horizontal_reinforcement_spacing=200.0, **squat))
         self.assertAlmostEqual(close.shear.required_horizontal_area, 24.56, delta=0.01)
-        self.assertEqual(status(close, "ip.bar_cutoff_in_tension_zone"), "PASS")
+        self.assertEqual(status(close, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
+        close_half = calculate_wall(cut(horizontal_reinforcement_spacing=200.0, cutoff_area_ratio=0.5, **squat))
+        self.assertEqual(status(close_half, "ip.bar_cutoff_in_tension_zone"), "PASS")
 
     def test_s304_24_conditions(self):
         # S304:24 simplified route with Av >= Av,min (11.10.2.7, PDF p97: 0.35 t s / fy = 0.35 x 190 x 200 / 400
@@ -789,7 +808,9 @@ class TerminatedVerticalBars(unittest.TestCase):
         # excess 139.92 >= t s/(3 fy) = 31.67, s 200 <= 612.5: pass.
         # Av 400 @ 800 (<= 11.15.1.4 b) min(2400, 0.5 lw, 0.5 hw) = 2400): Vs = 755.22, Vr = 1001.46,
         # 2/3 = 667.64 < 700; required = 453760 x 800 / 1510433 = 240.33, excess 159.67 >= 190 x 800 / 1200
-        # = 126.67; s = 800 > 612.5: blocked; beta_b = 0.75: 4900 / 6 = 816.7 >= 800: pass.
+        # = 126.67; d = 3700 (tension-half centroid, G7 review): s = 800 > 3700 / 8 = 462.5: blocked;
+        # beta_b = 0.75: 3700 / 6 = 616.7 < 800: blocked (PASS before, with 4900 / 6 = 816.7); beta_b = 0.5:
+        # 3700 / 4 = 925 >= 800: pass. Av 200 @ 200: s = 200 <= 462.5.
         simplified = dict(shear_method="Simplified", **BOND_BEAM_15M)
         a = calculate_wall(cut("S304:24", factored_shear=680.0, **simplified))
         self.assertAlmostEqual(a.shear.resistance, 1026.0, delta=0.01)
@@ -805,29 +826,37 @@ class TerminatedVerticalBars(unittest.TestCase):
         self.assertAlmostEqual(wide.shear.resistance, 1001.46, delta=0.01)
         self.assertAlmostEqual(wide.shear.required_horizontal_area, 240.33, delta=0.01)
         self.assertEqual(status(wide, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
-        relaxed = calculate_wall(cut("S304:24", factored_shear=700.0, cutoff_area_ratio=0.75, **sparse))
+        three_quarters = calculate_wall(cut("S304:24", factored_shear=700.0, cutoff_area_ratio=0.75, **sparse))
+        self.assertEqual(status(three_quarters, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
+        self.assertIn("s = 800 mm > d/(8 beta_b) = 3700/(8 x 0.75) = 617 mm",
+                      check_by_id(three_quarters, "ip.bar_cutoff_in_tension_zone").detail)
+        relaxed = calculate_wall(cut("S304:24", factored_shear=700.0, cutoff_area_ratio=0.5, **sparse))
         self.assertEqual(status(relaxed, "ip.bar_cutoff_in_tension_zone"), "PASS")
 
     def test_s304_24_excess_area_short(self):
-        # Av 200 @ 800 (>= Av,min 133.0, beta = 0.18), beta_b = 0.75: Vs = 0.85 x 200 x 400 x 4000 x 1.110613 /
+        # Av 200 @ 800 (>= Av,min 133.0, beta = 0.18), beta_b = 0.5: Vs = 0.85 x 200 x 400 x 4000 x 1.110613 /
         # 800 = 377.61 kN; Vr = 246.24 + 377.61 = 623.85 kN; 2/3 Vr = 415.90 kN.
         # Vf = 430: a) fails; Av required = (430000 - 246240) x 800 / (0.85 x 400 x 4000 x 1.110613) = 97.33;
-        # excess 102.67 < t s/(3 fy) = 190 x 800 / 1200 = 126.67 (s = 800 <= 4900/6 = 816.7): blocked.
+        # excess 102.67 < t s/(3 fy) = 190 x 800 / 1200 = 126.67 (s = 800 <= 3700/4 = 925; G7 review: beta_b
+        # 0.75, formerly used here, now fails the spacing too, 3700/6 = 616.7): blocked.
         # Vf = 400 <= 415.90: a) passes.
         sparse = dict(BOND_BEAM_15M, shear_method="Simplified", horizontal_reinforcement_spacing=800.0,
-                      cutoff_area_ratio=0.75)
+                      cutoff_area_ratio=0.5)
         short = calculate_wall(cut("S304:24", factored_shear=430.0, **sparse))
         self.assertAlmostEqual(short.shear.resistance, 623.85, delta=0.01)
         self.assertAlmostEqual(short.shear.required_horizontal_area, 97.33, delta=0.01)
         self.assertEqual(status(short, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
-        self.assertIn("102.7 mm2 per s (not >= t s/(3 fy) = 190 x 800/(3 x 400) = 126.7 mm2)",
+        self.assertIn("102.7 mm2 per s (not >= t s/(3 fy) = 190 x 800/(3 x 400) = 126.7 mm2); s = 800 mm <= "
+                      "d/(8 beta_b) = 3700/(8 x 0.50) = 925 mm",
                       check_by_id(short, "ip.bar_cutoff_in_tension_zone").detail)
         self.assertEqual(status(calculate_wall(cut("S304:24", factored_shear=400.0, **sparse)),
                                 "ip.bar_cutoff_in_tension_zone"), "PASS")
 
     def test_inputs_are_validated(self):
         for changes in (dict(continuing_bar_embedment=-1.0), dict(continuing_bar_embedment=float("nan")),
-                        dict(cutoff_area_ratio=0.0), dict(cutoff_area_ratio=1.2)):
+                        dict(cutoff_area_ratio=0.0), dict(cutoff_area_ratio=1.2),
+                        dict(available_termination_extension=-1.0),
+                        dict(available_termination_extension=float("nan"))):
             with self.assertRaises(CalculationError):
                 calculate_wall(cut(**changes))
 
@@ -872,11 +901,84 @@ class TerminatedVerticalBars(unittest.TestCase):
         text = check_by_id(result, "ip.bar_cutoff_in_tension_zone").detail
         self.assertIn("this section stand for the cut-off point", text)
         self.assertIn("check that section as its own case", text)
-        self.assertIn("3/4 d = 3675 mm", text)  # 0.75 x 4900
+        # G7 review: d of 12.4.8.5 = tension-half centroid (2500 + 3700 + 4900) / 3 = 3700; 0.75 x 3700 = 2775.
+        self.assertIn("3/4 d = 2775 mm", text)
+        self.assertIn("d = 3700 mm to the centroid of the 3 bars in the tension half", text)
         missing = calculate_wall(cut(dead_load_compression=None))
         self.assertIsNone(missing.shear.resistance)
         self.assertEqual(status(missing, "ip.bar_cutoff_in_tension_zone"), "INCOMPLETE")
         self.assertIn("Vr is not available", check_by_id(missing, "ip.bar_cutoff_in_tension_zone").detail)
+
+    def test_review_spacing_limit_uses_the_tension_centroid_d(self):
+        # G7 review evidence wall: S304-14, 5000 x 3000 x 190 fully grouted, 5-20M at 100 / 1300 / 2500 / 3700 /
+        # 4900, bars not continuous, minimum confirmed, one 15M bond-beam bar at 800 (mechanical), Pf 200, Mf 100,
+        # Vf 430, Pd 180, beta_b 0.75.
+        # dv = 0.8 lw = 4000; Mf/(Vf dv) = 100e6 / (430e3 x 4000) = 0.058 -> 0.25; vm = 0.16 x 1.75 x sqrt 7.5
+        # = 0.766812 MPa; Vm = 0.6 (0.766812 x 190 x 4000 + 0.25 x 180000) = 376.67 kN; Vs = 0.6 x 0.85 x 200
+        # x 400 x 4000 / 800 = 204.0 kN; Vr = min(580.67, Vr,max 499.52) = 499.52 kN.
+        # a) 430 > 2/3 x 499.52 = 333.02. b) Av required = (430000 - 376666) x 800 / (0.6 x 0.85 x 400 x 4000)
+        # = 52.29; excess 147.71 >= 190 x 800 / 1200 = 126.67, but d = (2500 + 3700 + 4900) / 3 = 3700 and
+        # s = 800 > 3700 / (8 x 0.75) = 616.7: BLOCKED (PASS at 4e2f23f with 4900 / 6 = 816.7).
+        # beta_b = 0.5: 3700 / 4 = 925 >= 800: PASS.
+        values = dict(length=5000.0, height=3000.0, bar_size="20M", vertical_bars_continuous=False,
+                      minimum_vertical_continuous_confirmed=True, horizontal_reinforcement_spacing=800.0,
+                      factored_axial=200.0, factored_moment=100.0, factored_shear=430.0, dead_load_compression=180.0,
+                      cutoff_area_ratio=0.75, available_termination_extension=5000.0, **BOND_BEAM_15M)
+        result = calculate_wall(build(edition="S304-14", **values))
+        self.assertAlmostEqual(result.shear.masonry_resistance, 376.67, delta=0.01)
+        self.assertAlmostEqual(result.shear.resistance, 499.52, delta=0.01)
+        self.assertAlmostEqual(result.shear.required_horizontal_area, 52.29, delta=0.01)
+        item = check_by_id(result, "ip.bar_cutoff_in_tension_zone")
+        self.assertEqual(status(result, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
+        self.assertIn("s = 800 mm > d/(8 beta_b) = 3700/(8 x 0.75) = 617 mm", item.detail)
+        # Neither a) nor b): the demand and limit are those of a).
+        self.assertEqual((item.demand, item.units, item.comparison), (430.0, "kN", "<="))
+        self.assertAlmostEqual(item.limit, 2.0 / 3.0 * 499.5229724, places=5)
+        # 12.4.8.3 keeps the extreme-bar depth: required extension max(4900, 12 x 19.5) = 4900 mm.
+        self.assertAlmostEqual(result.detailing.termination_extension_required, 4900.0, places=6)
+        half = calculate_wall(build(edition="S304-14", **dict(values, cutoff_area_ratio=0.5)))
+        self.assertEqual(status(half, "ip.bar_cutoff_in_tension_zone"), "PASS")
+
+    def test_termination_extension_has_no_default(self):
+        # G7 review: 12.4.8.3 / 13.4.8.3 extension max(d, 12 db) = max(4900, 192) = 4900 mm (extreme-bar d).
+        # Blank (the former 5000 mm default passed this wall unentered): INCOMPLETE; 4900 PASS; 4899 BLOCKED.
+        for edition, clause in (("S304-14", "12.4.8.3"), ("S304:24", "13.4.8.3")):
+            blank = calculate_wall(cut(edition))
+            item = check_by_id(blank, "ip.vertical_bar_continuity_or_termination_extension")
+            self.assertEqual(status(blank, "ip.vertical_bar_continuity_or_termination_extension"), "INCOMPLETE")
+            self.assertEqual(item.unresolved, "incomplete")
+            self.assertIsNone(item.demand)
+            self.assertEqual(item.limit, 4900.0)
+            self.assertEqual(item.clause, clause)
+            self.assertIn("Extension not entered", item.detail)
+            for extension, expected in ((4900.0, "PASS"), (4899.0, "BLOCKED")):
+                result = calculate_wall(cut(edition, available_termination_extension=extension))
+                self.assertEqual(status(result, "ip.vertical_bar_continuity_or_termination_extension"), expected)
+        # S304:24 general route: a blank extension does not cap the developed fraction in eps_x (11.10.2.6.3(c)),
+        # so Vr equals that with an extension >= ld (411.44 mm); a 200 mm extension gives 200 / 411.44.
+        general = dict(shear_method="General", factored_shear=300.0, **BOND_BEAM_15M)
+        blank = calculate_wall(cut("S304:24", **general))
+        long = calculate_wall(cut("S304:24", available_termination_extension=5000.0, **general))
+        short = calculate_wall(cut("S304:24", available_termination_extension=200.0, **general))
+        self.assertEqual(blank.shear.resistance, long.shear.resistance)
+        self.assertNotIn("developed fraction", trace(blank, "epsilon_x").equation)
+        self.assertIn(f"developed fraction {200.0 / 411.4366:.4f}", trace(short, "epsilon_x").equation)
+
+    def test_no_spacing_limit_text_without_horizontal_steel(self):
+        # G7 review: 12.4.8.5 b) / 13.4.8.5 b) spacing is for horizontal steel that exists. Vf 50, no steel.
+        for edition in EDITIONS:
+            result = calculate_wall(cut(edition, dead_load_compression=200.0, factored_shear=50.0))
+            text = check_by_id(result, "ip.bar_cutoff_in_tension_zone").detail
+            self.assertIn("b) not met: no horizontal steel is credited as shear reinforcement.", text)
+            self.assertNotIn("d/(8 beta_b)", text)
+
+    def test_cut_off_reports_the_demand_and_limit_of_condition_a(self):
+        # G7 review: S304-14 Vr = 229.81 kN (test_condition_a_s304_14), 2/3 Vr = 153.21 kN.
+        for vf in (150.0, 155.0):
+            item = check_by_id(calculate_wall(cut(dead_load_compression=200.0, factored_shear=vf)),
+                               "ip.bar_cutoff_in_tension_zone")
+            self.assertEqual((item.demand, item.units, item.comparison), (vf, "kN", "<="))
+            self.assertAlmostEqual(item.limit, 153.21, delta=0.01)
 
 
 if __name__ == "__main__":

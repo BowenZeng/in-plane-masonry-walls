@@ -1004,20 +1004,27 @@ class StreamlitRegressionTests(unittest.TestCase):
         x 200 / (40 x sqrt 20) in both editions. 10.15.1.2 / 11.15.1.2: review item, BLOCKED until ticked.
         12.4.8.5 a), S304-14: dv = 4000, Mf/(Vf dv) = 50e6 / (20e3 x 4000) = 0.625, vm = 0.16 x 1.375 x
         sqrt 7.5 = 0.6025 MPa, so Vm >= 0.6 x 0.6025 x 190 x 4000 = 274.7 kN for any Pd >= 0 and 2/3 Vr >=
-        2/3 x min(274.7, Vr,max 499.5) = 183.2 kN >= Vf = 20 kN: PASS. 12.4.8.5 b) / 13.4.8.5 b): s <=
-        d/(8 beta_b) = 4900/8 = 612 mm, and 4900/4 = 1225 mm at beta_b = 0.5.
+        2/3 x min(274.7, Vr,max 499.5) = 183.2 kN >= Vf = 20 kN: PASS. 12.4.8.5 b) / 13.4.8.5 b) (G7 review):
+        no spacing limit is printed without horizontal steel; with one 15M bond-beam bar at s = 200, s <=
+        d/(8 beta_b) with d = (2500 + 3700 + 4900) / 3 = 3700 mm (tension-half centroid): 3700/(8 x 0.5) =
+        925 mm at beta_b = 0.5. 12.4.8.3 / 13.4.8.3: the extension starts blank (INCOMPLETE); 4900 mm =
+        max(d 4900, 12 db 192) passes.
         """
         minimum = ("Minimum vertical reinforcement continues over the wall height (loadbearing) or between "
                    "lateral supports (non-loadbearing)")
         embedment = "Embedment of continuing bars past the point where the cut-off bars are no longer needed (mm)"
         ratio = "Cut-off area ratio beta_b"
+        extension = "Available extension past flexural cutoff (mm)"
         self.set_cases([case_row("C")])
         self.assertTrue(control(self.app, "checkbox", minimum).disabled)
         self.assertTrue(control(self.app, "number_input", embedment).disabled)
         self.assertTrue(control(self.app, "number_input", ratio).disabled)
+        self.assertTrue(control(self.app, "number_input", extension).disabled)
+        self.assertIsNone(control(self.app, "number_input", extension).value)
         self.set_input("checkbox", "Vertical bars continuous over wall height", False)
         self.assertFalse(control(self.app, "checkbox", minimum).disabled)
         self.assertFalse(control(self.app, "number_input", embedment).disabled)
+        self.assertFalse(control(self.app, "number_input", extension).disabled)
         for trace in tables(self.app, "variable", "value", "equation"):
             self.assertAlmostEqual(float(trace.set_index("variable").loc["continuing-bar embedment", "value"]),
                                    5311.44, delta=0.01)
@@ -1028,18 +1035,28 @@ class StreamlitRegressionTests(unittest.TestCase):
             editions.append(cut_off["Clause"])
             self.assertEqual(checks.loc["Minimum vertical reinforcement continuity", "Status"], "BLOCKED")
             self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "INCOMPLETE")
-            self.assertIn("4900/(8 x 1.00) = 612 mm", cut_off["Result"])
+            self.assertEqual(checks.loc["Vertical-bar continuity or termination extension", "Status"], "INCOMPLETE")
+            self.assertIn("no horizontal steel is credited", cut_off["Result"])
+            self.assertNotIn("d/(8 beta_b)", cut_off["Result"])
             if cut_off["Clause"] == "12.4.8.5":
                 self.assertEqual(cut_off["Status"], "PASS")
         self.assertEqual(sorted(editions), ["12.4.8.5", "13.4.8.5"])
         self.set_input("number_input", embedment, 5400.0)
+        self.set_input("number_input", extension, 4900.0)
         self.set_input("checkbox", minimum, True)
         self.set_input("number_input", ratio, 0.5)
+        self.set_input("selectbox", "Horizontal reinforcement type", "Bond beam bars")
+        self.set_input("selectbox", "Bond-beam bar size", "15M")
+        self.set_input("selectbox", "Bond-beam bar end anchorage", "Mechanical anchorage developing fy")
+        self.set_input("checkbox", "Horizontal reinforcement continuous along wall and at top", True)
+        self.set_input("number_input", "Area Av at each level (mm2)", 200.0)
         for checks in tables(self.app, "Check", "Category", "Clause"):
             checks = checks.set_index("Check")
             self.assertEqual(checks.loc["Minimum vertical reinforcement continuity", "Status"], "PASS")
             self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "PASS")
-            self.assertIn("4900/(8 x 0.50) = 1225 mm", checks.loc["Bar cut-off in a tension zone", "Result"])
+            self.assertEqual(checks.loc["Vertical-bar continuity or termination extension", "Status"], "PASS")
+            self.assertIn("s = 200 mm <= d/(8 beta_b) = 3700/(8 x 0.50) = 925 mm",
+                          checks.loc["Bar cut-off in a tension zone", "Result"])
 
     def test_streamlit_floor_guard_stops_below_the_pin(self):
         import streamlit_app

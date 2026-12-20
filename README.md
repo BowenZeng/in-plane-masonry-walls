@@ -67,9 +67,13 @@ thickness only until edited. Declarations the engine needs (bond-beam end
 anchorage, bars per bond beam and their clear spacing, bond-beam courses above
 the section, joint-reinforcement f'gr in Type N mortar, joint-wire splice lap,
 tie legs perpendicular to t through a compression lap, distributed flexural
-reinforcement, grout type, lap length, S304:24 minimum face shell) start blank:
-blank means not declared and gives no credit (an unentered tie-leg count only
-withholds the 0.83 compression-lap factor).
+reinforcement, grout type, lap length, S304:24 minimum face shell, friction
+coefficient of a flashing at the checked section, and for vertical bars
+terminated within the height the extension past the flexural cut-off and the
+embedment of the continuing bars) start blank: blank means not declared and
+gives no credit (an unentered tie-leg count only withholds the 0.83
+compression-lap factor; a blank flashing coefficient, cut-off extension or
+continuing-bar embedment leaves its check INCOMPLETE).
 
 Bond-beam course elevations are bottoms of courses measured above the checked
 IP section. Duplicate or overlapping courses are rejected; touching courses
@@ -96,6 +100,7 @@ conventions, second-order analysis, exports, and the Python batch API.
 - Horizontal steel in an unreinforced running-bond wall is reported as not relied upon (7.1.1 / 8.1.1 Note); in a stack-pattern wall it is checked against 7.10.4 / 8.10.4.
 - Calculated wall self-weight above the checked section and code-defined Pd with a direct override. Net uplift reduces sliding-plane clamping.
 - Vertical/horizontal reinforcement area and spacing, development, anchorage, lap, termination, tie, wire-size, and masonry-clearance checks.
+- Vertical bars terminated within the wall height: continuity of the minimum vertical steel as a designer review (S304-14 10.15.1.2 / S304:24 11.15.1.2), extension max(d, 12 db) past the flexural cut-off (12.4.8.3 / 13.4.8.3), continuing-bar embedment ld + max(d, 12 db) (12.4.8.4 / 13.4.8.4), and the tension-zone cut-off rule, Vf <= 2/3 Vr or excess horizontal steel with s <= d/(8 beta_b) (12.4.8.5 / 13.4.8.5).
 - Wall-to-foundation and wall-to-floor/roof confirmation gates.
 - Required wall-level interface to the existing OOP tool for concurrent minor-axis utilization and weak-axis stability, with a separate utilization for each edition.
 - Free-standing-wall tensile limits, prior cracking of unreinforced walls, and explicit tie and Class A splice eligibility.

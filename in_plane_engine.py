@@ -217,16 +217,19 @@ INTERPRETATIONS = {
                       "PDF p101); extension max(d, 12 db) (12.4.8.3 / 13.4.8.3), continuing-bar embedment "
                       "ld + max(d, 12 db) (12.4.8.4 / 13.4.8.4) and the tension-zone cut-off a) Vf <= 2/3 Vr or "
                       "b) excess horizontal steel >= bw s/(3 fy) / t s/(3 fy) with s <= d/(8 beta_b) (12.4.8.5 / "
-                      "13.4.8.5; S304-14 PDF p102, S304:24 PDF p118) checked numerically; d = depth of the extreme "
-                      "tension bar (textbook 7.4.1); continuing bars taken as the checked size and fy; the cut-off "
-                      "is taken in a tension zone with the case Vf and this section's Vr (OP8: a cut-off section "
-                      "with much less Pd is checked as its own case); the credited horizontal steel is the stirrup "
-                      "steel, uniform over the height",
+                      "13.4.8.5; S304-14 PDF p102, S304:24 PDF p118) checked numerically; d in 12.4.8.3 / "
+                      "12.4.8.4 = depth of the extreme tension bar (textbook 7.4.1, the larger d); d in 12.4.8.5 = "
+                      "the clause d to the centroid of the tension reinforcement (S304-14 2.3; S304:24 Clause 3), "
+                      "the tension-half centroid used for dv (I-6; G7 review: the extreme-bar depth gave a larger, "
+                      "unconservative s limit); continuing bars taken as the checked size and fy; the cut-off is "
+                      "taken in a tension zone with the case Vf and this section's Vr (OP8: a cut-off section with "
+                      "much less Pd is checked as its own case); the credited horizontal steel is the stirrup "
+                      "steel, uniform over the height; the extension and the embedment have no default (G7 review)",
                       "C + P",
                       "ip.minimum_vertical_reinforcement_continuity BLOCKED until confirmed (review); "
-                      "ip.continuing_bar_embedment INCOMPLETE until entered; ip.bar_cutoff_in_tension_zone "
-                      "INCOMPLETE without Vr (case Pd)",
-                      "F-033, R04, A5, OP8, ER-9"),
+                      "ip.vertical_bar_continuity_or_termination_extension and ip.continuing_bar_embedment "
+                      "INCOMPLETE until entered; ip.bar_cutoff_in_tension_zone INCOMPLETE without Vr (case Pd)",
+                      "F-033, R04, A5, OP8, ER-9, G7 review"),
     "I-21": _register("A371 clearance limits (not supplied)", "none", "declaration",
                       "review item only; no numeric check", "F-099"),
     "I-22": _register("Seismic provisions (Clause 16 / 17) and NBC 4.1.8 applicability",
@@ -470,7 +473,12 @@ class WallInput:
     class_a_splice_confirmed: bool = False
     provided_lap_length: float | None = None
     vertical_bars_continuous: bool = True
-    available_termination_extension: float = 5000.0
+    # 12.4.8.3 / 13.4.8.3 extension of terminated bars past the flexural
+    # cut-off (S304-14 PDF p102, S304:24 PDF p118). No default (G7 review): a
+    # blank value is not entered and the item is INCOMPLETE, as for
+    # continuing_bar_embedment (the former 5000 mm default passed any wall with
+    # d <= 5000 mm without an entry).
+    available_termination_extension: float | None = None
     # G7 (A5, ER-9): read only for a reinforced wall whose vertical bars are
     # not continuous over the height (register I-20).
     # minimum_vertical_continuous_confirmed: the designer confirms that the
@@ -661,13 +669,12 @@ class DetailingResult:
     vertical_development_basis: str = ""
     horizontal_development_basis: str = ""
     lap_basis: str = ""
-    # G6 (A8, ER-10). vertical_development_required stays the tension ld (it
-    # sets kdev); vertical_tension_development repeats it. The compression
+    # G6 (A8, ER-10). vertical_development_required is the tension ld (it
+    # sets kdev and the 12.4.8.4 / 13.4.8.4 embedment). The compression
     # values are None unless tied compression steel is credited: ld in
     # compression (12.4.3 / 13.4.3) and the compression lap (12.5.5.1 /
     # 13.5.5.1, x 0.83 when compression_lap_confined, 12.5.5.4 / 13.5.5.4).
     # lap_required above is the larger of the tension and compression laps.
-    vertical_tension_development: float | None = None
     vertical_compression_development: float | None = None
     tension_lap_required: float | None = None
     compression_lap_required: float | None = None
@@ -892,6 +899,8 @@ def _validate(wall: WallInput) -> None:
         "OOP utilization": wall.oop_utilization,
         "available termination extension": wall.available_termination_extension,
     }.items():
+        if value is None and name == "available termination extension":
+            continue
         if not math.isfinite(value) or value < 0.0:
             raise CalculationError(f"{name.capitalize()} must be non-negative and finite.")
     if not math.isfinite(wall.factored_axial):
@@ -1937,7 +1946,6 @@ def _detailing_result(
         vertical_development_basis="" if vertical is None else vertical.basis,
         horizontal_development_basis="" if horizontal is None else horizontal.basis,
         lap_basis=lap_basis,
-        vertical_tension_development=None if vertical is None else vertical.length,
         vertical_compression_development=compression_ld,
         tension_lap_required=tension_lap,
         compression_lap_required=compression_lap,
@@ -2354,6 +2362,20 @@ def moment_at_axial_load(
     return max(candidates) if candidates else None
 
 
+def _tension_centroid_depth(wall: WallInput, section: SectionProperties) -> tuple[float, int]:
+    """(d, bar count): d from the flexural compression face to the centroid of
+    the bars in the tension half (x >= 0.5 lw, a bar at mid-length included by
+    TENSION_HALF_BOUNDARY_BAR; register I-6), the d of S304-14 2.3 (PDF p29) /
+    S304:24 Clause 3 ("distance from extreme compression fibre to centroid of
+    tension reinforcement"). Used for dv (S304-14) and the 12.4.8.5 / 13.4.8.5
+    cut-off (G7 review)."""
+    half, tolerance = 0.5 * wall.length, 1.0e-6 * wall.length
+    tension = [x for x in section.bar_positions
+               if ((x >= half - tolerance) if TENSION_HALF_BOUNDARY_BAR == "include" else (x > half + tolerance))]
+    tension = tension or [max(section.bar_positions)]
+    return sum(tension) / len(tension), len(tension)
+
+
 def _effective_depth(wall: WallInput, section: SectionProperties) -> tuple[float, str, bool]:
     """(dv, basis, assumed). S304-14 2.3 (PDF p30): dv is the greater of 0.9d
     and 0.72 hb (hb = lw in plane), and 10.10.2.1 (PDF p80) lets it be taken as
@@ -2367,14 +2389,10 @@ def _effective_depth(wall: WallInput, section: SectionProperties) -> tuple[float
     floor = 0.8 * wall.length
     if wall.edition == "S304:24" or wall.wall_type == "Unreinforced masonry" or not section.bar_positions:
         return floor, "0.8 lw" + (" (S304:24 Clause 3)" if wall.edition == "S304:24" else ""), False
-    half, tolerance = 0.5 * wall.length, 1.0e-6 * wall.length
-    tension = [x for x in section.bar_positions
-               if ((x >= half - tolerance) if TENSION_HALF_BOUNDARY_BAR == "include" else (x > half + tolerance))]
-    tension = tension or [max(section.bar_positions)]
-    depth = sum(tension) / len(tension)
+    depth, tension_count = _tension_centroid_depth(wall, section)
     reduced = max(0.9 * depth, 0.72 * wall.length)
     where = ("the far bar of a two-bar wall" if len(section.bar_positions) == 2 else
-             f"the centroid of the {len(tension)} bars in the tension half (x >= 0.5 lw; register I-6)")
+             f"the centroid of the {tension_count} bars in the tension half (x >= 0.5 lw; register I-6)")
     text = (f"S304-14 2.3 dv: max(0.9 d = {0.9 * depth:.1f}, 0.72 lw = {0.72 * wall.length:.1f}) = {reduced:.1f} mm, "
             f"d = {depth:.1f} mm to {where}")
     declared = wall.flexural_reinforcement_distributed
@@ -2493,7 +2511,9 @@ def _shear_result(
             vertical_area = BAR_AREAS[wall.bar_size]
             vertical_ld = _development_length(wall, section, horizontal=False) or 1.0
             developed_fraction = min(1.0, wall.available_vertical_development / vertical_ld)
-            if not wall.vertical_bars_continuous:
+            # A blank termination extension is not applied here: the
+            # 12.4.8.3 / 13.4.8.3 item is INCOMPLETE until it is entered.
+            if not wall.vertical_bars_continuous and wall.available_termination_extension is not None:
                 developed_fraction = min(developed_fraction, wall.available_termination_extension / vertical_ld)
             # 11.10.2.5(d) / 11.10.2.6.2: the 0.002 t zs proviso is tested on the
             # gross bar area; lack of development reduces only As in eps_x
@@ -2966,8 +2986,12 @@ def _bar_cutoff_checks(
       d/(8 beta_b) (beta_b: S304-14 2.3, PDF p34; S304:24 3.2, PDF p41).
       Neither edition prints a condition c). Taken: the cut-off is in a
       tension zone (in-plane load reverses); the horizontal steel credited in
-      Vs is the stirrup steel, uniform over the height; d is the depth of the
-      extreme tension bar (textbook 7.4.1), as in 12.4.8.3. OP8: the case's Vf
+      Vs is the stirrup steel, uniform over the height. d: in 12.4.8.5 the
+      clause d, to the centroid of the tension reinforcement (S304-14 2.3,
+      PDF p29; S304:24 Clause 3), taken as the tension-half centroid used for
+      dv (register I-6; G7 review: the extreme-bar depth gave a larger, so
+      unconservative, spacing limit); in 12.4.8.3 / 12.4.8.4 the depth of the
+      extreme tension bar (textbook 7.4.1), the larger d. OP8: the case's Vf
       and this section's Vr stand for the cut-off point, which the detail
       says; Vr is not available without the case Pd (INCOMPLETE).
     """
@@ -2975,8 +2999,9 @@ def _bar_cutoff_checks(
     s14 = wall.edition == "S304-14"
     checks: list[Check] = []
     depth = max(section.bar_positions)
+    centroid_depth, tension_count = _tension_centroid_depth(wall, section)
     diameter = detailing.vertical_bar_diameter
-    ld = detailing.vertical_tension_development or 0.0
+    ld = detailing.vertical_development_required or 0.0
     required = detailing.continuing_embedment_required
     provided = wall.continuing_bar_embedment
     embedment_ok = provided is not None and provided >= required - 1.0e-8
@@ -3003,7 +3028,9 @@ def _bar_cutoff_checks(
     taken = (" Taken: the cut-off is in a tension zone (in-plane load reverses); the Vf of this case and the Vr of "
              "this section stand for the cut-off point (at the cut-off height Pd and Mf/(Vf dv) differ: where Pd "
              "there is much smaller, check that section as its own case); the horizontal steel credited in Vs is "
-             f"uniform over 3/4 d = {0.75 * depth:.0f} mm above the cut-off; d = depth of the extreme tension bar.")
+             f"uniform over 3/4 d = {0.75 * centroid_depth:.0f} mm above the cut-off; d = {centroid_depth:.0f} mm "
+             f"to the centroid of the {tension_count} bars in the tension half (x >= 0.5 lw, register I-6; "
+             f"{_edition_clause(wall, '2.3', 'Clause 3')}).")
     vf = wall.factored_shear
     vr = shear.resistance
     if vr is None:
@@ -3016,7 +3043,7 @@ def _bar_cutoff_checks(
     area = shear.horizontal_area_credited
     needed = shear.required_horizontal_area
     minimum_excess = wall.thickness * spacing / (3.0 * wall.horizontal_fy)
-    spacing_limit = depth / (8.0 * wall.cutoff_area_ratio)
+    spacing_limit = centroid_depth / (8.0 * wall.cutoff_area_ratio)
     width = "bw" if s14 else "t"
     if area <= 0.0:
         excess_ok = False
@@ -3033,9 +3060,14 @@ def _bar_cutoff_checks(
             f"{wall.horizontal_fy:.0f}) = {minimum_excess:.1f} mm2)"
         )
     spacing_ok = spacing <= spacing_limit + 1.0e-8
-    b_text += (f"; s = {spacing:.0f} mm {'<=' if spacing_ok else '>'} d/(8 beta_b) = {depth:.0f}/(8 x "
-               f"{wall.cutoff_area_ratio:.2f}) = {spacing_limit:.0f} mm")
+    if area > 0.0:
+        # G7 review: the spacing limit is for horizontal steel that exists.
+        b_text += (f"; s = {spacing:.0f} mm {'<=' if spacing_ok else '>'} d/(8 beta_b) = {centroid_depth:.0f}/(8 x "
+                   f"{wall.cutoff_area_ratio:.2f}) = {spacing_limit:.0f} mm")
     condition_b = excess_ok and spacing_ok
+    # Demand and limit are those of a) (Vf <= 2/3 Vr), except when the item
+    # passes on b) alone, which is not one ratio (G7 review).
+    on_a = condition_a or not condition_b
     checks.append(Check(
         "pass" if condition_a or condition_b else "blocked",
         title,
@@ -3045,6 +3077,11 @@ def _bar_cutoff_checks(
         clause,
         check_id=check_id,
         kind="numeric",
+        demand=vf if on_a else None,
+        limit=2.0 / 3.0 * vr if on_a else None,
+        units="kN" if on_a else "",
+        comparison="<=" if on_a else None,
+        tolerance=1e-9 if on_a else 0.0,
     ))
     return checks
 
@@ -3448,19 +3485,23 @@ def _checks(
                 "12.4.8.3" if wall.edition == "S304-14" else "13.4.8.3",
                 check_id="ip.vertical_bar_continuity_or_termination_extension", kind="numeric")
         else:
+            extension = wall.available_termination_extension
             add(
-                wall.available_termination_extension >= detailing.termination_extension_required - 1.0e-8,
+                extension is not None and extension >= detailing.termination_extension_required - 1.0e-8,
                 "Vertical-bar continuity or termination extension",
-                f"Available extension = {wall.available_termination_extension:.0f} mm; required = "
-                f"{detailing.termination_extension_required:.0f} mm = max(d, 12 db) past the flexural cut-off.",
+                ("Extension not entered (available_termination_extension)" if extension is None
+                 else f"Available extension = {extension:.0f} mm")
+                + f"; required = {detailing.termination_extension_required:.0f} mm = max(d, 12 db) past the "
+                "flexural cut-off (d = depth of the extreme tension bar).",
                 "12.4.8.3" if wall.edition == "S304-14" else "13.4.8.3",
                 check_id="ip.vertical_bar_continuity_or_termination_extension",
                 kind="numeric",
-                demand=wall.available_termination_extension,
+                demand=extension,
                 limit=detailing.termination_extension_required,
                 units="mm",
                 comparison=">=",
                 tolerance=1e-8,
+                unresolved="incomplete" if extension is None else "",
             )
         if not wall.vertical_bars_continuous and detailing.continuing_embedment_required is not None:
             checks.extend(_bar_cutoff_checks(wall, section, shear, detailing))

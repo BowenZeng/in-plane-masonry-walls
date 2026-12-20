@@ -548,7 +548,12 @@ def main() -> None:
             lap_length = st.number_input("Provided lap length (mm)", min_value=1.0, value=None, step=50.0, disabled=not splice_present,
                                          help="Blank = not entered: the lap-splice check is INCOMPLETE.")
             bars_continuous = st.checkbox("Vertical bars continuous over wall height", value=True)
-            termination_extension = st.number_input("Available extension past flexural cutoff (mm)", min_value=0.0, value=5000.0, step=100.0, disabled=bars_continuous)
+            termination_extension = st.number_input(
+                "Available extension past flexural cutoff (mm)", min_value=0.0, value=None, step=100.0,
+                disabled=bars_continuous,
+                help="S304-14 12.4.8.3 / S304:24 13.4.8.3: terminated bars extend max(d, 12 db) past the point where "
+                     "they are no longer needed for flexure (d = depth of the extreme tension bar). Blank = not "
+                     "entered: the item is INCOMPLETE.")
             # G7 (A5, ER-9): terminated vertical bars (register I-20).
             cut_off = not bars_continuous and reinforced
             minimum_vertical_continuous = st.checkbox(
@@ -675,7 +680,7 @@ def main() -> None:
         class_a_splice_confirmed=bool(class_a_confirmed),
         provided_lap_length=None if lap_length is None else float(lap_length),
         vertical_bars_continuous=bool(bars_continuous),
-        available_termination_extension=float(termination_extension),
+        available_termination_extension=None if termination_extension is None else float(termination_extension),
         minimum_vertical_continuous_confirmed=bool(minimum_vertical_continuous and cut_off),
         continuing_bar_embedment=(float(continuing_embedment)
                                   if cut_off and continuing_embedment is not None else None),
