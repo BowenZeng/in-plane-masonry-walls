@@ -970,7 +970,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         (12.4.11.2(a) / 13.4.11.2 a)). G5 review: a hook on a 20M bar is accepted in S304-14 with ldh
         (12.4.5; register I-17, ERV-1) and not in S304:24 (11.10.2.1 names Clause 13.4).
 
-        S304-14 10.10.2.2: Vs = 0.6 phi_s Av fy dv / s = 0.6 x 0.85 x 200 x 400 x
+        S304-14 10.10.2.1 (PDF p80; UI-9): Vs = 0.6 phi_s Av fy dv / s = 0.6 x 0.85 x 200 x 400 x
         4000 / 400 / 1000 = 408.0 kN (dv = 0.8 lw = 4000 mm); 20M, Av = 300 mm2:
         Vs = 0.6 x 0.85 x 300 x 400 x 4000 / 400 / 1000 = 612.0 kN, with ldh = 100 x 19.5 / sqrt(20)
         = 436.0 mm <= 600 mm available. S304:24 20M hooked: Vs = 0.
