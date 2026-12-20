@@ -1,12 +1,14 @@
 # Technical validation - 11 September 2026
 
+> Historical record. The June 2025 errata that this note deferred have since been applied: see [Errata applied](audit-2026-12-03.md#errata-applied-s30424-june-2025). S304:24 unreinforced shear values and S304:24 page numbers in this note are those of the first April 2024 print, and the test and comparison counts are those of its date (51 tests, 40 cases, 1,056 comparisons). Later changes are marked "(Superseded: ...)" or name the port group that made them.
+
 Release build: `2026-09-11.01`. Baseline reviewed: `16869a04f1774191c7e9a2f0c17582acd2990da2`.
 
 ## Basis and boundary
 
 This audit checks the implemented rectangular wall-section resistance model against the supplied CSA S304-14, April 2024 CSA S304:24, and Chapter 7 design examples. It covers unreinforced hollow, solid and fully grouted walls, reinforced fully grouted walls, and discrete/smeared partially grouted walls. Building analysis, openings, flanges, and seismic system classification are excluded by the agreed scope.
 
-The owner explicitly deferred the June 2025 errata during this audit. The [publisher's revision history](https://store.accuristech.com/products/preview/2902024) lists changes to 8.10.2.3 and 11.10.2.5, among other clauses. The existing April 2024 unreinforced shear equation is retained on that basis; the app is not represented as implementing the revised June 2025 standard.
+The owner explicitly deferred the June 2025 errata during this audit. The [publisher's revision history](https://store.accuristech.com/products/preview/2902024) lists changes to 8.10.2.3 and 11.10.2.5, among other clauses. The existing April 2024 unreinforced shear equation is retained on that basis; the app is not represented as implementing the revised June 2025 standard. (Superseded: the errata were applied on 3 December 2026; see the note at the top.)
 
 The source files were read without modification. PDF Inspector classified all three as TextBased. Full extraction identified encoding problems in the design example document (49 flagged page indices). Governing formulas and examples were checked visually against the page renders; garbled native text was not treated as reliable equation evidence. Local extraction records are retained in `tmp/in-plane-audit-20260911` outside this public repository.
 
@@ -60,7 +62,7 @@ The earlier 40-case matrix named cantilever/fixed-fixed conditions but supplied 
 - Reinforcement layout, development on both sides, laps, ties, connections and uncracked joint area require project-specific inputs. A nominal flexural curve remains visible when a detailing check fails; failed details must be resolved before using that resistance.
 - Straight deformed-bar development is calculated. Joint-wire continuity and prefabricated corners are confirmed by the designer; the Class B wire lap is entered and checked (max(300 mm, 1.3 ld), S304-14 12.5.4.2 / S304:24 13.5.4.2; port group G6); joint wire needs no end anchorage (S304-14 10.15.3 / S304:24 11.15.3; port group G5, ERV-1). Bond-beam end anchorage is declared by the designer: mechanical anchorage, or a standard hook of 90 degrees or more around the end vertical bar on 10M and 15M bars, needs no development length (S304-14 12.4.11.2 / S304:24 13.4.11.2); a hook on a 20M or 25M bar is accepted in S304-14 with the hook development length ldh (12.4.5; register I-17) and is not accepted in S304:24 (11.10.2.1 names Clause 13.4; port group G5 review). Hooks, mechanical anchors, welded splices and detailed bond-splitting reinforcement are not automatically designed.
 - Section actions are entered as magnitudes of moment/shear with compression-positive axial load. Boundary conditions and load distribution are not inferred from those inputs.
-- No serviceability drift or building seismic design is claimed. The user-directed errata deferral remains open.
+- No serviceability drift or building seismic design is claimed. The user-directed errata deferral remains open. (Superseded: closed on 3 December 2026, when the errata were applied; see the note at the top.)
 
 ## Release interface
 
