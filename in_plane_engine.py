@@ -126,8 +126,9 @@ INTERPRETATIONS = {
                      "none; printed in every Pd trace", "F-062, F-002, F-003"),
     "I-2": _register("Pd without a declared case composition",
                      "not computed; the Pd-dependent checks are INCOMPLETE", "policy",
-                     "diagonal shear (Pd routes) and sliding INCOMPLETE until D_cnt and the signed lateral axial load, or a sourced signed Pd, are declared",
-                     "F-005, F-003, R05"),
+                     "diagonal shear (Pd routes) and sliding INCOMPLETE until D_cnt and the signed lateral axial load, or a sourced signed Pd, are declared; "
+                     "a Pd above the case Pf is inconsistent: ip.case_pd_above_pf INCOMPLETE (G10, UI M-4; PR #1 reported it as information)",
+                     "F-005, F-003, R05, UI M-4"),
     "I-3": _register("Sliding clamp basis",
                      "C = max(0, Pd_case + phi_s As,dev fy kdev), never Pf; bed-joint friction max(0, Pd_case); S304-14 7.10.5.1 P1 read as Pd",
                      "C + P", "none", "F-003, F-192"),
@@ -1604,6 +1605,9 @@ def wall_weight_between(wall: WallInput, lower_elevation: float, upper_elevation
 PD_REQUIRED = ("case Pd required: 0.9 x counteracting dead load plus the signed lateral axial load of "
                "this case (S304-14 2.3 / 10.10.2.1; S304:24 Clause 3); not supplied, so this check is "
                "not evaluated (register I-2)")
+# G10 (UI M-4): Pd above Pf by more than this (kN, the 0.001 kN precision of the
+# case table) makes ip.case_pd_above_pf INCOMPLETE.
+PD_ABOVE_PF_TOLERANCE = 1.0e-3
 
 
 def _pd(wall: WallInput) -> tuple[float | None, bool, str]:
@@ -3133,8 +3137,13 @@ def _sliding_result(
         resistance = max(reinforced_route, bond_route)
     else:
         resistance = reinforced_route
-    required_area = 0.0
-    if bond_route is None or bond_route < wall.factored_shear * 1000.0:
+    required_area: float | None = 0.0
+    if not reinforced and between_courses:
+        # G10 (C3, UI-4): dowels of an unreinforced wall count only at the
+        # support joint (C in 7.10.5.1 / 8.10.5, B3); no dowel crosses a bed
+        # joint between courses, so no dowel area is required or reported there.
+        required_area = None
+    elif bond_route is None or bond_route < wall.factored_shear * 1000.0:
         required_area = max(
             0.0,
             (
@@ -3193,6 +3202,39 @@ def _sliding_clause(wall: WallInput) -> str:
     if wall.wall_type != "Unreinforced masonry":
         return _edition_clause(wall, "10.10.5.1", "11.10.5.1")
     return _edition_clause(wall, "7.10.5.1", "8.10.5")
+
+
+def shear_governing_term(shear: ShearResult) -> str | None:
+    """What sets the diagonal-shear Vr (G10, UI-4): "Vr,max" when the cap governs,
+    otherwise "Vm + Vs" (with the S304:24 route); None when Vr is not evaluated."""
+    if shear.resistance is None or shear.uncapped_resistance is None:
+        return None
+    if shear.uncapped_resistance > shear.maximum_resistance + 1.0e-9:
+        return "Vr,max"
+    route = shear.method.split(";")[0]
+    if "simplified" in route:
+        return "Vm + Vs (simplified route)"
+    if "general" in route:
+        return "Vm + Vs (general route)"
+    return "Vm + Vs"
+
+
+def _vr_max_clause(wall: WallInput) -> str:
+    """Clause of Vr,max (G10, UI-4): S304-14 7.10.2.1 / 7.10.2.2 (PDF p55-56) and
+    10.10.2.1 / 10.10.2.2 (PDF p80); S304:24 8.10.2.1 / 8.10.2.2 (PDF p63) and
+    11.10.2.1 (PDF p95, no squat increase)."""
+    if wall.wall_type == "Unreinforced masonry":
+        return _edition_clause(wall, "7.10.2.1; 7.10.2.2", "8.10.2.1; 8.10.2.2")
+    return _edition_clause(wall, "10.10.2.1; 10.10.2.2", "11.10.2.1")
+
+
+def _vr_max_equation(wall: WallInput) -> str:
+    if wall.edition == "S304:24" and wall.wall_type != "Unreinforced masonry":
+        return "0.25 phi_m f'm t dv gamma_g"
+    text = "0.4 phi_m sqrt(f'm) " + ("bw" if wall.edition == "S304-14" else "t") + " dv gamma_g"
+    if wall.height / wall.length < 1.0 and wall.squat_shear_distribution_confirmed:
+        text += " x [2 - hw/lw], hw/lw not less than 0.5 (squat wall, shear input distributed along the length)"
+    return text
 
 
 def _bond_route_clause(wall: WallInput) -> str:
@@ -3784,6 +3826,10 @@ def _checks(
                     else _edition_clause(wall, "7.10.2", "8.10.2"))
     shear_detail = (f"Vf = {wall.factored_shear:.2f} kN; "
                     + (f"Vr = {shear.resistance:.2f} kN." if shear.resistance is not None else f"Vr not evaluated: {PD_REQUIRED}."))
+    if shear_governing_term(shear) == "Vr,max":
+        # G10 (UI-4): say when the cap, not Vm + Vs, sets Vr.
+        shear_detail += (f" Vr,max governs: Vm + Vs = {shear.uncapped_resistance:.2f} kN > Vr,max = "
+                         f"{shear.maximum_resistance:.2f} kN ({_vr_max_clause(wall)}).")
     if not reinforced and wall.edition == "S304:24":
         # 8.10.2.3 (PDF p63, June 2025 errata): the detail names the clause (register I-5).
         shear_detail += f" {S304_24_URM_VM_NOTE} (register I-5)."
@@ -4790,6 +4836,10 @@ def _checks(
             units="kN",
             comparison="<=",
             tolerance=1e-8,
+            # G10 (UI M-7): a missing demand or crossing area is INCOMPLETE, as in
+            # the case row, not a failed resistance.
+            unresolved=("incomplete" if wall.stack_vertical_shear is None or wall.stack_joint_area is None
+                        else ""),
         )
 
     if section.face_shell_thickness is not None:
@@ -4921,6 +4971,10 @@ def _checks(
             unresolved="incomplete",
         )
     pd_basis = _pd(wall)[2]
+    # G10 (UI M-7): the Pd items cite the shear clause of the wall type, 7.10 /
+    # 10.10 (S304-14) or 8.10 / 11.10 (S304:24), not both.
+    pd_clause = (_edition_clause(wall, "10.10", "11.10") if reinforced
+                 else _edition_clause(wall, "7.10", "8.10"))
     checks.append(
         Check(
             "pass",
@@ -4930,26 +4984,43 @@ def _checks(
              f"applied (register I-1). Calculated wall self-weight = {self_weight:.2f} kN."
              if pd is not None else
              f"Pd not supplied: {PD_REQUIRED}. Calculated wall self-weight = {self_weight:.2f} kN."),
-            "7.10 / 10.10" if wall.edition == "S304-14" else "8.10 / 11.10",
+            pd_clause,
             check_id="ip.factored_dead_load_compression",
             kind="info",
         )
     )
-    if pd is not None and pd > wall.factored_axial + 1.0e-6:
+    if pd is not None and pd > wall.factored_axial + PD_ABOVE_PF_TOLERANCE:
+        # G10 (UI M-4; ND-2): Pd is the part of the compression on the section
+        # from 0.9 x dead load (S304-14 7.10.2.1 / 10.10.2.1, PDF p56 / p80;
+        # S304:24 3.2). Every load case carries at least 0.9 x its dead load, and a
+        # tensile load of the case lowers Pd and Pf alike, so Pd > Pf means the
+        # case inputs disagree: a D_cnt above the dead load in Pf, or a tension
+        # left out of Pd. INCOMPLETE until they agree (PR #1: information only).
         checks.append(
             Check(
-                "pass",
+                "blocked",
                 "Case Pd above Pf",
-                f"Pd = {pd:.2f} kN exceeds Pf = {wall.factored_axial:.2f} kN. Confirm that this case's "
-                "tensile lateral axial load is included in Pd; the composition cannot be checked from Pd alone.",
-                "7.10 / 10.10" if wall.edition == "S304-14" else "8.10 / 11.10",
+                f"Pd = {pd:.2f} kN exceeds Pf = {wall.factored_axial:.2f} kN. Every load case carries at least "
+                "0.9 x its dead load and a tensile load of the case lowers Pd as much as Pf, so Pd cannot exceed "
+                "Pf: enter this case's counteracting dead load D_cnt (not more than the dead load in Pf) and its "
+                "signed lateral axial load N_lat, or a sourced case Pd, consistent with Pf.",
+                pd_clause,
                 check_id="ip.case_pd_above_pf",
-                kind="info",
+                kind="numeric",
+                demand=pd,
+                limit=wall.factored_axial,
+                units="kN",
+                comparison="<=",
+                tolerance=PD_ABOVE_PF_TOLERANCE,
+                unresolved="incomplete",
             )
         )
     # G9 (A11): toothed joints are now a confirmation (ip.toothed_joints).
-    scope_clauses = (("bearing 10.13, corner-bar columns 10.9" if wall.edition == "S304-14"
-                      else "bearing 11.13, corner-bar columns 11.9"))
+    # G10 (UI M-7): an unreinforced wall lists the Clause 7 / 8 bearing and column
+    # clauses (S304-14 7.14, 7.9; S304:24 8.14, 8.9), not the reinforced ones.
+    scope_clauses = (_edition_clause(wall, "bearing 10.13, corner-bar columns 10.9",
+                                     "bearing 11.13, corner-bar columns 11.9") if reinforced
+                     else _edition_clause(wall, "bearing 7.14, columns 7.9", "bearing 8.14, columns 8.9"))
     checks.append(
         Check(
             "pass",
@@ -5207,7 +5278,10 @@ def calculate_wall(wall: WallInput) -> WallResult:
                    shear.method + (f"; {shear.horizontal_credit_basis}" if shear.horizontal_credit_basis and reinforced
                                    else "; no Vs term for an unreinforced wall" if not reinforced else ""),
                    diagonal_clause),
-        TraceEntry("Vr", _fmt(shear.resistance), "kN", "min(Vm + Vs, Vr,max)", diagonal_clause),
+        TraceEntry("Vr", _fmt(shear.resistance), "kN",
+                   "min(Vm + Vs, Vr,max)" + (f": {shear_governing_term(shear)} governs"
+                                             if shear_governing_term(shear) is not None else ""),
+                   diagonal_clause),
         TraceEntry("Vr (no horizontal steel)", _fmt(shear.resistance_without_horizontal_steel), "kN",
                    ("Vr with Av = 0: horizontal steel required for in-plane shear when Vf exceeds it "
                     f"({ {True: 'required', False: 'not required', None: 'undecided'}[shear.horizontal_steel_required]}; "
@@ -5250,6 +5324,62 @@ def calculate_wall(wall: WallInput) -> WallResult:
                     # UI-6: no k1 text without bond-beam bars.
                     "no horizontal reinforcement entered"),
                    "12.4.2.3; 12.4.2.5(a)" if wall.edition == "S304-14" else "13.4.2.3; 13.4.2.5(a)"),
+    ]
+    # G10 (UI-4, C3): shear and sliding values the engine computed but did not
+    # report: Vr,max, both S304:24 routes and Av,min, the required horizontal Av,
+    # and the developed and required steel across the sliding plane.
+    route = shear.method.split(";")[0]
+    shear_rows = [TraceEntry("Vr,max", f"{shear.maximum_resistance:.3f}", "kN", _vr_max_equation(wall),
+                             _vr_max_clause(wall))]
+    if wall.edition == "S304:24" and reinforced:
+        for name, value, clause, key in (("Vr (simplified)", shear.simplified_resistance, "11.10.2.5", "simplified"),
+                                         ("Vr (general)", shear.general_resistance, "11.10.2.6", "general")):
+            if value is not None:
+                text = (f"min(Vm + Vs, Vr,max) with beta and theta of {clause}"
+                        + ("; selected" if key in route else "; not selected"))
+            elif key == "simplified" and wall.factored_axial < 0.0:
+                text = "not used under net axial tension (11.10.2.4)"
+            else:
+                text = f"not evaluated: {PD_REQUIRED}"
+            shear_rows.append(TraceEntry(name, _fmt(value), "kN", text, clause))
+        shear_rows.append(TraceEntry(
+            "Av,min", _fmt(shear.minimum_horizontal_area_2024, 2), "mm2",
+            "0.35 t s / fy with the entered s and fy of the horizontal steel"
+            if shear.minimum_horizontal_area_2024 is not None else
+            "not reported: 11.10.2.7 applies to fully grouted masonry with horizontal steel entered",
+            "11.10.2.7"))
+    if reinforced:
+        if shear.required_horizontal_area is not None:
+            required_text = ("(Vf - Vm) s / (0.6 phi_s fy dv): Av at each level for the entered s"
+                             if wall.edition == "S304-14" else
+                             "(Vf - Vm) s / (phi_s fy dv cot theta), dv cot theta not above hw, on the selected route: "
+                             "Av at each level for the entered s")
+        elif shear.resistance is not None:
+            required_text = "not computed: Vf > Vr,max, so horizontal steel cannot raise Vr enough"
+        else:
+            required_text = f"not evaluated: {PD_REQUIRED}"
+        shear_rows.append(TraceEntry("Av required", _fmt(shear.required_horizontal_area, 2), "mm2", required_text,
+                                     _edition_clause(wall, "10.10.2.1", "11.10.2.3")))
+    at = next(i for i, row in enumerate(trace) if row.variable == "Vr") + 1
+    trace[at:at] = shear_rows
+    if not reinforced and wall.sliding_plane == "Between masonry courses":
+        dowel_text = "not applicable: no dowel crosses a bed joint between courses of an unreinforced wall"
+    elif sliding.required_dowel_area is None:
+        dowel_text = "not evaluated (see Vr,slide)"
+    else:
+        dowel_text = ("As,dev fully developed such that phi_m mu (Pd + phi_s As,dev fy) = Vf" if wall.edition == "S304-14"
+                      else "As,dev fully developed such that mu (Pd + phi_s As,dev fy) = Vf (no phi_m, register I-4)")
+        if wall.sliding_plane == "Between masonry courses":
+            dowel_text += "; 0 when the shear-bond route alone resists Vf"
+    at = next(i for i, row in enumerate(trace) if row.variable == "Vr,slide") + 1
+    trace[at:at] = [
+        TraceEntry("As,dev (sliding)", f"{sliding.developed_vertical_area:.1f}", "mm2",
+                   ("developed vertical bars crossing the plane" if reinforced else
+                    "base dowels of an unreinforced wall counted at the support joint (B3)")
+                   + "; S304-14 counts fully developed bars only, S304:24 x kdev (register I-13)",
+                   _sliding_clause(wall)),
+        TraceEntry("As required (sliding)", _fmt(sliding.required_dowel_area, 2), "mm2", dowel_text,
+                   _sliding_clause(wall)),
     ]
     if detailing.vertical_compression_development is not None:
         # G6 (A8): tied compression steel credited.
@@ -5369,6 +5499,7 @@ __all__ = [
     "resolved_face_shell_thickness",
     "section_point_at_c",
     "section_properties",
+    "shear_governing_term",
     "ties_qualify",
     "validate_bond_beam_courses",
     "wall_self_weight",

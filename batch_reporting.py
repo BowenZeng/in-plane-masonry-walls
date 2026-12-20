@@ -9,8 +9,10 @@ import math
 from typing import Mapping, Sequence
 
 if __package__:
+    from . import in_plane_engine as engine
     from .load_combinations import BatchResult, CaseResult
 else:
+    import in_plane_engine as engine
     from load_combinations import BatchResult, CaseResult
 
 
@@ -30,7 +32,8 @@ def check_status(check) -> str:
     """Batch/UI status of one engine check; the single mapping for exports and the UI.
 
     A blocked numeric check is UNSUPPORTED (capability missing) or INCOMPLETE
-    (declaration missing) when the engine says so, otherwise BLOCKED (not met).
+    (declaration missing) when the engine says so, otherwise BLOCKED (not met);
+    a resistance check that is not met is FAIL, as in the case row (G10, UI M-7).
     Review items are BLOCKED until confirmed; info items never pass or fail.
     """
     if check.kind == "info":
@@ -41,6 +44,8 @@ def check_status(check) -> str:
         return "INCOMPLETE"
     if check.kind != "review" and check.unresolved == "unsupported":
         return "UNSUPPORTED"
+    if check.kind == "numeric" and check.category == "resistance":
+        return "FAIL"
     return "BLOCKED"
 
 
@@ -77,7 +82,23 @@ def result_rows(batch: BatchResult) -> list[dict[str, object]]:
                "Tr,max (kN)": result.tension_cap if result else None,
                "Mr(Pf) (kN-m)": result.moment_resistance if result else None,
                "Vr diagonal (kN)": result.shear.resistance if result else None,
+               # G10 (C3, UI-4): computed values that no table or export showed.
+               # Vr,max: S304-14 7.10.2.1 / 10.10.2.1 (with the squat increase of
+               # 7.10.2.2 / 10.10.2.2); S304:24 8.10.2.1 / 8.10.2.2, 11.10.2.1.
+               "Vr,max (kN)": result.shear.maximum_resistance if result else None,
+               "Diagonal Vr governed by": engine.shear_governing_term(result.shear) if result else None,
+               # vm: 7.10.2.3 / 10.10.2.3 / 8.10.2.3; none on the S304:24 11.10.2 routes.
+               "vm (MPa)": result.shear.masonry_shear_strength if result else None,
+               "S304:24 simplified Vr (kN)": result.shear.simplified_resistance if result else None,
+               "S304:24 general Vr (kN)": result.shear.general_resistance if result else None,
+               "Av,min (mm2)": result.shear.minimum_horizontal_area_2024 if result else None,
+               # Av at each level for the entered s such that Vm + Vs = Vf.
+               "Required horizontal Av (mm2)": result.shear.required_horizontal_area if result else None,
+               "Vr without horizontal steel (kN)": result.shear.resistance_without_horizontal_steel if result else None,
                "Vr sliding (kN)": result.sliding.resistance if result else None,
+               "Required dowel area (mm2)": result.sliding.required_dowel_area if result else None,
+               "Developed steel across sliding plane (mm2)": result.sliding.developed_vertical_area if result else None,
+               "Computed Auc (mm2)": result.sliding.computed_uncracked_area if result else None,
                "Vr stack joint (kN)": result.shear.stack_vertical_resistance if result else None,
                "Flexural method at Pf": result.curve_method if result else None,
                "Combined IP/OOP interaction screen": result.stability.combined_utilization if result else None}

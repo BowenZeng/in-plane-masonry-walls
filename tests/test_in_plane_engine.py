@@ -406,6 +406,9 @@ class InPlaneEngineTests(unittest.TestCase):
         # (F-045 reversed). Ae = 2 x 36.2 x 5000 = 362 000 mm2, S = 72.4 x 5000^2 / 6 = 301.667e6 mm3;
         # S304-14 7.2.4: (0.6 x 0.40 + 200 000 / 362 000) x 301.667e6 = 239.07 kN-m < Mf = 1000: cracked;
         # e = 1000 / 200 = 5.0 m >= lw/2, so 3(lw/2 - e) < 0 and Auc = 0: Vr = 0.6 x 184.32 = 110.59 kN.
+        # G10 (C3, UI-4): no dowel crosses a bed joint between courses of an unreinforced wall (dowels count
+        # only at the support joint, C in 7.10.5.1, PDF p57), so no required dowel area is reported (was
+        # (400 000 / 0.6 - 184 320) / 340 = 1418.7 mm2).
         result = calculate_wall(
             replace(
                 self.example,
@@ -417,7 +420,7 @@ class InPlaneEngineTests(unittest.TestCase):
             )
         )
         self.assertIsNotNone(result.sliding.bond_route)
-        self.assertGreater(result.sliding.required_dowel_area, 0.0)
+        self.assertIsNone(result.sliding.required_dowel_area)
         self.assertIsNone(result.wall.uncracked_area_fraction)
         self.assertEqual(result.sliding.computed_uncracked_area, 0.0)
         self.assertAlmostEqual(result.sliding.resistance, 110.59, delta=0.005)
@@ -513,6 +516,9 @@ class InPlaneEngineTests(unittest.TestCase):
             wall_role="loadbearing_shear_wall",
             no_toothed_joints_confirmed=True,
         )
+        # G10 (UI M-4): Pf = 300 kN, not the WallInput default 200 kN, which is below this wall's
+        # Pd = 0.9 (150 + 103) = 227.7 kN (ip.case_pd_above_pf INCOMPLETE). The checks listed do not use Pf.
+        wall = replace(wall, factored_axial=300.0)
         for edition in ("S304-14", "S304:24"):
             low = replace(wall, edition=edition, ie_fa_sa02=0.2, seismic_category="SC2")
             pending = [c for c in calculate_wall(low).checks if c.level != "pass"]

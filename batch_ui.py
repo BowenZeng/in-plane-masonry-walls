@@ -112,8 +112,11 @@ def _factor_rows(combinations) -> list[dict]:
 def _initialize() -> None:
     defaults = {
         "load_mode": DIRECT, "direct_version": 0, "generated_version": 0,
+        # G10 (UI M-4): P 300 kN, not 200 kN. With N_lat 0 the default wall gives
+        # Pd = 0.9 (150 + 102.98) = 227.68 kN, which a factored P of 200 kN cannot
+        # carry (ip.case_pd_above_pf); 300 kN keeps the default row consistent.
         "direct_rows": [{"Case ID": "CASE-1", "Name": "Original case", "Enabled": True,
-                         "P (kN)": 200.0, "M (kN-m)": 1000.0, "V (kN)": 200.0,
+                         "P (kN)": 300.0, "M (kN-m)": 1000.0, "V (kN)": 200.0,
                          "Joint V (kN)": None, lc.DCNT_COLUMN: None, lc.NLAT_COLUMN: None,
                          lc.NCB_COLUMN: None, lc.EQ_COLUMN: False}],
         "contribution_rows": [{"Load": key, "P (kN)": 150.0 if key == "D" else 0.0,
@@ -638,7 +641,8 @@ def pm_chart(batch: lc.BatchResult, selected_id: str | None) -> alt.Chart | None
         if not case.enabled or case.error or not all(math.isfinite(v) for v in (case.actions.p, case.actions.m)):
             continue
         statuses = {member.edition: member.resistance_status for member in batch.results if member.case is case}
-        overall = next((status for status in ("FAIL", "INVALID", "INCOMPLETE", "PASS") if status in statuses.values()), "INVALID")
+        overall = next((status for status in ("FAIL", "INVALID", "UNSUPPORTED", "INCOMPLETE", "PASS")
+                        if status in statuses.values()), "INVALID")
         demands.append({"Case ID": case.case_id, "M": abs(case.actions.m), "P": case.actions.p,
                         "Signed M": case.actions.m, "Signed V": case.actions.v, "Result": overall,
                         "Selection": "Selected" if case.case_id == selected_id else "Other case", **statuses})
@@ -655,8 +659,8 @@ def pm_chart(batch: lc.BatchResult, selected_id: str | None) -> alt.Chart | None
         order="Order:Q", tooltip=["Edition:N", "Curve:N", "M:Q", "P:Q"])
     points = alt.Chart(demand_frame).mark_point(size=110, filled=True).encode(
         x=x, y=y, shape=alt.Shape("Selection:N", scale=alt.Scale(domain=["Selected", "Other case"], range=["cross", "circle"])),
-        color=alt.Color("Result:N", scale=alt.Scale(domain=["PASS", "FAIL", "INCOMPLETE", "INVALID"],
-                                                    range=["#15803d", "#dc2626", "#b45309", "#6b7280"])),
+        color=alt.Color("Result:N", scale=alt.Scale(domain=["PASS", "FAIL", "UNSUPPORTED", "INCOMPLETE", "INVALID"],
+                                                    range=["#15803d", "#dc2626", "#7c3aed", "#b45309", "#6b7280"])),
         tooltip=["Case ID:N", "P:Q", "Signed M:Q", "Signed V:Q",
                  alt.Tooltip(field="S304-14", type="nominal"), alt.Tooltip(field="S304:24", type="nominal")])
     return (lines + points).resolve_scale(color="independent").properties(height=480).interactive()
@@ -741,8 +745,14 @@ def render_batch(wall: engine.WallInput) -> None:
                "and project load-combination coverage must also be resolved; this is not a full CSA compliance verdict.")
     if batch.results:
         frame = pd.DataFrame(reports.result_rows(batch))
+        # G10 (C3, UI-4): Vr,max and what governs, vm, both S304:24 routes, Av,min, the
+        # required horizontal Av, Vr without horizontal steel, and the sliding steel and Auc.
         display_columns = ["Case ID", "Edition", "P (kN)", "Signed M (kN-m)", "Signed V (kN)", "Pd (kN)",
-                           "Pr,max (kN)", "Tr,max (kN)", "Mr(Pf) (kN-m)", "Vr diagonal (kN)", "Vr sliding (kN)",
+                           "Pr,max (kN)", "Tr,max (kN)", "Mr(Pf) (kN-m)", "Vr diagonal (kN)", "Vr,max (kN)",
+                           "Diagonal Vr governed by", "vm (MPa)", "S304:24 simplified Vr (kN)", "S304:24 general Vr (kN)",
+                           "Av,min (mm2)", "Required horizontal Av (mm2)", "Vr without horizontal steel (kN)",
+                           "Vr sliding (kN)", "Required dowel area (mm2)", "Developed steel across sliding plane (mm2)",
+                           "Computed Auc (mm2)",
                            "Vr stack joint (kN)", "Axial compression utilization", "Axial tension utilization",
                            "P-M utilization", "Diagonal shear utilization", "Sliding utilization", "Stack-joint shear utilization",
                            "IP resistance", "Additional checks", "Supplement review", "Issues"]

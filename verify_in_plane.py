@@ -53,11 +53,22 @@ def complete_wall(**changes: object) -> WallInput:
 def with_case_pd(wall: WallInput) -> WallInput:
     """The case Pd of the matrix: 0.9 (D 150 kN + self-weight above the section)
     with no lateral axial load, unless the case supplies its own (WP2: the
-    engine has no Pd fallback)."""
+    engine has no Pd fallback).
+
+    G10 (UI M-4): a case whose Pf is below 0.9 D is a 0.9 D + lateral case whose
+    signed lateral axial load N_lat = Pf - 0.9 D brings P down to Pf, so its
+    Pd = 0.9 D + N_lat = Pf. Without it Pd > Pf (for example 0.9 (150 + 102.98)
+    = 227.68 kN against the default Pf = 200 kN), which is inconsistent and now
+    makes ip.case_pd_above_pf INCOMPLETE."""
     if wall.dead_load_compression is not None:
         return wall
-    return replace(wall, dead_load_compression=PD_DEAD_LOAD_FACTOR * (150.0 + wall_self_weight(wall)),
-                   pd_basis="matrix case composition: 0.9 (150 kN + self-weight); no lateral axial load")
+    dead = PD_DEAD_LOAD_FACTOR * (150.0 + wall_self_weight(wall))
+    if wall.factored_axial >= dead:
+        return replace(wall, dead_load_compression=dead,
+                       pd_basis="matrix case composition: 0.9 (150 kN + self-weight); no lateral axial load")
+    return replace(wall, dead_load_compression=wall.factored_axial,
+                   pd_basis=f"matrix case composition: 0.9 (150 kN + self-weight) = {dead:.3f} kN with N_lat = "
+                            f"{wall.factored_axial - dead:.3f} kN, so Pd = Pf")
 
 
 def blocked_count(result: object) -> int:

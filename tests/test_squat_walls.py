@@ -65,12 +65,13 @@ class S304_24TensionSteelCentroidTests(unittest.TestCase):
         self.assertEqual(status(result, "ip.axial_load_plus_in_plane_moment"), "PASS")
 
     def test_verdict_follows_the_clause_value(self):
-        # Same wall, Mf = 200 kN-m: Mr = 178.685 kN-m < 200 -> the P-M check is not met (BLOCKED).
+        # Same wall, Mf = 200 kN-m: Mr = 178.685 kN-m < 200 -> the P-M check is not met (level blocked;
+        # status FAIL since G10, UI M-7, as in the case row).
         # PR #1's 254.378 kN-m passed it.
         result = calculate_wall(s304_24_two_25m_bars(factored_moment=200.0))
         self.assertAlmostEqual(result.moment_resistance, 178.685, places=3)
         self.assertEqual(check(result, PM).level, "blocked")
-        self.assertEqual(status(result, "ip.axial_load_plus_in_plane_moment"), "BLOCKED")
+        self.assertEqual(status(result, "ip.axial_load_plus_in_plane_moment"), "FAIL")
 
     def test_two_bar_wall_under_axial_compression(self):
         # S304:24 fully grouted 5000 x 4800 x 190 mm, 30 MPa Type S units: Table 4 "30 or more" row,

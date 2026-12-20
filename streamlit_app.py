@@ -18,6 +18,9 @@ BAR_AREAS = engine.BAR_AREAS
 WallInput = engine.WallInput
 
 BUILD_MARKER = "2026-11-02.01"
+# G10 (E2): the S304:24 side follows the current print of the standard, the April 2024 edition with the
+# June 2025 errata built in (8.10.2.3 vm with sqrt(f'm), PDF p63; 11.10.2.5 a) reference, PDF p96).
+STANDARDS_CAPTION = "Standards: CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata)."
 SOURCE_URL = "https://github.com/BowenZeng/in-plane-masonry-walls"
 # Pinned in requirements.txt (plan 7.3, F-148): width="stretch" and the AppTest
 # accessors the UI tests use need this version.
@@ -117,6 +120,7 @@ def main() -> None:
     )
 
     st.title("In-plane masonry wall design")
+    st.caption(STANDARDS_CAPTION)
     st.link_button("Source code", SOURCE_URL)
 
     with st.sidebar:
@@ -147,7 +151,15 @@ def main() -> None:
 
         st.header("Masonry")
         material = st.columns(2)
-        unit_strength = material[0].selectbox("Specified unit strength (MPa)", [10.0, 15.0, 20.0, 25.0, 30.0], index=1)
+        # G10 (OP12): units above 30 MPa can be selected; Table 4 gives them the "30 or more" row (B7).
+        unit_strength = material[0].selectbox(
+            "Specified unit strength (MPa)",
+            [10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0],
+            index=1,
+            help="f'm from Table 4 (S304-14 PDF p131 / S304:24 Table 4): 25 MPa is interpolated linearly, and "
+                 "units of 30 MPa or more take the '30 or more' row, so 35 and 40 MPa give the 30 MPa f'm. A "
+                 "higher f'm from prism tests (5.1.2 / 6.1.2) is not used by the app.",
+        )
         mortar = material[1].selectbox("Mortar", ["Type S", "Type N"])
         unreinforced_condition = st.selectbox(
             "Unreinforced section condition",
@@ -211,8 +223,13 @@ def main() -> None:
             disabled=not (uses_face_shell or wire_on_face_shells),
             help="S304-14 effective area, the clear-cell bound and the joint-wire dcs min(tf/2, 2(t - tf)/3) "
                  "(both editions). Prefilled from the comparison workbook "
-                 "(CSA A165.1 not supplied; unverified): confirm against the selected unit.",
+                 "(CSA A165.1 not supplied; unverified): confirm against the selected unit. The prefilled value "
+                 "is used but reported as not declared (INCOMPLETE, register I-14) until you edit it or tick "
+                 "'Selected unit geometry is confirmed'.",
         )
+        # G10 (UI M-5): an untouched prefilled value is still the shadow seed of keyed_seed.
+        face_shell_edited = st.session_state.get("_seed_face_shell_thickness") != st.session_state.get(
+            "face_shell_thickness")
         keyed_seed("minimum_face_shell_thickness", None, follow=False)
         clamp_keyed("minimum_face_shell_thickness", 1.0, float(face_shell),
                     "S304:24 minimum face-shell thickness reduced from {old:g} mm to the mortar-bedded {new:g} mm.")
@@ -237,7 +254,14 @@ def main() -> None:
             "Selected unit geometry is confirmed",
             value=False,
             disabled=not uses_face_shell,
+            help="Confirms the mortar-bedded face-shell thickness above (it is then declared for S304-14, "
+                 "register I-14), the cell width, the mortar-bedded area and the grout layout. Partially grouted "
+                 "walls: clears the Table 4 Note 3 review item. The S304:24 minimum face-shell thickness is "
+                 "declared only by entering it.",
         )
+        # G10 (UI M-5): the prefilled reference value is sent as not declared (None: the engine uses the same
+        # reference value and reports ip.unit_face_shell_declared INCOMPLETE) until it is edited or confirmed.
+        face_shell_declared = face_shell_edited or bool(unit_geometry_confirmed and uses_face_shell)
 
         st.header("Vertical reinforcement")
         reinforced = wall_type != URM
@@ -651,7 +675,7 @@ def main() -> None:
         unreinforced_precracked=bool(precracked and not reinforced),
         partial_grout_method=partial_method,
         unit_geometry_confirmed=bool(unit_geometry_confirmed),
-        face_shell_thickness=float(face_shell),
+        face_shell_thickness=float(face_shell) if face_shell_declared else None,
         minimum_face_shell_thickness=None if minimum_face_shell is None else float(minimum_face_shell),
         grouted_cell_width=float(grouted_cell_width),
         bar_size=bar_size,

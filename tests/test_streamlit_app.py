@@ -174,7 +174,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         frame = self.results()
         self.assertEqual(len(frame), 2)
         self.assertEqual(set(frame["Case ID"]), {"CASE-1"})
-        self.assertTrue((frame["P (kN)"] == 200).all())
+        self.assertTrue((frame["P (kN)"] == 300).all())  # G10 (UI M-4): was 200 kN, below Pd 227.68 kN
         self.assertTrue((frame["Signed M (kN-m)"] == 1000).all())
         self.assertTrue((frame["Signed V (kN)"] == 200).all())
         self.assertEqual(set(frame["Edition"]), {"S304-14", "S304:24"})
@@ -184,6 +184,141 @@ class StreamlitRegressionTests(unittest.TestCase):
                                  "Calculation traces CSV", "P-M points CSV"})
         self.assertEqual(self.app.get("link_button")[0].proto.url,
                          "https://github.com/BowenZeng/in-plane-masonry-walls")
+
+    def test_page_states_the_standards_and_their_print(self):
+        """G10 (E2): the page names both standards and the S304:24 print it follows (April 2024 with the
+        June 2025 errata: 8.10.2.3 vm with sqrt(f'm), PDF p63)."""
+        self.assertIn("Standards: CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata).",
+                      [c.value for c in self.app.caption])
+
+    def test_default_row_carries_its_dead_load(self):
+        """G10 (UI M-4): the default direct row is P 300 kN. With N_lat 0 the default wall gives Pd =
+        0.9 (150 + 102.98) = 227.68 kN <= Pf = 300 kN: no 'Case Pd above Pf' item. A row at P 200 kN
+        cannot carry that dead load: the item is INCOMPLETE in both editions (S304-14 10.10, S304:24 11.10)."""
+        self.set_cases([case_row("CASE-1", p=300.0, m=1000.0, v=200.0)])
+        for checks in tables(self.app, "Check", "Category", "Clause"):
+            self.assertNotIn("Case Pd above Pf", set(checks["Check"]))
+        self.set_cases([case_row("CASE-1", p=200.0, m=1000.0, v=200.0)])
+        pd = 0.9 * (150.0 + self_weight(5000.0))
+        self.assertAlmostEqual(pd, 227.682, places=3)
+        for checks, clause in zip(tables(self.app, "Check", "Category", "Clause"), ("10.10", "11.10")):
+            item = checks.set_index("Check").loc["Case Pd above Pf"]
+            self.assertEqual((item["Status"], item["Clause"]), ("INCOMPLETE", clause))
+            self.assertIn("Pd = 227.68 kN exceeds Pf = 200.00 kN", item["Result"])
+        self.assertTrue((self.results()["Additional checks"] == "OUTSTANDING").all())
+
+    def test_result_table_shows_vr_max_routes_and_sliding_steel(self):
+        """G10 (C3, UI-4): default wall, case P 300 / M 1000 / V 200 kN, N_lat 0, no horizontal steel,
+        base joint with the five 15M developed. Pd = 0.9 (150 + 102.98) = 227.682 kN; dv = 4000 mm.
+        S304-14 (10.10.2.1-10.10.2.3, PDF p80-81): Mf/(Vf dv) = 1000e6 / (200e3 x 4000) = 1.25 -> 1.0;
+          vm = 0.16 x 1.0 x sqrt(7.5) = 0.43818 MPa; Vm = 0.6 (0.43818 x 190 x 4000 + 0.25 x 227 682)
+          = 233.962 kN < Vr,max = 0.4 x 0.6 x sqrt(7.5) x 190 x 4000 = 499.523 kN: Vm + Vs governs;
+          Vf < Vm, so no horizontal Av is required. Sliding (10.10.5.1): Vr = 0.6 (227.682 + 0.85 x 1000 x
+          400 / 1000) = 340.609 kN; required As = (200 000 / 0.6 - 227 682) / 340 = 310.74 mm2.
+        S304:24 (11.10.2.1-11.10.2.6, PDF p95-96): Vr,max = 0.25 x 0.6 x 9 x 190 x 4000 = 1026.0 kN.
+          Av = 0 < Av,min: simplified beta = 230 / (1000 + 1.4 x 4000) = 0.0348485, Vm = 0.6 x 0.0348485 x 3
+          x 190 x 4000 = 47.673 kN; general eps_x = (1000e6 / 4000 + 200e3 - 150e3) / (2 x 200 000 x 600)
+          = 0.00125, beta = 0.40 / 2.875 x 1300 / 6600 = 0.0274045, Vm = 37.489 kN, the lower (general
+          route). theta = 29 + 7000 x 0.00125 = 37.75 deg, dv cot theta = 5166 mm -> hw = 5000 mm; required
+          Av at s = 200 mm = (200 000 - 37 489) x 200 / (0.85 x 400 x 5000) = 19.12 mm2. Sliding (11.10.5.1,
+          register I-4): Vr = 227.682 + 340 = 567.682 kN >= Vf, required As = 0.
+        """
+        self.set_cases([case_row("CASE-1", p=300.0, m=1000.0, v=200.0)])
+        expected = {
+            "S304-14": {"Vr diagonal (kN)": 233.962, "Vr,max (kN)": 499.523, "vm (MPa)": 0.43818,
+                        "Required horizontal Av (mm2)": 0.0, "Vr without horizontal steel (kN)": 233.962,
+                        "Vr sliding (kN)": 340.609, "Required dowel area (mm2)": 310.74,
+                        "Developed steel across sliding plane (mm2)": 1000.0},
+            "S304:24": {"Vr diagonal (kN)": 37.489, "Vr,max (kN)": 1026.0, "S304:24 simplified Vr (kN)": 47.673,
+                        "S304:24 general Vr (kN)": 37.489, "Required horizontal Av (mm2)": 19.12,
+                        "Vr without horizontal steel (kN)": 37.489, "Vr sliding (kN)": 567.682,
+                        "Required dowel area (mm2)": 0.0, "Developed steel across sliding plane (mm2)": 1000.0},
+        }
+        for edition, values in expected.items():
+            row = self.result("CASE-1", edition)
+            for column, value in values.items():
+                with self.subTest(edition=edition, column=column):
+                    self.assertAlmostEqual(float(row[column]), value, delta=0.006)
+        self.assertEqual(self.result("CASE-1", "S304-14")["Diagonal Vr governed by"], "Vm + Vs")
+        self.assertEqual(self.result("CASE-1", "S304:24")["Diagonal Vr governed by"], "Vm + Vs (general route)")
+        s304_14, s304_24 = (t.set_index("variable") for t in tables(self.app, "variable", "value", "equation"))
+        self.assertEqual(s304_14.loc["Vr,max", "value"], "499.523")
+        self.assertEqual(s304_24.loc["Vr (general)", "value"], "37.489")
+        self.assertIn("selected", s304_24.loc["Vr (general)", "equation"])
+
+    def test_units_above_30_mpa_use_the_30_or_more_row(self):
+        """G10 (OP12): Table 4 (S304-14 PDF p131; S304:24 Table 4) stops at the '30 or more' row, so 35 and
+        40 MPa units take the 30 MPa values: Type S grouted f'm = 13.5 MPa (S304-14) and 16.0 MPa (S304:24).
+        The results do not change from 30 to 40 MPa."""
+        label = "Specified unit strength (MPa)"
+        self.assertEqual(control(self.app, "selectbox", label).options,
+                         ["10.0", "15.0", "20.0", "25.0", "30.0", "35.0", "40.0"])
+        self.set_cases([case_row("CASE-1", p=300.0, m=1000.0, v=200.0)])
+        frames = {}
+        for strength in (30.0, 40.0):
+            self.set_input("selectbox", label, strength)
+            frames[strength] = self.results().drop(columns=["Input fingerprint"], errors="ignore")
+            for trace, fm in zip(tables(self.app, "variable", "value", "equation"), (13.5, 16.0)):
+                self.assertAlmostEqual(float(trace.set_index("variable").loc["f'm,g", "value"]), fm)
+        self.assertTrue(frames[30.0].equals(frames[40.0]))
+
+    def test_prefilled_face_shell_is_not_a_declaration(self):
+        """G10 (UI M-5, register I-14): hollow unreinforced default wall. The prefilled 36.2 mm face shell
+        is used, but S304-14 reports it as not declared (INCOMPLETE, 7.3) until it is edited or the unit
+        geometry is confirmed. S304:24 uses the 3.1 minimum face shell, declared only by entering it."""
+        title = "Unit face-shell thickness declared"
+        face = "Mortar-bedded face-shell thickness tf (mm) - reference value, confirm"
+        self.set_cases([case_row("U", p=300.0, m=150.0, v=30.0)])
+        self.set_input("selectbox", "Wall type", "Unreinforced masonry")
+        s304_14, s304_24 = (t.set_index("Check") for t in tables(self.app, "Check", "Category", "Clause"))
+        self.assertEqual(s304_14.loc[title, "Status"], "INCOMPLETE")
+        self.assertIn("tf = 36.2 mm", s304_14.loc[title, "Result"])
+        self.assertIn("reference", s304_14.loc[title, "Result"])
+        self.assertEqual(s304_24.loc[title, "Status"], "INCOMPLETE")
+        self.set_input("checkbox", "Selected unit geometry is confirmed", True)
+        s304_14, s304_24 = (t.set_index("Check") for t in tables(self.app, "Check", "Category", "Clause"))
+        self.assertEqual(s304_14.loc[title, "Status"], "PASS")
+        self.assertIn("declared", s304_14.loc[title, "Result"])
+        self.assertEqual(s304_24.loc[title, "Status"], "INCOMPLETE")
+        self.set_input("checkbox", "Selected unit geometry is confirmed", False)
+        self.assertEqual(tables(self.app, "Check", "Category", "Clause")[0].set_index("Check").loc[title, "Status"],
+                         "INCOMPLETE")
+        # An entered value is a declaration: Ae = 2 x 32 x 5000 = 320 000 mm2 (S304-14).
+        self.set_input("number_input", face, 32.0)
+        self.assertEqual(tables(self.app, "Check", "Category", "Clause")[0].set_index("Check").loc[title, "Status"],
+                         "PASS")
+        trace = tables(self.app, "variable", "value", "equation")[0].set_index("variable")
+        self.assertAlmostEqual(float(trace.loc["Ae", "value"]), 320_000.0)
+
+    def test_reduced_auc_entry_lowers_the_unreinforced_bond_route(self):
+        """G10 (R5): a per-case Auc/Ae at or below the computed value is used as entered (no confirmation).
+
+        Hollow unreinforced default wall between courses, case P 200 / M 0 / V 30 kN, N_lat 0.
+        SW = 5 x 5 x 0.19 x 0.56 x 2100 x 9.81 = 54.799 kN, Pd = 0.9 (150 + 54.799) = 184.319 kN.
+        M = 0: uncracked, computed Auc = Ae.
+        S304-14 7.10.5.1 (PDF p57): Ae = 2 x 36.2 x 5000 = 362 000 mm2, f'm = 10 MPa; blank:
+          Vr = 0.16 x 0.6 x sqrt(10) x 362 000 + 0.6 x 184 319 = 109.895 + 110.591 = 220.487 kN;
+          Auc/Ae = 0.2: 0.096 x sqrt(10) x 72 400 + 110.591 = 21.979 + 110.591 = 132.570 kN.
+        S304:24 8.10.5 (mu C without phi_m, register I-4): 3.1 minimum face shell not entered, reference 30 mm:
+          Ae = 2 x 30 x 5000 = 300 000 mm2, f'm = 12 MPa; blank: 0.096 x sqrt(12) x 300 000 + 184.319 =
+          99.766 + 184.319 = 284.085 kN; Auc/Ae = 0.2: 19.953 + 184.319 = 204.272 kN.
+        """
+        self.set_cases([case_row("U", p=200.0, m=0.0, v=30.0)])
+        self.set_input("selectbox", "Wall type", "Unreinforced masonry")
+        self.set_input("selectbox", "Sliding plane", "Between masonry courses")
+        self.assertAlmostEqual(self.result("U", "S304-14")["Vr sliding (kN)"], 220.487, delta=0.001)
+        self.assertAlmostEqual(self.result("U", "S304:24")["Vr sliding (kN)"], 284.085, delta=0.001)
+        self.assertAlmostEqual(float(self.result("U", "S304-14")["Computed Auc (mm2)"]), 362_000.0, delta=0.5)
+        self.assertAlmostEqual(float(self.result("U", "S304:24")["Computed Auc (mm2)"]), 300_000.0, delta=0.5)
+        control(self.app, "number_input", "Uncracked effective-area fraction Auc/Ae").set_value(0.2)
+        control(self.app, "button", "Save and review case inputs").click()
+        self.run_app()
+        self.assertAlmostEqual(self.result("U", "S304-14")["Vr sliding (kN)"], 132.570, delta=0.001)
+        self.assertAlmostEqual(self.result("U", "S304:24")["Vr sliding (kN)"], 204.272, delta=0.001)
+        for checks in tables(self.app, "Check", "Category", "Clause"):
+            self.assertNotIn("Entered Auc above the computed in-plane value", set(checks["Check"]))
+        for edition in ("S304-14", "S304:24"):  # no dowel crosses a bed joint between courses (7.10.5.1 / 8.10.5)
+            self.assertIsNone(self.result("U", edition)["Required dowel area (mm2)"])
 
     def test_selection_never_changes_batch_or_governing_and_unselected_failure_counts(self):
         self.set_cases([case_row("SAFE"), case_row("FAIL", m=5000)])
@@ -536,8 +671,11 @@ class StreamlitRegressionTests(unittest.TestCase):
     def test_success_only_without_a_blocked_code_limit(self):
         """F-126 / UI-7 / G9: every IP resistance passes, but the undeclared hazard, SFRS and role items block
         the success message; once declared, the open review items and diagnostics still hold it back until
-        they are cleared, and a failed linked OOP stability result brings the warning back."""
-        self.set_cases([case_row("SAFE")])
+        they are cleared, and a failed linked OOP stability result brings the warning back.
+
+        G10 (UI M-4): P 300 kN, so Pf >= Pd = 0.9 (150 + 102.98) = 227.68 kN (P 200 kN now leaves 'Case Pd
+        above Pf' INCOMPLETE); M 50 / V 20 kN still pass every resistance check."""
+        self.set_cases([case_row("SAFE", p=300.0)])
         self.assertTrue((self.results()["IP resistance"] == "PASS").all())
         self.assertFalse(self.app.success)
         warning = next(w.value for w in self.app.warning if "Blocked code limits" in w.value)
@@ -582,8 +720,9 @@ class StreamlitRegressionTests(unittest.TestCase):
         for the other SFRS rules to be confirmed; any other SFRS wall stays UNSUPPORTED.
 
         Default wall, 5-15M at s = (5000 - 200) / 4 = 1200 mm, t = 190: less than min(12 x 200, 2400) = 2400 mm
-        (S304-14 16.5.2(a), PDF p118; S304:24 17.5.2 a), PDF p136), IEFaSa(0.2) = 0.20 / SC2."""
-        self.set_cases([case_row("SAFE")])
+        (S304-14 16.5.2(a), PDF p118; S304:24 17.5.2 a), PDF p136), IEFaSa(0.2) = 0.20 / SC2.
+        G10 (UI M-4): P 300 kN >= Pd = 227.68 kN (see test_success_only_without_a_blocked_code_limit)."""
+        self.set_cases([case_row("SAFE", p=300.0)])
         self.clear_wall_items()
         self.declare_seismic("Not part of the SFRS", hazard=0.20, category="SC2")
         self.save_oop_results()

@@ -67,7 +67,8 @@ bar count (blank = all bars) is never raised and is reduced to the bar count
 with a notice; the height above the checked section is kept when hw changes,
 follows hw only while it equals hw (base section), and is reduced to hw with a
 notice; the face-shell and clear-cell reference values follow the unit
-thickness only until edited. Declarations the engine needs (bond-beam end
+thickness only until edited. A prefilled face-shell value is used but reported
+as not declared (INCOMPLETE) until it is edited or the unit geometry is confirmed. Declarations the engine needs (bond-beam end
 anchorage, bars per bond beam and their clear spacing, bond-beam courses above
 the section, joint-reinforcement f'gr in Type N mortar, joint-wire splice lap,
 tie legs perpendicular to t through a compression lap, distributed flexural

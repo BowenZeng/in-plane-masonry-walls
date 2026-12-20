@@ -421,10 +421,12 @@ def review_supplement(wall: engine.WallInput, case: LoadCase,
 
 
 def _resistance(check: str, demand: float | None, resistance: float | None,
-                *, outside_axial_domain: bool = False) -> ResistanceCheck:
+                *, outside_axial_domain: bool = False, unsupported: bool = False) -> ResistanceCheck:
     if demand is None or resistance is None:
+        # G10 (UI M-7): a resistance the engine cannot model (the deep-section
+        # Mr of 10.2.8 / 11.2.8, register I-10) is UNSUPPORTED, as in the checks table.
         return ResistanceCheck(check, demand, resistance, None,
-                               "FAIL" if outside_axial_domain else "INCOMPLETE")
+                               "FAIL" if outside_axial_domain else "UNSUPPORTED" if unsupported else "INCOMPLETE")
     # Zero resistance with positive demand is a failure, never a zero ratio.
     utilization = demand / resistance if resistance > 0.0 else (0.0 if demand == 0.0 else math.inf)
     return ResistanceCheck(check, demand, resistance, utilization,
@@ -438,7 +440,8 @@ def _resistance_checks(result: engine.WallResult) -> tuple[ResistanceCheck, ...]
                         result.axial_cap if wall.factored_axial >= 0.0 else result.tension_cap)
     checks = [axial,
               _resistance("P-M", wall.factored_moment, result.moment_resistance,
-                          outside_axial_domain=axial.status == "FAIL"),
+                          outside_axial_domain=axial.status == "FAIL",
+                          unsupported=result.moment_resistance_reason == "deep_section_model_outside_range"),
               _resistance("Diagonal shear", wall.factored_shear, result.shear.resistance),
               _resistance("Sliding", wall.factored_shear, result.sliding.resistance)]
     if wall.bond_pattern == "Stack pattern":
@@ -566,6 +569,7 @@ def check_load_cases(
                 result = engine.calculate_wall(adjusted)
                 checks = _resistance_checks(result)
                 status = ("FAIL" if any(c.status == "FAIL" for c in checks) else
+                          "UNSUPPORTED" if any(c.status == "UNSUPPORTED" for c in checks) else
                           "INCOMPLETE" if any(c.status == "INCOMPLETE" for c in checks) else "PASS")
                 issues = ("Supplemental inputs are stale; linked OOP results were not used.",) if stale else ()
                 # Info items are ignored when they pass; every other unpassed

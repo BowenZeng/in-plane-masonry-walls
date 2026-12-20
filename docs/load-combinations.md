@@ -98,8 +98,11 @@ with the cases require review against the direct-case inputs.
 
 ## Direct actions: worked example
 
-The initial direct row retains the previous defaults: P = 200 kN, M = 1000 kNm,
-V = 200 kN. Add rows from the factored analysis; for example, `WIND-REVERSE` with
+The initial direct row is P = 300 kN, M = 1000 kNm, V = 200 kN (P was 200 kN
+before G10, less than the default wall's Pd = 0.9 (150 + 102.98) = 227.68 kN).
+A case whose Pd exceeds its P is inconsistent (Pd is part of the compression on
+the section): `ip.case_pd_above_pf` is INCOMPLETE until D_cnt, the lateral axial
+load or P is corrected. Add rows from the factored analysis; for example, `WIND-REVERSE` with
 P = -100 kN, M = -250 kNm, and V = -60 kN. These are final actions; the program
 does not automatically reverse, refactor, or add weight to them. The solver uses
 P = -100, |M| = 250, |V| = 60, retaining the original signs in exports.
@@ -151,6 +154,8 @@ axial force. Missing OOP results never receive assumed passing values.
 - **PASS**: the implemented IP resistance checks pass for that case and edition.
 - **FAIL**: a known demand exceeds resistance, including axial overload or positive
   demand with zero resistance. Undefined P–M utilization remains blank, not zero.
+- **UNSUPPORTED**: a resistance the engine cannot model for this case (the
+  deep-section Mr of 10.2.8 / 11.2.8 outside its range, register I-10).
 - **INCOMPLETE**: a required demand/resistance input or declaration is missing or
   stale (for example the case's signed lateral axial load).
 - **INVALID**: malformed, unsupported, nonfinite, or conflicting inputs prevented
@@ -158,7 +163,8 @@ axial force. Missing OOP results never receive assumed passing values.
 
 Additional checks report outstanding detailing, connections, OOP, the seismic
 items and other engine checks separately; their statuses come from
-`batch_reporting.check_status` (INFO, PASS, INCOMPLETE, UNSUPPORTED, BLOCKED).
+`batch_reporting.check_status` (INFO, PASS, INCOMPLETE, UNSUPPORTED, BLOCKED; a
+resistance check that is not met reads FAIL, as in the case row).
 Since G9 the seismic items follow the site hazard entered for every wall
 (S304-14 IEFaSa(0.2), S304:24 Seismic Category; `ip.seismic_basis_declared` is
 INCOMPLETE until it is entered), not the earthquake flag of a case, which is a
@@ -183,7 +189,11 @@ curves have explicit names; the lower-resistance method is evaluated individuall
 at each Pf. A curve selected at one Pf is not presented as a global lower envelope.
 
 Five CSV exports cover all enabled cases: results, governors, checks, calculation
-traces, and P–M points. Case reports include edition, section, basis, signed
+traces, and P–M points. The results table and CSV also give Vr,max and which term
+governs the diagonal Vr, vm, both S304:24 routes (simplified and general), Av,min,
+the horizontal Av required at the entered spacing, Vr without horizontal steel,
+the dowel area required for sliding (none between courses of an unreinforced wall),
+the steel developed across the sliding plane and the computed Auc. Case reports include edition, section, basis, signed
 actions, factors, direction, self-weight treatment, source provenance and input
 fingerprint. Traces include each exact WallInput used by the engine. P–M CSV
 points describe sampled curves, while design resistance uses direct equilibrium.

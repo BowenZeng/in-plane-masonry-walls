@@ -404,7 +404,8 @@ class FlashingFrictionERV3(unittest.TestCase):
         #   required As = (200 000 / (0.6 x 0.5) - 200 000) / (0.85 x 400) = 1372.549 mm2.
         # S304:24 11.10.5.1 (no phi_m, register I-4): Vr = 0.5 x 540 = 270.0 kN;
         #   required As = (200 000 / 0.5 - 200 000) / 340 = 588.235 mm2.
-        for edition, vr, required, verdict in (("S304-14", 162.0, 1372.549, "BLOCKED"),
+        # G10 (UI M-7): a resistance check that is not met reads FAIL, as in the case row.
+        for edition, vr, required, verdict in (("S304-14", 162.0, 1372.549, "FAIL"),
                                                ("S304:24", 270.0, 588.235, "PASS")):
             wall = WallInput(edition=edition, dead_load_compression=200.0, pd_basis="test case Pd",
                              flashing_at_section=True, flashing_friction=0.5)
@@ -479,9 +480,9 @@ class UnreinforcedBaseDowels(unittest.TestCase):
 
     def test_developed_dowel_is_added_to_c(self):
         none = calculate_wall(self.base())
-        # 7.10.5.1: Vr = phi_m mu C = 0.6 x 1.0 x 40 = 24.0 kN < Vf = 40: blocked.
+        # 7.10.5.1: Vr = phi_m mu C = 0.6 x 1.0 x 40 = 24.0 kN < Vf = 40: not met (FAIL since G10, UI M-7).
         self.assertAlmostEqual(none.sliding.resistance, 24.0, places=9)
-        self.assertEqual(status(none, "ip.sliding_shear"), "BLOCKED")
+        self.assertEqual(status(none, "ip.sliding_shear"), "FAIL")
         # Required dowel area: (40000 / 0.6 - 40000) / (0.85 x 400) = 26666.7 / 340 = 78.431 mm2.
         self.assertAlmostEqual(none.sliding.required_dowel_area, (40_000 / 0.6 - 40_000) / 340.0, places=9)
         self.assertFalse(any(c.check_id == "ip.unreinforced_base_dowels" for c in none.checks))
@@ -712,12 +713,12 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
         # UI-3: clause 7.10.4 / 8.10.4, not the reinforced-wall 10.10.4 / 11.10.4.
         # Four levels of one 15M cross the head joint (3000 mm high, s = 800 mm):
         # As = 4 x 200 = 800 mm2; Ch = phi_s As fy = 0.85 x 800 x 400 = 272 000 N.
-        # S304-14 7.10.4: Vr = phi_m mu Ch = 0.6 x 0.7 x 272 = 114.24 kN < 120: blocked.
+        # S304-14 7.10.4: Vr = phi_m mu Ch = 0.6 x 0.7 x 272 = 114.24 kN < 120: not met (FAIL since G10, UI M-7).
         # S304:24 8.10.4: Vr = mu Ch = 1.0 x 272 = 272 kN >= 120: pass.
         # (PR #1: 0.0 kN in both, as the 800 mm spacing was refused by analogy to 10.15.1.4.)
         wall = self.stack(stack_joint_area=800.0, stack_vertical_shear=120.0)
         for edition, expected, expected_status, clause in (
-            ("S304-14", 114.24, "BLOCKED", "7.10.4"),
+            ("S304-14", 114.24, "FAIL", "7.10.4"),
             ("S304:24", 272.0, "PASS", "8.10.4"),
         ):
             with self.subTest(edition=edition):
@@ -948,7 +949,7 @@ class UncrackedBondArea(unittest.TestCase):
         result = calculate_wall(wall)
         self.assertAlmostEqual(result.sliding.uncracked_area, 121_568.6, delta=0.5)
         self.assertAlmostEqual(result.sliding.resistance, 85.961, places=3)
-        self.assertEqual(status(result, "ip.sliding_shear"), "BLOCKED")
+        self.assertEqual(status(result, "ip.sliding_shear"), "FAIL")  # G10 (UI M-7): not met = FAIL
         self.assertEqual(status(result, "ip.uncracked_area_above_computed"), "BLOCKED")
         # The designer's confirmed analysis restores the entry: 303.76 kN, PASS.
         confirmed = calculate_wall(replace(wall, uncracked_area_confirmed=True))
@@ -1029,7 +1030,7 @@ class UncrackedBondArea(unittest.TestCase):
         self.assertIn("in-plane Pf and Mf only", check(light, "Sliding shear").detail)
         # Vf = 110 kN > 103.590 kN: the check fails on its own; no out-of-plane item is added.
         heavy = calculate_wall(replace(wall, factored_shear=110.0, oop_check_provided=True, oop_utilization=0.30))
-        self.assertEqual(status(heavy, "ip.sliding_shear"), "BLOCKED")
+        self.assertEqual(status(heavy, "ip.sliding_shear"), "FAIL")  # G10 (UI M-7): not met = FAIL
         self.assertIsNone(level(heavy, title))
         # At the support joint Auc is not used: nothing to flag.
         base = calculate_wall(replace(wall, sliding_plane="Base/support joint", oop_check_provided=True,
