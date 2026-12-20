@@ -144,6 +144,9 @@ def reference(wall):
         courses = int(height // 200) * 200
         weight += 0.44 * (1 - filled_fraction) * thickness * length * courses / 1e9 * 2350 * 9.81 / 1000
     pd = 0.9 * (150 + weight) + min(0.0, wall.factored_axial)
+    # G11 (L-2, ND-2; register I-3): Pd is the compression on the section from 0.9 x dead load (S304-14 2.3 /
+    # 10.10.2.1, S304:24 Clause 3), never more than the case Pf: the checks use min(Pd, Pf).
+    pd_used = min(pd, wall.factored_axial)
     dv = 0.8 * length
     shear_n = wall.factored_shear * 1000
     moment_nmm = wall.factored_moment * 1e6
@@ -152,14 +155,14 @@ def reference(wall):
     if wall.edition == "S304-14" or not reinforced:
         # S304-14 7.10.2.3 / 10.10.2.3 and S304:24 8.10.2.3 (PDF p63, June 2025 errata).
         vm = 0.16 * (2 - ratio) * math.sqrt(fm)
-        masonry = 0.6 * (vm * thickness * dv + 0.25 * max(0.0, pd) * 1000) * gamma
+        masonry = 0.6 * (vm * thickness * dv + 0.25 * max(0.0, pd_used) * 1000) * gamma
         steel = 0.6 * 0.85 * av * 400 * dv / 200 if reinforced else 0
         maximum = 0.4 * 0.6 * math.sqrt(fm) * thickness * dv * gamma
         vr = min(masonry + steel, maximum) / 1000
     else:
         maximum = 0.25 * 0.6 * fm * thickness * dv * gamma
         if partial:
-            beta = 0.16 * (2 - ratio) + 0.25 * max(0.0, pd) * 1000 / (math.sqrt(fm) * thickness * dv)
+            beta = 0.16 * (2 - ratio) + 0.25 * max(0.0, pd_used) * 1000 / (math.sqrt(fm) * thickness * dv)
             routes = [(beta, 59), (beta, 59)]
         else:
             minimum = 0.35 * thickness * 200 / 400
@@ -177,8 +180,8 @@ def reference(wall):
             vs = 0.85 * av * 400 * min(dv / math.tan(math.radians(angle)), height) / 200
             capacities.append(min(vm + vs, maximum) / 1000)
         vr = capacities[1] if wall.factored_axial < 0 or wall.shear_method == "General" else capacities[0] if wall.shear_method == "Simplified" else min(capacities)
-    # Clamping force C = max(0, Pd_case + phi_s As fy), never Pf (register I-3).
-    slide = (0.6 if wall.edition == "S304-14" else 1) * max(0, pd + (340 if reinforced else 0))
+    # Clamping force C = max(0, min(Pd_case, Pf) + phi_s As fy) (register I-3, G11).
+    slide = (0.6 if wall.edition == "S304-14" else 1) * max(0, pd_used + (340 if reinforced else 0))
     return area, cap, mr, weight, pd, vr, slide
 
 

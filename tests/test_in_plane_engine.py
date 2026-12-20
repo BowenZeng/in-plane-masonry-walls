@@ -86,8 +86,13 @@ class InPlaneEngineTests(unittest.TestCase):
         self.assertAlmostEqual(result.moment_resistance, 31.5 * 0.33 * 1.2, delta=0.02)
 
     def test_example_7_4_2014_shear(self) -> None:
+        # Ex 7.4 loads the wall with the roof dead load 150 kN, its self-weight 103 kN and Vf = 200 kN only,
+        # so the case with Pd = 0.9 (150 + 103) = 227.7 kN has Pf = 227.7 kN too. G11 (L-2, ND-2): the checks
+        # use min(Pd, Pf); the fixture's Pf = 200 kN (from Ex 7.1) would give Vm = 234.0 - 0.6 x 0.25 x 27.7
+        # = 229.8 kN. Partially grouted: Pf = Pd = 0.9 (150 + 64.4) = 192.96 kN.
         fully_grouted = replace(
             self.example,
+            factored_axial=0.9 * (150.0 + 103.0),
             factored_shear=200.0,
             factored_moment=1000.0,
             dead_load_compression=0.9 * (150.0 + 103.0),
@@ -100,6 +105,7 @@ class InPlaneEngineTests(unittest.TestCase):
             replace(
                 fully_grouted,
                 wall_type="Partially grouted reinforced masonry",
+                factored_axial=0.9 * (150.0 + 64.4),
                 dead_load_compression=0.9 * (150.0 + 64.4),
             )
         )

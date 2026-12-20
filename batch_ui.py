@@ -23,7 +23,8 @@ UNDECLARED = "Not declared"
 # declared conditions (no condition has a default); the legacy set is labelled
 # by its content; custom rows are the user's own.
 NBC_SET = "NBC 2025 Table 4.1.3.2.-A (declare the load conditions)"
-LEGACY_SET = "Legacy 14-row reference set (not NBC 2025)"
+# G11 (L-1): the 14 earlier rows and their 7 principal-only rows.
+LEGACY_SET = "Legacy reference set with principal-only rows (not NBC 2025)"
 CUSTOM_SET = "Custom factors"
 LOAD_SETS = (NBC_SET, LEGACY_SET, CUSTOM_SET)
 
@@ -59,10 +60,18 @@ FIXED_PART_OPTIONS = {
     "Fixed earthquake part E_fixed": frozenset({"E_fixed"}),
     "W_fixed and E_fixed": frozenset({"W_fixed", "E_fixed"}),
 }
+# G11 (L-4): the basis of the entered S and W is declared, not assumed. Table
+# 4.1.3.2.-A applies 1.0S / 1.0W to NBC 2025 ULS-specified loads only.
+SPECIFIED_BASIS_OPTIONS = {
+    UNDECLARED: None,
+    "NBC 2025 ULS-specified S and W (ULS importance factors included)": True,
+    "Another basis (e.g. 1-in-50 specified S and W of NBC 2015 / 2020)": False,
+}
 _CONDITION_FIELDS = (("importance", "importance category", None), ("occupancy", "occupancy", OCCUPANCY_OPTIONS),
                      ("roof", "roof live load", ROOF_OPTIONS), ("deck", "parking deck", DECK_OPTIONS),
                      ("dead_parts", "dead-load parts", DEAD_PART_OPTIONS),
-                     ("fixed_parts", "fixed parts of W and E", FIXED_PART_OPTIONS))
+                     ("fixed_parts", "fixed parts of W and E", FIXED_PART_OPTIONS),
+                     ("specified_basis", "basis of the entered S and W", SPECIFIED_BASIS_OPTIONS))
 
 # WP3: the seismic declaration of the wall (no default; register I-22).
 SEISMIC_SYSTEMS = {UNDECLARED: None, "Part of the SFRS (seismic force-resisting system)": True,
@@ -84,23 +93,36 @@ ANALYSIS_BASES = {UNDECLARED: "undeclared",
                   "NBC 4.1.8.1 simplified procedure": "nbc_4_1_8_1_simplified",
                   "Imported earthquake actions": "imported"}
 
-_PD_RULE = ("Pd = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb in every row (register I-1): D_cnt is D plus the self-weight "
-            "above the section (plus soil only where it resists, never the partition allowance), N_lat the case's signed "
-            "factored W/E axial load and N_cb its declared coupling-beam part; live and snow loads never enter Pd.")
+_PD_RULE = ("Pd = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb + N_up in every row (register I-1): D_cnt is D plus the "
+            "self-weight above the section (plus soil only where it resists, never the partition allowance), N_lat the "
+            "case's signed factored W/E axial load, N_cb its declared coupling-beam part and N_up the factored uplift of "
+            "the other loads (each load type on its own); live and snow compression never enters Pd. The checks use "
+            "min(Pd, Pf) (register I-3).")
+# G11 (L-4): what each set expects of the entered loads. E is the earthquake
+# action of the project's NBC Subsection 4.1.8 analysis, applied at 1.0.
+_E_BASIS = ("E is entered as the project's NBC earthquake action at factor 1.0: the app applies no RdRo, accidental "
+            "torsion or vertical component of its own.")
 _CRANE = "Crane loads (NBC Table 4.1.3.2.-B) are not generated (F-120): enter crane cases as direct factored cases."
 SET_CAPTIONS = {
     NBC_SET: ("NBC 2025 Table 4.1.3.2.-A for the declared conditions. Every principal-load row also appears without its "
               "companion load (companion-zero rows, 4.1.3.2.(3)), with 1.25D and 0.9D in cases 2 to 4; W and E rows are "
               "checked in both senses (their fixed parts never reverse). Lateral earth pressure enters cases 2 to 4 at "
               "1.5H, never reversed, and never case 1 or 5 (Note A-4.1.3.2.(4)); case 5 is 1.0D + 1.0E with no 0.9D + E "
-              f"row. {_PD_RULE} {_CRANE} Only ULS rows are generated here, so S and W are the ULS-specified NBC 2025 "
-              "loads (no 0.6 / I conversion)."),
-    LEGACY_SET: (f"{nbc.LEGACY_LABEL}. Not an NBC 2025 set: it has no companion-zero rows and no H factor. W and E rows "
-                 f"are checked in both senses. {_PD_RULE} {_CRANE}"),
+              f"row. {_PD_RULE} {_CRANE} Load basis: S and W must be the NBC 2025 ULS-specified loads (ULS importance "
+              "factors of Table 4.1.6.2. and Table 4.1.7.3. included; declared below; no 0.6 / I conversion, only ULS "
+              f"rows are generated). {_E_BASIS} Both editions are checked with these cases: for S304-14, whose 4.2.2.2 "
+              "table prints 1.5S and 1.4W for the specified loads of its own NBC edition, NBC 2025 loads are a project "
+              "decision."),
+    LEGACY_SET: (f"{nbc.LEGACY_LABEL}. Not an NBC 2025 set: no H factor. Load basis: the S304-14 4.2.2.2 factors (1.5L, "
+                 "1.5S, 1.4W) on specified loads of the NBC edition used with S304-14 (e.g. 1-in-50 S and W of NBC 2015 "
+                 "with their importance factors), not NBC 2025 ULS-specified loads. Each 4.2.2.2 combination lies "
+                 "between a principal-only row and a row with the same or a larger companion (R02/R03 carry 1.0S for "
+                 f"the printed 0.5S; R06/R07 1.0L, the Note (4) storage value). {_E_BASIS} W and E rows are checked in "
+                 f"both senses. {_PD_RULE} {_CRANE}"),
     CUSTOM_SET: ("Custom factors are magnitudes (negative factors are refused); W and E rows are checked in both senses "
                  "and their fixed parts never reverse. Enter 0 for absent terms; a part column applies only where its "
-                 "factor is entered. Custom rows are not checked against NBC 2025: confirm the project basis. "
-                 f"{_PD_RULE} {_CRANE}"),
+                 "factor is entered. Custom rows are not checked against NBC 2025: confirm the project basis and add "
+                 f"the principal-only rows yourself. {_E_BASIS} {_PD_RULE} {_CRANE}"),
 }
 
 
@@ -118,7 +140,7 @@ def _initialize() -> None:
         "direct_rows": [{"Case ID": "CASE-1", "Name": "Original case", "Enabled": True,
                          "P (kN)": 300.0, "M (kN-m)": 1000.0, "V (kN)": 200.0,
                          "Joint V (kN)": None, lc.DCNT_COLUMN: None, lc.NLAT_COLUMN: None,
-                         lc.NCB_COLUMN: None, lc.EQ_COLUMN: False}],
+                         lc.NCB_COLUMN: None, lc.NUP_COLUMN: None, lc.EQ_COLUMN: False}],
         "contribution_rows": [{"Load": key, "P (kN)": 150.0 if key == "D" else 0.0,
                                "M (kN-m)": 0.0, "V (kN)": 0.0, "Joint V (kN)": None}
                               for key in lc.LOAD_TYPES],
@@ -129,12 +151,14 @@ def _initialize() -> None:
         "custom_factor_rows": _factor_rows(lc.REFERENCE_COMBINATIONS),
         "nbc_conditions": {"importance": UNDECLARED, "occupancy": UNDECLARED, "roof": UNDECLARED,
                            "deck": UNDECLARED, "dead_parts": UNDECLARED, "fixed_parts": UNDECLARED,
+                           "specified_basis": UNDECLARED,
                            "soil_depth_m": None, "soil_resisting": False, "soil_saturated": UNDECLARED,
                            "coupling_beam_axial": False},
         "nbc_version": 0,
         "seismic_declaration": dict(_SEISMIC_DEFAULTS),
         "seismic_version": 0,
         "generated_weight": lc.ADD_SELF_WEIGHT,
+        # copied_origins: {case ID: {"case": generated case, "row": direct-row signature}} (G11, loads M-3).
         "direct_supplements": {}, "generated_supplements": {}, "copied_origins": {},
     }
     for key, value in defaults.items():
@@ -149,7 +173,8 @@ def _action_columns() -> dict:
             "Joint V (kN)", help="Signed vertical head-joint shear, distinct from horizontal V. Blank means unknown.", format="%.3f"),
         lc.DCNT_COLUMN: st.column_config.NumberColumn(
             lc.DCNT_COLUMN, help="Unfactored counteracting dead load on the section INCLUDING the self-weight above it; "
-            "no partition allowance or counteractive soil. Blank uses the sidebar dead-load basis.", format="%.3f"),
+            "no partition allowance or counteractive soil. Blank uses the sidebar D_cnt; with the sidebar blank too "
+            "(its default), sliding and the Pd-dependent shear are INCOMPLETE.", format="%.3f"),
         lc.NLAT_COLUMN: st.column_config.NumberColumn(
             lc.NLAT_COLUMN, help="Signed factored W/E axial load of this case (compression +, uplift -). Required for "
             "Pd = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb; blank leaves sliding and the Pd-dependent shear INCOMPLETE.",
@@ -157,6 +182,10 @@ def _action_columns() -> dict:
         lc.NCB_COLUMN: st.column_config.NumberColumn(
             lc.NCB_COLUMN, help="Part of the lateral axial load that is coupling-beam axial load; only this part may add "
             "compression to Pd. Blank = 0.", format="%.3f"),
+        lc.NUP_COLUMN: st.column_config.NumberColumn(
+            lc.NUP_COLUMN, help="Factored axial tension of this case from loads other than D, W and E (L, S, H, Other), "
+            "zero or negative; it lowers Pd (N_up). Their compression never enters Pd. Blank = 0.", max_value=0.0,
+            format="%.3f"),
         lc.EQ_COLUMN: st.column_config.CheckboxColumn(
             lc.EQ_COLUMN, help="Tick when this row's actions include earthquake load; recorded with the case. The "
             "Clause 16 / 17 items follow the site hazard and the SFRS declaration, not this flag (G9).", default=False),
@@ -166,9 +195,7 @@ def _action_columns() -> dict:
 def _direct_editor() -> None:
     st.caption("Whole-wall concurrent actions, already factored, including applicable second-order effects. "
                "Compression is positive. M and V may be signed. Apply edits to check every enabled row.")
-    rows = pd.DataFrame(st.session_state.direct_rows,
-                        columns=["Case ID", "Name", "Enabled", "P (kN)", "M (kN-m)", "V (kN)", "Joint V (kN)",
-                                 lc.DCNT_COLUMN, lc.NLAT_COLUMN, lc.NCB_COLUMN, lc.EQ_COLUMN])
+    rows = pd.DataFrame(st.session_state.direct_rows, columns=list(lc.DIRECT_COLUMNS))
     rows[lc.EQ_COLUMN] = rows[lc.EQ_COLUMN].eq(True)  # Rows without the flag are not earthquake cases.
     with st.form("direct_load_form"):
         frame = st.data_editor(rows,
@@ -187,7 +214,7 @@ def _direct_editor() -> None:
 def _conditions() -> tuple[nbc.LoadConditions | None, list[str]]:
     """The declared NBC 2025 conditions, or None with the declarations still missing."""
     declared = st.session_state.nbc_conditions
-    missing = [label for key, label, _ in _CONDITION_FIELDS if declared[key] == UNDECLARED]
+    missing = [label for key, label, _ in _CONDITION_FIELDS if declared.get(key, UNDECLARED) == UNDECLARED]
     if missing:
         return None, missing
     parts = set(DEAD_PART_OPTIONS[declared["dead_parts"]]) | set(FIXED_PART_OPTIONS[declared["fixed_parts"]])
@@ -200,9 +227,11 @@ def _conditions() -> tuple[nbc.LoadConditions | None, list[str]]:
     saturation = declared.get("soil_saturated", UNDECLARED)
     if soil and saturation == UNDECLARED:
         return None, ["whether D_soil is saturated"]
-    # Only ULS rows are generated here: S and W are the ULS-specified loads.
+    # Only ULS rows are generated here. G11 (L-4): S and W are declared as the
+    # NBC 2025 ULS-specified loads; another basis refuses the rows.
     return nbc.LoadConditions(
-        importance_category=declared["importance"], uls_specified=True,
+        importance_category=declared["importance"],
+        uls_specified=SPECIFIED_BASIS_OPTIONS[declared["specified_basis"]],
         occupancy=OCCUPANCY_OPTIONS[declared["occupancy"]], roof_live_load=roof, parking_deck=deck,
         parts=frozenset(parts), soil_depth_m=declared["soil_depth_m"] if soil else None,
         soil_resisting=bool(declared["soil_resisting"]) and soil,
@@ -223,7 +252,7 @@ def _chosen_set() -> tuple[tuple[lc.Combination, ...], nbc.LoadConditions | None
         except ValueError as error:
             return (), conditions, "NBC 2025", str(error)
     if choice == LEGACY_SET:
-        return lc.REFERENCE_COMBINATIONS, None, "legacy 14-row reference", ""
+        return lc.REFERENCE_COMBINATIONS, None, "legacy reference", ""
     return lc.combinations_from_rows(st.session_state.custom_factor_rows), None, "custom", ""
 
 
@@ -233,7 +262,7 @@ def _conditions_form() -> None:
 
     def pick(column, label, options, key, help_text):
         options = list(options)
-        return column.selectbox(label, options, index=options.index(declared[key]),
+        return column.selectbox(label, options, index=options.index(declared.get(key, UNDECLARED)),
                                 key=f"nbc_{key}_{version}", help=help_text)
 
     with st.form("nbc_conditions_form"):
@@ -255,6 +284,11 @@ def _conditions_form() -> None:
         fixed = pick(columns[2], "Fixed parts of W and E", FIXED_PART_OPTIONS, "fixed_parts",
                      "Parts of W or E that do not reverse with the load (e.g. uplift): same factor as W / E, never "
                      "reversed, signed in N_lat.")
+        specified = pick(columns[1], "Basis of the entered S and W", SPECIFIED_BASIS_OPTIONS, "specified_basis",
+                         "Table 4.1.3.2.-A applies 1.0S and 1.0W (companions 0.7S / 0.35S / 0.15S and 0.3W) to the "
+                         "NBC 2025 ULS-specified snow and wind loads, with the ULS importance factors of Table "
+                         "4.1.6.2. and Table 4.1.7.3. Loads on another basis are not combined here: convert them, or "
+                         "use the legacy (S304-14 4.2.2.2 factors) or custom set.")
         soil_depth = columns[0].number_input(
             "Soil depth hs (m), D_soil only", min_value=0.01, value=declared["soil_depth_m"], step=0.1,
             key=f"nbc_soil_depth_{version}",
@@ -278,7 +312,7 @@ def _conditions_form() -> None:
         if st.form_submit_button("Apply NBC 2025 load conditions"):
             st.session_state.nbc_conditions = {
                 "importance": importance, "occupancy": occupancy, "roof": roof, "deck": deck,
-                "dead_parts": dead, "fixed_parts": fixed,
+                "dead_parts": dead, "fixed_parts": fixed, "specified_basis": specified,
                 "soil_depth_m": None if soil_depth is None else float(soil_depth),
                 "soil_resisting": bool(soil_resisting), "soil_saturated": soil_saturated,
                 "coupling_beam_axial": bool(coupling)}
@@ -353,8 +387,11 @@ def _generated_editor(chosen) -> None:
 
 
 def _copy_generated(cases: tuple[lc.LoadCase, ...]) -> None:
-    st.session_state.direct_rows = lc.direct_rows_from_cases(cases)
-    st.session_state.copied_origins = {case.case_id: asdict(case) for case in cases}
+    rows = lc.direct_rows_from_cases(cases)
+    st.session_state.direct_rows = rows
+    # G11 (loads M-3): each origin keeps the signature of the row it produced.
+    st.session_state.copied_origins = {case.case_id: {"case": asdict(case), "row": lc.direct_row_signature(row)}
+                                       for case, row in zip(cases, rows)}
     st.session_state.direct_supplements = dict(st.session_state.generated_supplements)
     st.session_state.direct_version += 1
     st.session_state.load_mode = DIRECT
@@ -362,14 +399,16 @@ def _copy_generated(cases: tuple[lc.LoadCase, ...]) -> None:
 
 def _load_cases(wall: engine.WallInput, mode: str, section: str, basis: str, chosen) -> tuple[lc.LoadCase, ...]:
     if mode == DIRECT:
-        cases = lc.factored_cases_from_rows(st.session_state.direct_rows, section=section, load_basis=basis)
+        rows = st.session_state.direct_rows
+        cases = lc.factored_cases_from_rows(rows, section=section, load_basis=basis)
         origins = st.session_state.copied_origins
-        # A direct row has no factors: a copied generated case keeps its
-        # earthquake flag from its origin (a case label since G9).
-        return tuple(replace(c, provenance={**c.provenance, "copied_from": origins[c.case_id]},
-                             source="Direct factored case copied from generated actions",
-                             earthquake_case=c.earthquake_case or bool(origins[c.case_id].get("earthquake_case")))
-                     if c.case_id in origins else c for c in cases)
+        # G11 (loads M-3): a copied case keeps its generated provenance only while
+        # its row is unedited (same signature); an edited or retyped row with the
+        # same Case ID is a direct case of its own, earthquake flag included.
+        return tuple(replace(c, provenance={**c.provenance, "copied_from": origins[c.case_id]["case"]},
+                             source="Direct factored case copied from generated actions")
+                     if c.case_id in origins and origins[c.case_id].get("row") == lc.direct_row_signature(row)
+                     else c for c, row in zip(cases, rows))
     definitions, conditions, set_name, error = chosen
     if error:
         return (lc.LoadCase("NBC 2025", "NBC 2025 rows not generated", lc.Action(), source="Generated input error",
@@ -722,8 +761,9 @@ def render_batch(wall: engine.WallInput) -> None:
                   for c in _load_cases(wall, mode, section, basis, chosen))
     if mode == GENERATED:
         st.caption("If combination-specific second-order analysis is needed, copy these cases and enter final concurrent P/M/V in direct mode. "
-                   "Copying replaces the direct-mode table; generation provenance, D_cnt, the signed lateral axial "
-                   "loads and the earthquake flag are retained, so the copied cases keep their Pd.")
+                   "Copying replaces the direct-mode table; D_cnt, the signed lateral axial loads, the uplift of the "
+                   "other loads (N_up) and the earthquake flag are retained, so the copied cases keep their Pd. A "
+                   "copied row keeps its generation provenance until it is edited.")
         st.button("Copy generated cases to direct mode", on_click=_copy_generated, args=(cases,),
                   disabled=not cases or any(c.error for c in cases))
     # G8 (A6, reverses F-045): between courses the engine computes each case's
@@ -747,7 +787,9 @@ def render_batch(wall: engine.WallInput) -> None:
         frame = pd.DataFrame(reports.result_rows(batch))
         # G10 (C3, UI-4): Vr,max and what governs, vm, both S304:24 routes, Av,min, the
         # required horizontal Av, Vr without horizontal steel, and the sliding steel and Auc.
+        # G11: Pd used = min(Pd, Pf) (L-2, ND-2) and where the case Pd came from (loads M-2).
         display_columns = ["Case ID", "Edition", "P (kN)", "Signed M (kN-m)", "Signed V (kN)", "Pd (kN)",
+                           "Pd used (kN)", "Pd source",
                            "Pr,max (kN)", "Tr,max (kN)", "Mr(Pf) (kN-m)", "Vr diagonal (kN)", "Vr,max (kN)",
                            "Diagonal Vr governed by", "vm (MPa)", "S304:24 simplified Vr (kN)", "S304:24 general Vr (kN)",
                            "Av,min (mm2)", "Required horizontal Av (mm2)", "Vr without horizontal steel (kN)",
@@ -757,11 +799,17 @@ def render_batch(wall: engine.WallInput) -> None:
                            "P-M utilization", "Diagonal shear utilization", "Sliding utilization", "Stack-joint shear utilization",
                            "IP resistance", "Additional checks", "Supplement review", "Issues"]
         st.dataframe(frame[display_columns], hide_index=True, width="stretch", key="case_results")
+        # G11 (L-4): both editions are checked with the same cases; the load basis is the chosen set's.
+        st.caption("Both editions are checked with the same cases. With the NBC 2025 set the S304-14 column uses NBC "
+                   "2025 ULS-specified loads by project decision (S304-14 4.2.2.2 prints its own factors for the "
+                   "specified loads of its NBC edition); the legacy set uses the S304-14 4.2.2.2 factors. The load "
+                   "set of each case is in the provenance table and the exports.")
         with st.expander("Case actions and combination provenance"):
-            st.dataframe(frame[["Case ID", "Edition", "Section", "Load basis", "Source", "Factors", "Direction",
-                                "P (kN)", "Signed M (kN-m)", "Signed V (kN)", "Self-weight treatment",
+            st.dataframe(frame[["Case ID", "Edition", "Section", "Load basis", "Load set", "Source", "Factors",
+                                "Direction", "P (kN)", "Signed M (kN-m)", "Signed V (kN)", "Self-weight treatment",
                                 "Calculated self-weight (kN)", "D_cnt (kN)", "N_lat (kN)", "Coupling axial (kN)",
-                                "Case Pd (kN)", "Pd (kN)", "Input fingerprint"]],
+                                "N_up (kN)", "Case Pd (kN)", "Pd (kN)", "Pd used (kN)", "Pd source",
+                                "Input fingerprint"]],
                          hide_index=True, width="stretch", key="case_provenance")
         st.subheader("Governing cases by check")
         st.dataframe(pd.DataFrame(reports.governing_rows(batch)), hide_index=True, width="stretch", key="governing_results")

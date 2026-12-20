@@ -17,7 +17,9 @@ and E in its conditions form before any row is generated. The set includes the
 companion-zero row of every principal load (4.1.3.2.(3)), 1.25D and 0.9D in
 cases 2 to 4, 1.5H in cases 2 to 4 only, and 1.0D + 1.0E in case 5 (no
 0.9D + E row); the ordinary conditions (one L, one S, no parts) give 21 formulas
-and 33 directional cases. The **legacy 14-row reference set** (23 cases) is
+and 33 directional cases; it needs NBC 2025 ULS-specified S and W (declared in
+the form). The **legacy reference set** (the 14 earlier rows with their
+principal-only rows R15-R21, 33 cases; S304-14 4.2.2.2 factors) is
 labelled by its content and is not an NBC 2025 set; **custom factors** are
 entered by the user (magnitudes only). Crane loads are not generated: enter
 crane cases as direct factored cases. W/E vectors are reversed in full,
@@ -34,11 +36,13 @@ factors do not acquire this prerequisite.
 
 Generated self-weight is either added once to D or declared already included.
 Direct Pf is never increased automatically. Each case's Pd = 0.9 D_cnt +
-min(0, N_lat - N_cb) + N_cb, where D_cnt is the permanent dead load plus the
+min(0, N_lat - N_cb) + N_cb + N_up, where D_cnt is the permanent dead load plus the
 self-weight above the section (no partition allowance, soil only where it
-resists), N_lat the case's signed W/E axial load and N_cb its declared
-coupling-beam part, including fixed E axial force; live and snow loads never enter Pd. Direct rows without
-N_lat leave sliding and the Pd-dependent shear routes INCOMPLETE. Case-specific
+resists), N_lat the case's signed W/E axial load, N_cb its declared
+coupling-beam part, including fixed E axial force, and N_up the factored uplift of
+its other loads; live and snow compression never enters Pd. The checks use
+min(Pd, Pf). Direct rows without N_lat, or without a D_cnt in the row or the
+sidebar (no default), leave sliding and the Pd-dependent shear routes INCOMPLETE. Case-specific
 overrides and linked OOP results must be reviewed again when their wall or
 source actions change.
 

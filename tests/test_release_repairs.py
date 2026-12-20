@@ -289,11 +289,12 @@ class CurrentRepairTests(unittest.TestCase):
     def test_c02_set_label_matches_the_native_ui_wording(self):
         rows = (lc.Combination("D", "dead-only", {"D": 1.4}),)
         self.assertEqual(lc._set_label(rows), "custom")
-        self.assertEqual(lc._set_label(lc.REFERENCE_COMBINATIONS), "legacy 14-row reference")
+        # G11 (L-1): the legacy set has 21 rows (R15-R21 principal-only) and no longer is the default.
+        self.assertEqual(lc._set_label(lc.REFERENCE_COMBINATIONS), "legacy reference")
         self.assertEqual(lc._set_label(lc.NBC2025_COMBINATIONS(conditions())), "NBC 2025")
-        legacy = lc.generate_load_cases({"D": lc.Action(p=150), "Other": lc.Action(v=1)})
+        legacy = lc.generate_load_cases({"D": lc.Action(p=150), "Other": lc.Action(v=1)}, lc.REFERENCE_COMBINATIONS)
         self.assertTrue(all(c.error == "The Other contribution is non-zero but no enabled row of the "
-                            "legacy 14-row reference set applies it." for c in legacy))
+                            "legacy reference set applies it." for c in legacy))
         named = lc.generate_load_cases({"D": lc.Action(p=150), "Other": lc.Action(v=1)}, rows, set_name="project")
         self.assertIn("no enabled row of the project set applies it.", named[0].error)
 
@@ -335,9 +336,10 @@ class CalculationSemanticsTests(unittest.TestCase):
     to TAGS and updates PINNED here on purpose (the comment above CALCULATION_SEMANTICS says so)."""
 
     TAGS = ("IP release repairs 2026-11", "G1 (", "G2 (", "G3 (", "G4 (", "G5 (", "G6 (", "G7 (",
-            "G5 review (", "G7 review (", "G8 (", "G9 (")
-    # G9: updated on purpose for the seismic and scope gates entry (A1, R1, R2, A11, ER-1, ER-8, L-3, M-1).
-    PINNED = "50624d48ea7202b5ba9b164ef553e090969e783367489669d85e24451c8f3a90"
+            "G5 review (", "G7 review (", "G8 (", "G9 (", "G11 (")
+    # G11: updated on purpose for the loads entry (L-1, L-2, ND-2, ND-M1, L-4, loads M-2): Pd used =
+    # min(Pd_case, Pf), N_up in Pd_case, no default D_cnt, legacy principal-only rows, ULS-specified gate.
+    PINNED = "432ec7bbfdfe92992051059b131b08a2343cb889d0aed93b65a27323c7279722"
 
     def test_every_port_group_entry_is_present(self):
         for tag in self.TAGS:

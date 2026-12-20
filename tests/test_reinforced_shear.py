@@ -55,7 +55,9 @@ class HorizontalSteelRequiredForShear(unittest.TestCase):
     in-plane shear: ...", or "stack pattern").
 
     Audit wall: lw = hw = 4000, t = 190, fully grouted, 15 MPa units, Type S, 4-15M at 100 mm from the ends,
-    Pf = 200 kN, Pd = 227.7 kN, Mf = 400 kN-m, Vf = 100 kN, 15M bond beams (Av = 200 mm2) at 2400 mm.
+    Pf = 250 kN, Pd = 227.7 kN, Mf = 400 kN-m, Vf = 100 kN, 15M bond beams (Av = 200 mm2) at 2400 mm.
+    G11 (L-2, ND-2): the audit's Pf = 200 kN was below its own Pd = 227.7 kN, which the checks now read as
+    min(Pd, Pf) = 200 kN; Pf = 250 kN >= Pd keeps the audit's Pd in Vm (S304-14 Vm has no Pf term).
     """
 
     def setUp(self):
@@ -63,7 +65,7 @@ class HorizontalSteelRequiredForShear(unittest.TestCase):
             length=4000.0,
             height=4000.0,
             bar_count=4,
-            factored_axial=200.0,
+            factored_axial=250.0,
             factored_moment=400.0,
             factored_shear=100.0,
             dead_load_compression=227.7,
@@ -350,7 +352,9 @@ class PdUnderNetUplift(unittest.TestCase):
     shear uses 0.25 max(0, Pd_case) and sliding C = max(0, Pd_case + phi_s As fy) (register I-3).
 
     Textbook Ex 7.4(a) wall: 5000 x 5000 x 190, 15 MPa, Type S, 5-15M, D_cnt = 253 kN (0.9 D = 227.7 kN),
-    Vf = 200 kN, Mf = 600 kN-m.
+    Vf = 200 kN, Mf = 600 kN-m. G11 (L-2, ND-2): the checks use min(Pd, Pf), so each case below has a Pf
+    that carries its Pd (the PR #1 compression case Pf = 50 kN and partial case Pf = -20 kN were below
+    their own Pd); the hand values are unchanged.
     """
 
     def setUp(self):
@@ -371,8 +375,8 @@ class PdUnderNetUplift(unittest.TestCase):
         without_pd = 0.6 * (vm * 190.0 * 4000.0) / 1000.0
         self.assertAlmostEqual(with_pd, 283.92, places=2)
         self.assertAlmostEqual(without_pd, 249.76, places=2)
-        compression = self.case(50.0, 0.0)
-        uplift = self.case(-50.0, -277.7)
+        compression = self.case(300.0, 0.0)  # Pf 300 >= Pd 227.7: min(Pd, Pf) = 227.7 kN
+        uplift = self.case(-50.0, -277.7)  # 0.9D + N_lat = Pf = Pd = -50 kN
         self.assertAlmostEqual(compression.pd, 227.7, places=9)
         self.assertAlmostEqual(compression.shear.masonry_resistance, with_pd, places=6)
         self.assertAlmostEqual(uplift.pd, -50.0, places=9)
@@ -382,14 +386,16 @@ class PdUnderNetUplift(unittest.TestCase):
         self.assertAlmostEqual(uplift.sliding.resistance, 174.0, places=9)
 
     def test_partial_uplift_keeps_the_rest_of_pd(self):
-        # N_lat = -227.7 kN: Pd = 0, Vm = 249.76 kN. N_lat = -177.7 kN: Pd = +50 kN,
+        # N_lat = -227.7 kN: Pd = 0, Vm = 249.76 kN. N_lat = -177.7 kN: Pd = +50 kN with its own case
+        # Pf = 0.9 x 253 - 177.7 = 50 kN (G11: PR #1 used Pf = -20 kN, below its Pd; min(50, -20) would
+        # give Vm = 249.76 kN and sliding 0.6 (-20 + 340) = 192.0 kN),
         # Vm = 249.76 + 0.6 x 0.25 x 50 = 257.26 kN; sliding 0.6 (50 + 340) = 234.0 kN.
         vm = 0.16 * (2.0 - 0.75) * math.sqrt(7.5)
         base = 0.6 * (vm * 190.0 * 4000.0) / 1000.0
         zero = self.case(0.0, -227.7)
         self.assertAlmostEqual(zero.pd, 0.0, places=9)
         self.assertAlmostEqual(zero.shear.masonry_resistance, base, places=6)
-        partial = self.case(-20.0, -177.7)
+        partial = self.case(50.0, -177.7)
         self.assertAlmostEqual(partial.pd, 50.0, places=9)
         self.assertAlmostEqual(partial.shear.masonry_resistance, base + 0.6 * 0.25 * 50.0, places=6)
         self.assertAlmostEqual(partial.shear.masonry_resistance, 257.26, places=2)
@@ -405,7 +411,7 @@ class PdUnderNetUplift(unittest.TestCase):
         changes = dict(edition="S304:24", wall_type="Partially grouted reinforced masonry")
         fm = (190_000.0 * 9.0 + 289_600.0 * 12.0) / 479_600.0
         base = math.sqrt(fm) * 190.0 * 4000.0
-        compression = self.case(50.0, 0.0, **changes)
+        compression = self.case(300.0, 0.0, **changes)  # Pf 300 >= Pd 227.7 (G11)
         uplift = self.case(-50.0, -277.7, **changes)
         self.assertAlmostEqual(compression.shear.beta, 0.16 * 1.25 + 0.25 * 227_700.0 / base, places=9)
         self.assertAlmostEqual(uplift.shear.beta, 0.2, places=12)
@@ -494,6 +500,7 @@ class S304_14ShearDepthForTwoBarWalls(unittest.TestCase):
 
     def test_er5_resistances(self):
         # ER-5 evidence: 190 fully grouted, 2-15M, hw = 2400, Pd = 90 kN, Mf = 30 kN-m, Vf = 20 kN, Av = 0;
+        # Pf = 90 kN, the 0.9D case of that Pd (G11: the pier's Pf = 50 kN would cap Pd at 50 kN);
         # Vr = Vm = 0.6 (vm t dv + 0.25 Pd), vm = 0.16 (2 - min(1, Mf/(Vf dv))) sqrt(7.5):
         #   lw 3000, e 100: dv = max(2610, 2160) = 2610; Mf/(Vf dv) = 0.5747; vm = 0.624529 MPa;
         #     Vr = 0.6 (0.624529 x 190 x 2610 + 22 500) = 199.32 kN (PR #1, dv 2400: 178.34 kN);
@@ -507,7 +514,7 @@ class S304_14ShearDepthForTwoBarWalls(unittest.TestCase):
                 ratio = min(1.0, 30e6 / (20e3 * dv))
                 expected = 0.6 * (0.16 * (2.0 - ratio) * math.sqrt(7.5) * 190.0 * dv + 0.25 * 90_000.0) / 1000.0
                 self.assertAlmostEqual(expected, vr, places=2)
-                result = calculate_wall(replace(self.pier, length=length, end_bar_distance=end,
+                result = calculate_wall(replace(self.pier, length=length, end_bar_distance=end, factored_axial=90.0,
                                                 factored_moment=30.0, factored_shear=20.0, dead_load_compression=90.0))
                 self.assertAlmostEqual(result.shear.effective_depth, dv, places=9)
                 self.assertAlmostEqual(result.shear.resistance, expected, places=6)

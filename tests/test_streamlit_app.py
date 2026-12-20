@@ -83,13 +83,16 @@ def slide_24(pd, developed_bars):
     return 1.0 * max(0.0, pd + PHI_S * developed_bars * AB_15M * FY / 1000.0)
 
 
-LEGACY_SET = "Legacy 14-row reference set (not NBC 2025)"
+LEGACY_SET = "Legacy reference set with principal-only rows (not NBC 2025)"
 ORDINARY_CONDITIONS = (("Importance category", "Normal"),
                        ("Occupancy of the area carrying L", "Ordinary (companion L as tabulated)"),
                        ("Roof live load", "Roof live load included in L"),
                        ("Parking deck", "No parking deck"),
                        ("Dead-load parts", "None: D only"),
-                       ("Fixed parts of W and E", "None: W and E fully reversible"))
+                       ("Fixed parts of W and E", "None: W and E fully reversible"),
+                       ("Basis of the entered S and W",
+                        "NBC 2025 ULS-specified S and W (ULS importance factors included)"))
+DCNT_SIDEBAR = "Unfactored counteracting dead load above wall D_cnt (kN)"
 
 
 @unittest.skipIf(AppTest is None or installed_streamlit() < STREAMLIT_FLOOR,
@@ -98,6 +101,10 @@ class StreamlitRegressionTests(unittest.TestCase):
     def setUp(self):
         self.app = AppTest.from_file(APP).run(timeout=40)
         self.assertFalse(self.app.exception)
+        # G11 (loads M-2): the sidebar D_cnt starts blank; the hand values of
+        # these tests use D_cnt = 150 kN for rows that leave theirs blank.
+        control(self.app, "number_input", DCNT_SIDEBAR).set_value(150.0)
+        self.run_app()
 
     def run_app(self):
         self.app.run(timeout=40)
@@ -331,14 +338,16 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertTrue(before.equals(self.results()))
         self.assertTrue(governing.equals(table(self.app, "Governing case IDs", "Utilization")))
 
-    def test_generated_legacy_set_checks_23_cases_and_copy_keeps_totals_and_earthquake_flags(self):
+    def test_generated_legacy_set_checks_33_cases_and_copy_keeps_totals_and_earthquake_flags(self):
         # Declared not part of the SFRS at a stated low hazard (IEFaSa(0.2) = 0.20, SC2). G9 (L-3, M-1,
         # UI M-2; register I-22): the E rows keep their earthquake flag through the copy, but the flag no
         # longer opens a seismic gate; the seismic items follow the hazard in every row.
         self.declare_seismic("Not part of the SFRS", hazard=0.20, category="SC2")
         self.generated_mode(LEGACY_SET)
         before = self.results().copy()
-        self.assertEqual(len(before), 46)  # 14 rows, 9 with W or E: 5 + 2 x 9 = 23 cases x 2 editions
+        # 21 rows (G11, L-1: R15-R21 add the principal loads alone), 12 with W or E: 9 + 2 x 12 = 33 cases
+        # x 2 editions (PR #1: 14 rows, 23 cases, 46 result rows).
+        self.assertEqual(len(before), 66)
         self.assertFalse(self.banner())
         self.assertFalse(self.hazard_banner())
         control(self.app, "button", "Copy generated cases to direct mode").click()
@@ -350,7 +359,8 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(before[column].tolist(), after[column].tolist())
         self.assertTrue(self.app.session_state["copied_origins"])
         flags = {row["Case ID"]: row["Earthquake case"] for row in self.app.session_state["direct_rows"]}
-        self.assertEqual(sorted(case_id for case_id, flag in flags.items() if flag), ["R14[E+]", "R14[E-]"])
+        self.assertEqual(sorted(case_id for case_id, flag in flags.items() if flag),
+                         ["R14[E+]", "R14[E-]", "R21[E+]", "R21[E-]"])
         self.assertFalse(self.banner())
         control(self.app, "selectbox", "Case to inspect / review").select("R14[E+]")
         self.run_app()
@@ -410,6 +420,77 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(n1["P (kN)"], 1.4 * dead, places=6)
         self.assertAlmostEqual(n1["Pd (kN)"], 0.9 * dead, places=6)
         self.assertFalse(control(self.app, "button", "Copy generated cases to direct mode").disabled)
+
+    def test_nbc_rows_need_ulss_specified_snow_and_wind(self):
+        """G11 (L-4): Table 4.1.3.2.-A applies 1.0S / 1.0W to NBC 2025 ULS-specified loads; another declared
+        basis is refused with a message, and no row is generated."""
+        self.generated_mode()
+        for label, value in ORDINARY_CONDITIONS:
+            control(self.app, "selectbox", label).select(
+                "Another basis (e.g. 1-in-50 specified S and W of NBC 2015 / 2020)"
+                if label == "Basis of the entered S and W" else value)
+        control(self.app, "button", "Apply NBC 2025 load conditions").click()
+        self.run_app()
+        self.assertTrue(any("ULS-specified" in e.value for e in self.app.error))
+        self.assertEqual(self.app.session_state["factor_rows"], [])
+        self.assertTrue((self.results()["IP resistance"] == "INVALID").all())
+
+    def test_sidebar_dead_load_starts_blank_and_the_pd_source_is_shown(self):
+        """G11 (loads M-2): no default D_cnt. A fresh app leaves the default row's Pd not supplied (sliding
+        INCOMPLETE, Pd source 'Not supplied'); with N_lat 0 and the sidebar D_cnt 150 kN, Pd = 0.9 (150 +
+        102.98) = 227.68 kN from the sidebar; a row D_cnt of 200 kN gives 0.9 x 200 = 180 kN from the row."""
+        fresh = AppTest.from_file(APP).run(timeout=40)
+        self.assertIsNone(control(fresh, "number_input", DCNT_SIDEBAR).value)
+        fresh.session_state["direct_rows"] = [case_row("CASE-1", p=300.0, m=1000.0, v=200.0)]
+        fresh.session_state["direct_version"] += 1
+        fresh.run(timeout=40)
+        row = table(fresh, "IP resistance", "Additional checks").set_index(["Case ID", "Edition"]).loc[
+            ("CASE-1", "S304-14")]
+        self.assertEqual(row["Pd source"], "Not supplied (D_cnt blank)")
+        self.assertEqual(row["IP resistance"], "INCOMPLETE")
+        self.assertTrue(row["Pd (kN)"] is None or math.isnan(row["Pd (kN)"]))
+        self.set_cases([case_row("CASE-1", p=300.0, m=1000.0, v=200.0),
+                        {**case_row("OWN", p=300.0, m=1000.0, v=200.0), "Counteracting dead load D_cnt (kN)": 200.0}])
+        self.assertEqual(self.result("CASE-1", "S304-14")["Pd source"], "Sidebar D_cnt")
+        self.assertAlmostEqual(self.result("CASE-1", "S304-14")["Pd (kN)"], 0.9 * (150.0 + self_weight(5000.0)),
+                               places=6)
+        self.assertEqual(self.result("OWN", "S304:24")["Pd source"], "Row D_cnt")
+        self.assertAlmostEqual(self.result("OWN", "S304:24")["Pd (kN)"], 180.0, places=9)
+
+    def test_copied_row_loses_its_generated_origin_once_edited(self):
+        """G11 (loads M-3): a copied case keeps 'copied from generated actions' and its load set only while
+        its row is unchanged; an edited row, or a new row typed under a copied ID, is a direct case."""
+        self.declare_seismic("Not part of the SFRS", hazard=0.20, category="SC2")
+        self.generated_mode(LEGACY_SET)
+        control(self.app, "button", "Copy generated cases to direct mode").click()
+        self.run_app()
+
+        def provenance():
+            frame = table(self.app, "Load set", "Source", "Input fingerprint")
+            return frame.set_index(["Case ID", "Edition"])
+
+        before = provenance()
+        self.assertEqual(before.loc[("R20[W+]", "S304-14"), "Source"],
+                         "Direct factored case copied from generated actions")
+        self.assertIn("(copied to direct mode)", before.loc[("R20[W+]", "S304-14"), "Load set"])
+        rows = [dict(r) for r in self.app.session_state["direct_rows"]]
+        edited = next(r for r in rows if r["Case ID"] == "R20[W+]")
+        edited["P (kN)"] = edited["P (kN)"] + 10.0
+        renamed = next(r for r in rows if r["Case ID"] == "R21[E+]")
+        renamed["Name"] = "renamed only"
+        self.set_cases(rows)
+        after = provenance()
+        self.assertNotEqual(after.loc[("R20[W+]", "S304-14"), "Source"],
+                            "Direct factored case copied from generated actions")
+        self.assertEqual(after.loc[("R20[W+]", "S304-14"), "Load set"], "Direct factored case (project load basis)")
+        self.assertEqual(after.loc[("R21[E+]", "S304-14"), "Source"],
+                         "Direct factored case copied from generated actions")
+        self.assertEqual(after.loc[("R13[W+]", "S304-14"), "Source"],
+                         "Direct factored case copied from generated actions")
+        self.set_cases([case_row("R14[E+]", p=500.0, m=10.0, v=10.0)])
+        self.assertNotEqual(provenance().loc[("R14[E+]", "S304-14"), "Source"],
+                            "Direct factored case copied from generated actions")
+        self.assertFalse(self.app.session_state["direct_rows"][0].get("Earthquake case"))
 
     def test_soil_saturation_starts_undeclared_and_gates_nbc_rows(self):
         self.generated_mode()
@@ -1109,11 +1190,12 @@ class StreamlitRegressionTests(unittest.TestCase):
         G8 (A6, F-045 reversed): with no entry the engine computes Auc from the case Pf and Mf. Pf = 200 kN on
         the default fully grouted wall (5-15M at 100, 1300, ... mm, beta1 0.8): S304-14 (f'm 7.5) 581.4 c -
         102 000 (1300 - c)/c - 204 000 = 200 000 -> c = 803.34 mm, Auc = 152 634 mm2; S304:24 (f'm 9, bar at
-        1300 yielding) 697.68 c - 272 000 = 200 000 -> c = 676.53 mm, Auc = 128 540 mm2. Bond routes
-        0.096 sqrt(7.5) 152 634 + 0.6 x 227.68 = 40.13 + 136.61 = 176.74 kN and 0.096 x 3 x 128 540 + 227.68
-        = 37.02 + 227.68 = 264.70 kN, so the reinforced route still governs: Vr,slide = 0.6 (227.68 + 340) =
-        340.61 kN (S304-14) and 567.68 kN (S304:24). The default row leaves N_lat blank (WP2), which alone makes
-        it INCOMPLETE.
+        1300 yielding) 697.68 c - 272 000 = 200 000 -> c = 676.53 mm, Auc = 128 540 mm2. G11 (L-2, ND-2): the
+        case Pd 227.68 kN exceeds Pf, so the checks use min(Pd, Pf) = 200 kN. Bond routes
+        0.096 sqrt(7.5) 152 634 + 0.6 x 200 = 40.13 + 120.00 = 160.13 kN and 0.096 x 3 x 128 540 + 200
+        = 37.02 + 200 = 237.02 kN, so the reinforced route still governs: Vr,slide = 0.6 (200 + 340) =
+        324.00 kN (S304-14) and 540.00 kN (S304:24) (PR #1 with Pd 227.68: 340.61 / 567.68 kN). The default
+        row leaves N_lat blank (WP2), which alone makes it INCOMPLETE.
         """
         self.assertNotIn("CASE-1", dict(self.app.session_state["direct_supplements"]))
         self.assertTrue((self.results()["Supplement review"] == "Not supplied").all())
@@ -1124,9 +1206,12 @@ class StreamlitRegressionTests(unittest.TestCase):
         frame = self.results()
         self.assertFalse((frame["IP resistance"] == "INCOMPLETE").any())
         self.assertTrue((frame["Supplement review"] == "Not supplied").all())
-        pd = 0.9 * (150.0 + self_weight(5000.0))
+        pd = min(0.9 * (150.0 + self_weight(5000.0)), 200.0)  # G11: min(227.68, Pf 200) = 200 kN
         self.assertAlmostEqual(self.result("CASE-1", "S304-14")["Vr sliding (kN)"], slide_14(pd, 5), places=6)
         self.assertAlmostEqual(self.result("CASE-1", "S304:24")["Vr sliding (kN)"], slide_24(pd, 5), places=6)
+        self.assertAlmostEqual(self.result("CASE-1", "S304-14")["Vr sliding (kN)"], 324.0, places=6)
+        self.assertAlmostEqual(self.result("CASE-1", "S304-14")["Pd used (kN)"], 200.0, places=6)
+        self.assertEqual(self.result("CASE-1", "S304-14")["Pd source"], "Sidebar D_cnt")
         s304_14, s304_24 = (t.set_index("variable") for t in tables(self.app, "variable", "value", "equation"))
         self.assertAlmostEqual(float(s304_14.loc["Auc", "value"]), 152_634.4, delta=0.1)
         self.assertAlmostEqual(float(s304_24.loc["Auc", "value"]), 128_540.3, delta=0.1)
@@ -1135,12 +1220,13 @@ class StreamlitRegressionTests(unittest.TestCase):
     def test_case_auc_entry_above_the_computed_value_needs_confirmation(self):
         """G8 (ER-11, ND-M4): a per-case Auc/Ae above the computed value is used only when confirmed.
 
-        Default wall between courses, CASE-1 P 200 / M 1000 / V 200, Pd = 227.68 kN; computed Auc 152 634 mm2
-        (S304-14) and 128 540 mm2 (S304:24), see the test above. Entered Auc/Ae = 1.0 = 950 000 mm2.
-        Unconfirmed: the computed value is used, Vr,slide stays 340.61 / 567.68 kN and the review item is BLOCKED.
-        Confirmed: S304-14 bond route 0.096 sqrt(7.5) 950 000 + 0.6 x 227.68 = 249.76 + 136.61 = 386.37 kN
-        > 340.61 kN, so it governs; S304:24 0.096 x 3 x 950 000 + 227.68 = 273.60 + 227.68 = 501.28 kN
-        < 567.68 kN, the reinforced route still governs.
+        Default wall between courses, CASE-1 P 200 / M 1000 / V 200, Pd = 227.68 kN, used as min(Pd, Pf) =
+        200 kN (G11, L-2 / ND-2); computed Auc 152 634 mm2 (S304-14) and 128 540 mm2 (S304:24), see the test
+        above. Entered Auc/Ae = 1.0 = 950 000 mm2.
+        Unconfirmed: the computed value is used, Vr,slide stays 324.00 / 540.00 kN and the review item is BLOCKED.
+        Confirmed: S304-14 bond route 0.096 sqrt(7.5) 950 000 + 0.6 x 200 = 249.76 + 120.00 = 369.76 kN
+        > 324.00 kN, so it governs; S304:24 0.096 x 3 x 950 000 + 200 = 273.60 + 200 = 473.60 kN
+        < 540.00 kN, the reinforced route still governs (PR #1: 386.37 kN and 501.28 kN with Pd 227.68).
         """
         title = "Entered Auc above the computed in-plane value"
         self.set_input("selectbox", "Sliding plane", "Between masonry courses")
@@ -1150,7 +1236,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         fraction.set_value(1.0)
         control(self.app, "button", "Save and review case inputs").click()
         self.run_app()
-        pd = 0.9 * (150.0 + self_weight(5000.0))
+        pd = min(0.9 * (150.0 + self_weight(5000.0)), 200.0)  # G11: min(227.68, Pf 200) = 200 kN
         self.assertAlmostEqual(self.result("CASE-1", "S304-14")["Vr sliding (kN)"], slide_14(pd, 5), places=6)
         self.assertAlmostEqual(self.result("CASE-1", "S304:24")["Vr sliding (kN)"], slide_24(pd, 5), places=6)
         for checks in tables(self.app, "Check", "Category", "Clause"):
@@ -1162,7 +1248,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertTrue(self.app.session_state["direct_supplements"]["CASE-1"].uncracked_area_confirmed)
         bond_14 = 0.16 * PHI_M * math.sqrt(7.5) * 950_000.0 / 1000.0 + PHI_M * pd
         self.assertAlmostEqual(self.result("CASE-1", "S304-14")["Vr sliding (kN)"], bond_14, places=6)
-        self.assertAlmostEqual(bond_14, 386.37, places=2)
+        self.assertAlmostEqual(bond_14, 369.76, places=2)
         self.assertAlmostEqual(self.result("CASE-1", "S304:24")["Vr sliding (kN)"], slide_24(pd, 5), places=6)
         for checks in tables(self.app, "Check", "Category", "Clause"):
             self.assertEqual(checks.set_index("Check").loc[title, "Status"], "PASS")
@@ -1263,8 +1349,9 @@ class StreamlitRegressionTests(unittest.TestCase):
         kN-m; S304:24 Mr = (0.24 + 50 000 / 300 000) x 250.0e6 = 101.667 kN-m.
         With the flashing ft = 0: uncracked (Pf/Ae) S = 41.67 kN-m in both; the cracked value is capped
         at Pf e_limit = 50 x 0.33 x 5.0 = 82.50 kN-m (7.2.1 / 8.2.1 Note 2), which governs.
-        Base joint, mu = 0.5 entered: S304-14 Vr = 0.6 x 0.5 x 184.3189 = 55.296 kN; S304:24 (no phi_m,
-        register I-4) Vr = 0.5 x 184.3189 = 92.159 kN.
+        Base joint, mu = 0.5 entered. G11 (L-2, ND-2): Pd in the check = min(184.3189, Pf 50) = 50 kN;
+        S304-14 Vr = 0.6 x 0.5 x 50 = 15.000 kN; S304:24 (no phi_m, register I-4) Vr = 0.5 x 50 = 25.000 kN
+        (PR #1 with Pd 184.3189: 55.296 / 92.159 kN).
         """
         self.set_cases([case_row("F", p=50.0, m=30.0, v=10.0)])
         self.set_input("selectbox", "Wall type", "Unreinforced masonry")
@@ -1284,11 +1371,11 @@ class StreamlitRegressionTests(unittest.TestCase):
         trace = table(self.app, "variable", "value", "equation").set_index("variable")
         self.assertEqual(float(trace.loc["ft", "value"]), 0.0)
         self.set_input("number_input", "Friction coefficient mu of the flashing material", 0.5)
-        pd = 0.9 * (150.0 + self_weight(5000.0, glf=0.0))
+        pd = min(0.9 * (150.0 + self_weight(5000.0, glf=0.0)), 50.0)  # G11: min(184.319, Pf 50)
         self.assertAlmostEqual(self.result("F", "S304-14")["Vr sliding (kN)"], 0.6 * 0.5 * pd, places=6)
         self.assertAlmostEqual(self.result("F", "S304:24")["Vr sliding (kN)"], 0.5 * pd, places=6)
-        self.assertAlmostEqual(self.result("F", "S304-14")["Vr sliding (kN)"], 55.296, places=3)
-        self.assertAlmostEqual(self.result("F", "S304:24")["Vr sliding (kN)"], 92.159, places=3)
+        self.assertAlmostEqual(self.result("F", "S304-14")["Vr sliding (kN)"], 15.000, places=3)
+        self.assertAlmostEqual(self.result("F", "S304:24")["Vr sliding (kN)"], 25.000, places=3)
 
     def test_unreinforced_base_dowels_reach_the_engine(self):
         """G4 (B3, ER-6): S304-14 7.10.5.1 / S304:24 8.10.5, C = Pd + phi_s As fy of developed dowels.
@@ -1297,9 +1384,11 @@ class StreamlitRegressionTests(unittest.TestCase):
         SW = 5 x 5 x 0.19 x 0.56 x 2100 x 9.81 = 54.799 kN; Pd = 0.9 (150 + 54.799) = 184.3189 kN.
         Two 15M dowels (vertical-bar size, fy 400), cell min(100, 190 - 72.4) = 100 mm, available 1200 mm:
         ld = 1.15 x 0.8 x 400 x 200 / (min(50, 40) x sqrt(20)) = 411.4 mm <= 1200, fully developed;
-        phi_s As fy = 0.85 x 400 x 400 = 136.0 kN; C = 184.3189 + 136.0 = 320.3189 kN; mu = 1.0.
-        S304-14: Vr = 0.6 x 1.0 x 320.3189 = 192.191 kN (without dowels 0.6 x 184.3189 = 110.591 kN);
-        S304:24 (no phi_m, register I-4): Vr = 320.319 kN (without dowels 184.319 kN).
+        phi_s As fy = 0.85 x 400 x 400 = 136.0 kN. G11 (L-2, ND-2): C = min(Pd, Pf) + phi_s As fy =
+        min(184.3189, 50) + 136.0 = 186.0 kN; mu = 1.0.
+        S304-14: Vr = 0.6 x 1.0 x 186.0 = 111.600 kN (without dowels 0.6 x 50 = 30.000 kN);
+        S304:24 (no phi_m, register I-4): Vr = 186.000 kN (without dowels 50.000 kN).
+        PR #1 with Pd 184.3189: 192.191 / 320.319 kN.
         """
         label = "Unreinforced wall: base dowels crossing the support joint"
         self.set_cases([case_row("D", p=50.0, m=30.0, v=10.0)])
@@ -1307,7 +1396,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.set_input("selectbox", "Wall type", "Unreinforced masonry")
         self.assertFalse(control(self.app, "number_input", label).disabled)
         self.assertTrue(control(self.app, "selectbox", "Vertical bar").disabled)
-        pd = 0.9 * (150.0 + self_weight(5000.0, glf=0.0))
+        pd = min(0.9 * (150.0 + self_weight(5000.0, glf=0.0)), 50.0)  # G11: min(184.319, Pf 50)
         self.assertAlmostEqual(self.result("D", "S304-14")["Vr sliding (kN)"], 0.6 * pd, places=6)
         self.assertAlmostEqual(self.result("D", "S304:24")["Vr sliding (kN)"], pd, places=6)
         self.set_input("number_input", label, 2)
@@ -1317,8 +1406,8 @@ class StreamlitRegressionTests(unittest.TestCase):
         c = pd + PHI_S * 2 * AB_15M * FY / 1000.0
         self.assertAlmostEqual(self.result("D", "S304-14")["Vr sliding (kN)"], 0.6 * c, places=6)
         self.assertAlmostEqual(self.result("D", "S304:24")["Vr sliding (kN)"], c, places=6)
-        self.assertAlmostEqual(self.result("D", "S304-14")["Vr sliding (kN)"], 192.191, places=3)
-        self.assertAlmostEqual(self.result("D", "S304:24")["Vr sliding (kN)"], 320.319, places=3)
+        self.assertAlmostEqual(self.result("D", "S304-14")["Vr sliding (kN)"], 111.600, places=3)
+        self.assertAlmostEqual(self.result("D", "S304:24")["Vr sliding (kN)"], 186.000, places=3)
         for checks in tables(self.app, "Check", "Category", "Clause"):
             dowels = checks.set_index("Check").loc["Unreinforced-wall base dowels"]
             self.assertEqual(dowels["Status"], "INFO")

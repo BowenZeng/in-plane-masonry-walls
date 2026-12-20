@@ -1,9 +1,10 @@
 """Concurrent section actions and batch checks, independent of Streamlit.
 
 Load sets come from nbc_load_sets: the NBC 2025 Table 4.1.3.2.-A set for the
-declared conditions (NBC2025_COMBINATIONS) and the legacy 14-row reference set
-(REFERENCE_COMBINATIONS, not an NBC 2025 set). Each scalar factor applies to
-the whole action vector. Resistance equations remain in in_plane_engine.
+declared conditions (NBC2025_COMBINATIONS) and the legacy reference set
+(REFERENCE_COMBINATIONS: the 14 earlier rows and their 7 principal-only rows,
+not an NBC 2025 set). Each scalar factor applies to the whole action vector.
+Resistance equations remain in in_plane_engine.
 """
 from __future__ import annotations
 
@@ -28,6 +29,9 @@ EDITIONS = ("S304-14", "S304:24")
 DCNT_COLUMN = "Counteracting dead load D_cnt (kN)"
 NLAT_COLUMN = "Signed lateral axial in this case (kN)"
 NCB_COLUMN = "Coupling-beam axial in this case (kN)"
+# G11 (ND-M1, L-2): factored axial tension of this case from loads other than
+# D, W and E (L, S, H, Other and the parts); it lowers Pd (zero or negative).
+NUP_COLUMN = "Uplift from other loads in this case (kN)"
 EQ_COLUMN = "Earthquake case"
 ADD_SELF_WEIGHT = "Add calculated self-weight"
 SELF_WEIGHT_INCLUDED = "Already included in D"
@@ -62,6 +66,10 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # (IEFaSa(0.2) / Seismic Category) for every wall, not from the earthquake
 # factor (A1, R1, R2, ER-1, ER-8, L-3, M-1); ties in mortar joints (12.2.5 /
 # 13.2.5 with 12.1.4 / 13.1.4) and construction confirmations (A11).
+# G11: Pd in the checks is min(Pd_case, Pf) (L-2, ND-2; register I-3); the
+# case Pd subtracts the factored uplift of the other loads N_up (ND-M1); the
+# direct-row D_cnt has no default (loads M-2); the legacy set gains its
+# principal-only rows (L-1); NBC 2025 rows need ULS-specified S and W (L-4).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -81,7 +89,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "G8 (computed Auc from the in-plane state at Pf and Mf; an entry above it only when "
                          "confirmed; out-of-plane Auc item); "
                          "G9 (seismic minimum steel and URM limit from IEFaSa(0.2) / Seismic Category, not the E "
-                         "factor; ties in mortar joints 12.2.5 / 13.2.5; construction confirmations)")
+                         "factor; ties in mortar joints 12.2.5 / 13.2.5; construction confirmations); "
+                         "G11 (Pd used = min(Pd_case, Pf); Pd_case less the uplift of other loads N_up; no default "
+                         "direct-row D_cnt; legacy principal-only rows; NBC 2025 rows need ULS-specified S and W)")
 
 
 @dataclass(frozen=True)
@@ -107,12 +117,23 @@ def _combination(row: nbc.FactorRow) -> Combination:
                        tags=row.tags)
 
 
-# Legacy 14-row reference set, labelled by its content (nbc.LEGACY_LABEL).
-REFERENCE_COMBINATIONS = tuple(_combination(row) for row in nbc.LEGACY_REFERENCE_14)
+# Legacy reference set, labelled by its content (nbc.LEGACY_LABEL): the 14
+# earlier rows and, since G11 (L-1), their 7 principal-only rows R15-R21.
+REFERENCE_COMBINATIONS = tuple(_combination(row) for row in nbc.LEGACY_REFERENCE)
+
+# G11 (L-4): Table 4.1.3.2.-A applies 1.0S and 1.0W (0.7S / 0.35S / 0.15S and
+# 0.3W as companions) to the NBC 2025 ULS-specified snow and wind loads, whose
+# importance factors are those of Table 4.1.6.2. and Table 4.1.7.3. (PDF p452,
+# p463, p479); the rows are not generated for loads on another basis.
+ULS_SPECIFIED_REQUIRED = ("NBC 2025 Table 4.1.3.2.-A rows apply 1.0S and 1.0W to NBC 2025 ULS-specified snow and "
+                          "wind loads (importance factors of Table 4.1.6.2. and Table 4.1.7.3.); declare the entered "
+                          "S and W as ULS-specified, or convert them, or use the legacy or custom set.")
 
 
 def NBC2025_COMBINATIONS(conditions: nbc.LoadConditions) -> tuple[Combination, ...]:  # noqa: N802
     """NBC 2025 Table 4.1.3.2.-A rows for the declared conditions (21 for one L and one S)."""
+    if conditions.uls_specified is not True:
+        raise ValueError(ULS_SPECIFIED_REQUIRED)
     return tuple(_combination(row) for row in nbc.uls_set(conditions))
 
 
@@ -135,7 +156,7 @@ def _set_label(combinations: Sequence[Combination]) -> str:
     if tags and all("nbc2025" in t for t in tags):
         return "NBC 2025"
     if tags and all("legacy reference" in t for t in tags):
-        return "legacy 14-row reference"
+        return "legacy reference"
     return "custom"
 
 
@@ -166,6 +187,9 @@ class LoadCase:
     pd_basis: str = ""
     earthquake_case: bool = False
     warnings: tuple[str, ...] = ()
+    # G11 (ND-M1): factored axial tension of the case from loads other than D,
+    # W and E (kN, zero or negative); it lowers Pd as N_lat does (case_pd).
+    other_uplift: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -255,35 +279,44 @@ def _validate_action(action: Action, label: str) -> None:
 
 
 def case_pd(dead_counteracting: float, lateral_axial: float, coupling_axial: float = 0.0, *,
-            factor: float = engine.PD_DEAD_LOAD_FACTOR, source: str = "case composition") -> CasePd:
-    """Pd_case = factor D_cnt + min(0, N_lat - N_cb) + N_cb, in kN (registers I-1, I-3).
+            other_uplift: float = 0.0, factor: float = engine.PD_DEAD_LOAD_FACTOR,
+            source: str = "case composition") -> CasePd:
+    """Pd_case = factor D_cnt + min(0, N_lat - N_cb) + N_cb + N_up, in kN (registers I-1, I-3).
 
     D_cnt is the counteracting dead load on the section: permanent dead load
     plus the self-weight above it, without a partition allowance or
     counteractive soil. N_lat is the case's signed factored W/E axial load;
     a tensile value always reduces Pd. N_cb is the part of N_lat declared
-    coupling-beam axial load, the only part that may add compression. Live
-    and snow loads never enter Pd. The factor is 0.9 in every combination.
+    coupling-beam axial load, the only part that may add compression. N_up
+    (G11, ND-M1) is the factored tension of the case from the other loads (L,
+    S, H, Other and the parts), zero or negative: uplift from any load lowers
+    the compression on the section (Pd, S304-14 2.3 / 10.10.2.1, S304:24
+    Clause 3), while live and snow compression never enters Pd. The factor is
+    0.9 in every combination. The checks use min(Pd_case, Pf) (engine, G11).
     """
     _finite(dead_counteracting, "Counteracting dead load D_cnt", nonnegative=True)
     _finite(lateral_axial, "Signed lateral axial load")
     _finite(coupling_axial, "Coupling-beam axial load")
-    value = factor * dead_counteracting + min(0.0, lateral_axial - coupling_axial) + coupling_axial
+    _finite(other_uplift, "Uplift from other loads")
+    if other_uplift > 0.0:
+        raise ValueError("Uplift from other loads must be zero or negative (tension negative); compression from "
+                         "live, snow and other loads never enters Pd.")
+    value = factor * dead_counteracting + min(0.0, lateral_axial - coupling_axial) + coupling_axial + other_uplift
     parts = {"dead_counteracting_kN": dead_counteracting, "lateral_axial_kN": lateral_axial,
-             "coupling_beam_axial_kN": coupling_axial, "pd_factor": factor}
+             "coupling_beam_axial_kN": coupling_axial, "other_uplift_kN": other_uplift, "pd_factor": factor}
     basis = (f"{source}: {factor:g} x D_cnt {dead_counteracting:.2f} + min(0, N_lat {lateral_axial:.2f} "
-             f"- N_cb {coupling_axial:.2f}) + N_cb = {value:.2f} kN")
+             f"- N_cb {coupling_axial:.2f}) + N_cb + N_up {other_uplift:.2f} = {value:.2f} kN")
     return CasePd(value, parts, basis)
 
 
 def generate_load_cases(
     contributions: Mapping[str, Action],
-    combinations: Sequence[Combination] = REFERENCE_COMBINATIONS,
+    combinations: Sequence[Combination],
     *,
     self_weight: float = 0.0,
     self_weight_treatment: str = ADD_SELF_WEIGHT,
     section: str = "Base",
-    load_basis: str = "Legacy 14-row reference set (not NBC 2025); confirm project load basis",
+    load_basis: str = "Project load basis to be confirmed",
     coupling_beam_axial: bool = False,
     conditions: nbc.LoadConditions | None = None,
     set_name: str | None = None,
@@ -294,7 +327,9 @@ def generate_load_cases(
     applies is refused (F-006, C02): every row is then returned as an invalid
     case naming the omitted contribution, so no batch built from it passes.
     ``set_name`` names the set in that message (default: inferred from the
-    row tags, "NBC 2025", "legacy 14-row reference" or "custom").
+    row tags, "NBC 2025", "legacy reference" or "custom"). There is no default
+    set (G11, L-1): pass NBC2025_COMBINATIONS(conditions), REFERENCE_COMBINATIONS
+    or your own rows.
 
     Omitted load types mean zero. A missing stack_v for any contributing load
     leaves the joint demand unknown (explicit zero is distinct from missing).
@@ -303,7 +338,9 @@ def generate_load_cases(
     allowance), N_lat the signed factored W and E axial loads of the case
     including their fixed parts; the E axial load counts as coupling-beam
     axial only when declared so (conditions.coupling_beam_axial or the flag).
-    The NBC 2025 rows need their conditions (an error otherwise).
+    N_up is the factored tension of every other load type of the case
+    (other_uplift_component). The NBC 2025 rows need their conditions, with
+    ULS-specified S and W (an error otherwise).
     """
     if conditions is not None:
         coupling_beam_axial = coupling_beam_axial or conditions.coupling_beam_axial
@@ -335,6 +372,8 @@ def generate_load_cases(
                 raise ValueError("Enabled combination IDs must be unique.")
             if "nbc2025" in definition.tags and conditions is None:
                 raise ValueError("NBC 2025 rows need the declared load conditions.")
+            if "nbc2025" in definition.tags and conditions.uls_specified is not True:
+                raise ValueError(ULS_SPECIFIED_REQUIRED)
             unknown = (set(contributions) | set(definition.factors)) - set(LOAD_TYPES)
             if unknown:
                 raise ValueError(f"Unknown load types: {', '.join(sorted(unknown))}.")
@@ -371,9 +410,11 @@ def generate_load_cases(
                 _validate_action(action, "Combined action")
                 direction = ", ".join(f"{key}{'+' if directions[key] > 0 else '-'}" for key in reversible)
                 case_id = definition.combination_id + suffix
-                lateral, coupling = lateral_axial_components(
-                    {key: action.p for key, action in actions.items()}, factors, coupling_beam_axial)
-                pd = case_pd(dead_counteracting, lateral, coupling)
+                axial_by_type = {key: action.p for key, action in actions.items()}
+                lateral, coupling = lateral_axial_components(axial_by_type, factors, coupling_beam_axial)
+                uplift = other_uplift_component(axial_by_type, factors,
+                                                soil_resisting=conditions is not None and conditions.soil_resisting)
+                pd = case_pd(dead_counteracting, lateral, coupling, other_uplift=uplift)
                 cases.append(LoadCase(**{**context, "case_id": case_id, "factors": factors},
                                       actions=action,
                                       direction=direction or "No reversible term",
@@ -382,18 +423,33 @@ def generate_load_cases(
                                       pd_parts=pd.parts, pd_basis=pd.basis,
                                       earthquake_case=bool(definition.factors.get("E", 0.0)
                                                            or definition.factors.get("E_fixed", 0.0)),
-                                      warnings=warnings))
+                                      warnings=warnings, other_uplift=uplift))
         except (ValueError, TypeError, OverflowError) as error:
             cases.append(LoadCase(**context, actions=Action(math.nan, math.nan, math.nan), error=str(error)))
     return tuple(cases)
+
+
+LATERAL_TYPES = ("W", "E", "W_fixed", "E_fixed")
 
 
 def lateral_axial_components(axial_by_type: Mapping[str, float], factors: Mapping[str, float],
                              coupling_beam_axial: bool) -> tuple[float, float]:
     """Signed (Nlat, Ncb), including fixed W/E parts without reversing them."""
     terms = {key: (factors[key] * axial_by_type.get(key, 0.0) if factors.get(key, 0.0) else 0.0)
-             for key in ("W", "E", "W_fixed", "E_fixed")}
+             for key in LATERAL_TYPES}
     return sum(terms.values()), (terms["E"] + terms["E_fixed"] if coupling_beam_axial else 0.0)
+
+
+def other_uplift_component(axial_by_type: Mapping[str, float], factors: Mapping[str, float], *,
+                           soil_resisting: bool = False) -> float:
+    """N_up (G11, ND-M1): the factored tension of the case from every load type
+    other than D, the W/E family (N_lat) and soil that resists (in D_cnt), each
+    load type taken on its own, so a live or snow compression never offsets an
+    uplift: sum of min(0, factor x P) over L, S, H, Other, L_roof, L_deck,
+    S_deck, D_partition and non-resisting D_soil. Zero or negative, in kN."""
+    excluded = {"D", *LATERAL_TYPES} | ({"D_soil"} if soil_resisting else set())
+    return sum(min(0.0, factors[key] * axial_by_type.get(key, 0.0))
+               for key in LOAD_TYPES if key not in excluded and factors.get(key, 0.0))
 
 
 def case_fingerprint(wall: engine.WallInput, case: LoadCase) -> str:
@@ -487,15 +543,35 @@ def _resolve_pd(wall: engine.WallInput, case: LoadCase,
     if case.pd_case is not None:
         return case.pd_case, case.pd_basis
     if case.lateral_axial is None:
-        return None, "not supplied"
+        return None, "not supplied: the case's signed lateral axial load N_lat is blank"
     if case.dead_load_for_pd is not None:
         dead, source = case.dead_load_for_pd, "case composition"
+    elif wall.unfactored_dead_load_above is None:
+        # G11 (loads M-2): no default dead load; the sidebar D_cnt starts blank.
+        return None, "not supplied: D_cnt is blank in the row and in the sidebar"
     else:
         dead = wall.unfactored_dead_load_above + (
             engine.wall_self_weight(wall) if wall.include_wall_self_weight_in_pd else 0.0)
-        source = "case composition with the wall's dead-load basis"
-    pd = case_pd(dead, case.lateral_axial, case.coupling_axial, source=source)
+        source = "case composition with the sidebar D_cnt"
+    pd = case_pd(dead, case.lateral_axial, case.coupling_axial, other_uplift=case.other_uplift, source=source)
     return pd.value, pd.basis
+
+
+def pd_source(wall: engine.WallInput, case: LoadCase, supplement: CaseSupplement | None) -> str:
+    """Where the case Pd came from (G11, loads M-2), in the order of _resolve_pd:
+    a sourced override, the generated composition, the row's D_cnt, the sidebar
+    D_cnt, or not supplied."""
+    if supplement is not None and supplement.pd_override is not None:
+        return "Sourced override"
+    if case.pd_case is not None:
+        return "Generated case"
+    if case.lateral_axial is None:
+        return "Not supplied (N_lat blank)"
+    if case.dead_load_for_pd is not None:
+        return "Row D_cnt"
+    if wall.unfactored_dead_load_above is None:
+        return "Not supplied (D_cnt blank)"
+    return "Sidebar D_cnt"
 
 
 def check_load_cases(
@@ -637,8 +713,14 @@ def factored_cases_from_rows(rows: Sequence[Mapping[str, object]], *, section: s
             # Only a declared coupling-beam part may add compression to Pd;
             # blank is the conservative zero.
             coupling = _number(row.get(NCB_COLUMN), "Coupling-beam axial", optional=True) or 0.0
+            # G11 (ND-M1): uplift of the other loads lowers Pd; blank = none.
+            uplift = _number(row.get(NUP_COLUMN), "Uplift from other loads", optional=True) or 0.0
+            if uplift > 0.0:
+                raise ValueError("Uplift from other loads must be zero or negative (tension negative); compression "
+                                 "from live, snow and other loads never enters Pd.")
         except (ValueError, TypeError, OverflowError) as exc:
-            action, dead, lateral, coupling, error = Action(math.nan, math.nan, math.nan), None, None, 0.0, str(exc)
+            action, dead, lateral, coupling, uplift, error = (Action(math.nan, math.nan, math.nan), None, None, 0.0,
+                                                              0.0, str(exc))
         cases.append(LoadCase(_text(row.get("Case ID")), _text(row.get("Name")), action,
                               enabled=enabled,
                               section=section, load_basis=load_basis, dead_load_for_pd=dead,
@@ -646,7 +728,7 @@ def factored_cases_from_rows(rows: Sequence[Mapping[str, object]], *, section: s
                               lateral_axial=lateral, coupling_axial=coupling,
                               # The row's actions include earthquake load; a case label
                               # since G9 (the seismic items follow the hazard).
-                              earthquake_case=earthquake))
+                              earthquake_case=earthquake, other_uplift=uplift))
     return tuple(cases)
 
 
@@ -687,10 +769,36 @@ def contributions_from_rows(rows: Sequence[Mapping[str, object]]) -> dict[str, A
     return contributions
 
 
+DIRECT_COLUMNS = ("Case ID", "Name", "Enabled", "P (kN)", "M (kN-m)", "V (kN)", "Joint V (kN)",
+                  DCNT_COLUMN, NLAT_COLUMN, NCB_COLUMN, NUP_COLUMN, EQ_COLUMN)
+
+
 def direct_rows_from_cases(cases: Sequence[LoadCase]) -> list[dict[str, object]]:
-    """Copy totals, including D provenance, without applying factors twice."""
+    """Copy totals, including D provenance, without applying factors twice.
+    N_up is copied with the lateral axial loads, so each copied case keeps its Pd."""
     return [{"Case ID": c.case_id, "Name": c.name, "Enabled": c.enabled,
              "P (kN)": c.actions.p, "M (kN-m)": c.actions.m, "V (kN)": c.actions.v,
              "Joint V (kN)": c.actions.stack_v, DCNT_COLUMN: c.dead_load_for_pd,
-             NLAT_COLUMN: c.lateral_axial, NCB_COLUMN: c.coupling_axial, EQ_COLUMN: c.earthquake_case}
+             NLAT_COLUMN: c.lateral_axial, NCB_COLUMN: c.coupling_axial, NUP_COLUMN: c.other_uplift,
+             EQ_COLUMN: c.earthquake_case}
             for c in cases]
+
+
+def _cell(value: object) -> object:
+    """One editor cell in a comparable form: blank (None or NaN) is None, numbers
+    are floats rounded to 1e-9, flags are bools, other values stripped text."""
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return None
+    if isinstance(value, bool) or type(value).__name__ in ("bool_", "bool"):
+        return bool(value)
+    if isinstance(value, numbers.Real):
+        number = float(value)
+        return None if math.isnan(number) else round(number, 9)
+    return str(value).strip()
+
+
+def direct_row_signature(row: Mapping[str, object]) -> tuple:
+    """The values of a direct row that define its case (G11, loads M-3): a case
+    copied from generated mode keeps its generated provenance only while its row
+    still has these values (every column but the name and the Enabled tick)."""
+    return tuple(_cell(row.get(column)) for column in DIRECT_COLUMNS if column not in ("Name", "Enabled"))

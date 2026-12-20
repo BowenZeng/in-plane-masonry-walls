@@ -515,16 +515,21 @@ def main() -> None:
                 st.caption("Enter the concurrent vertical joint shear with each load case, or each unfactored contribution.")
 
         st.header("Direct-case counteracting dead load")
-        dead_above = st.number_input("Unfactored counteracting dead load above wall D_cnt (kN)", min_value=0.0, value=150.0, step=10.0,
+        # G11 (loads M-2): no default dead load; blank leaves the Pd of direct
+        # rows without their own D_cnt not supplied (Pd source "Not supplied").
+        dead_above = st.number_input("Unfactored counteracting dead load above wall D_cnt (kN)", min_value=0.0, value=None,
+                                     step=10.0, placeholder="blank: enter the project's value",
                                      help="Permanent dead load only: no partition allowance, no counteractive soil, "
-                                          "no live or snow load.")
+                                          "no live or snow load. No default: blank leaves sliding and the "
+                                          "Pd-dependent shear INCOMPLETE for direct rows without their own D_cnt.")
         include_self_weight = st.checkbox("Add the calculated wall self-weight to D_cnt", value=True)
         st.caption("Used for direct cases whose row leaves D_cnt blank; generated cases form D_cnt from D and the "
-                   "self-weight. Each case's Pd = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb in every combination "
+                   "self-weight. Each case's Pd = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb + N_up in every combination "
                    "(register I-1): N_lat is that case's signed factored W/E axial load (entered in the case table; "
-                   "blank leaves sliding and the Pd-dependent shear routes INCOMPLETE) and N_cb its declared "
-                   "coupling-beam part. Live and snow loads never enter Pd, and the entered Pf is never increased "
-                   "automatically.")
+                   "blank leaves sliding and the Pd-dependent shear routes INCOMPLETE), N_cb its declared "
+                   "coupling-beam part and N_up the factored uplift of its other loads. Live and snow compression "
+                   "never enters Pd, the checks use min(Pd, Pf) (register I-3), and the entered Pf is never increased "
+                   "automatically. The results table shows each case's Pd source.")
 
         st.header("Sliding shear")
         sliding_surface = st.selectbox(
@@ -718,7 +723,7 @@ def main() -> None:
         factored_moment=0.0,
         factored_shear=0.0,
         dead_load_compression=None,
-        unfactored_dead_load_above=float(dead_above),
+        unfactored_dead_load_above=None if dead_above is None else float(dead_above),
         include_wall_self_weight_in_pd=bool(include_self_weight),
         height_above_section=float(height_above),
         masonry_density=float(masonry_density),

@@ -379,8 +379,9 @@ class SlidingTests(unittest.TestCase):
     def test_reinforced_sliding_has_no_phi_m(self) -> None:
         # 11.10.5.1 (p98): Vr = mu C, printed without phi_m. C (3.2, p34) = Pd + phi_s As fy of the vertical
         # steel developed on both sides = 227 700 + 0.85 x 5 x 200 x 400 = 567 700 N.
-        # mu = 1.0: 567.7 kN; mu = 0.7: 397.39 kN.
-        base = dict(length=5000.0, height=5000.0, bar_count=5, dead_load_compression=227.7)
+        # mu = 1.0: 567.7 kN; mu = 0.7: 397.39 kN. Pf = Pd = 227.7 kN, the Ex 7.4 case of only dead load and
+        # shear (G11: C uses min(Pd, Pf); the default Pf 200 kN would give 540.0 kN).
+        base = dict(length=5000.0, height=5000.0, bar_count=5, factored_axial=227.7, dead_load_compression=227.7)
         self.assertAlmostEqual(calculate_wall(wall(**base)).sliding.resistance, 567.700, places=6)
         self.assertAlmostEqual(
             calculate_wall(wall(sliding_friction=0.7, **base)).sliding.resistance, 397.390, places=6

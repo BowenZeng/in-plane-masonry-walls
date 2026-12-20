@@ -10,10 +10,10 @@ from typing import Mapping, Sequence
 
 if __package__:
     from . import in_plane_engine as engine
-    from .load_combinations import BatchResult, CaseResult
+    from .load_combinations import BatchResult, CaseResult, pd_source
 else:
     import in_plane_engine as engine
-    from load_combinations import BatchResult, CaseResult
+    from load_combinations import BatchResult, CaseResult, pd_source
 
 
 def _json(value: object) -> str:
@@ -49,11 +49,24 @@ def check_status(check) -> str:
     return "BLOCKED"
 
 
+def load_set(case) -> str:
+    """The load-combination set of a case (G11, L-4): the generated set, the set a
+    copied row came from while it is unedited, or the project's own factored case."""
+    if case.provenance.get("load_set"):
+        return str(case.provenance["load_set"])
+    origin = case.provenance.get("copied_from")
+    if isinstance(origin, Mapping) and isinstance(origin.get("provenance"), Mapping) \
+            and origin["provenance"].get("load_set"):
+        return f"{origin['provenance']['load_set']} (copied to direct mode)"
+    return "Direct factored case (project load basis)"
+
+
 def context(member: CaseResult) -> dict[str, object]:
     case = member.case
     return {
         "Case ID": case.case_id, "Case": case.name, "Edition": member.edition,
-        "Section": case.section, "Load basis": case.load_basis, "Source": case.source,
+        "Section": case.section, "Load basis": case.load_basis, "Load set": load_set(case),
+        "Source": case.source,
         "Factors": _json(case.factors), "Direction": case.direction,
         "P (kN)": case.actions.p if not case.error else None,
         "Signed M (kN-m)": case.actions.m if not case.error else None,
@@ -62,6 +75,7 @@ def context(member: CaseResult) -> dict[str, object]:
         "D_cnt (kN)": case.dead_load_for_pd,
         "N_lat (kN)": case.lateral_axial,
         "Coupling axial (kN)": case.coupling_axial,
+        "N_up (kN)": case.other_uplift,
         "Case Pd (kN)": case.pd_case,
         "Input fingerprint": member.fingerprint, "Supplement review": member.supplement_status,
         "Supplement inputs": _json(asdict(member.supplied_inputs)),
@@ -77,6 +91,11 @@ def result_rows(batch: BatchResult) -> list[dict[str, object]]:
                "Additional checks": member.additional_status,
                "Issues": "; ".join(member.issues),
                "Pd (kN)": result.pd if result else None,
+               # G11 (L-2, ND-2): Pd in the checks = min(Pd, Pf); loads M-2: where the Pd came from.
+               "Pd used (kN)": result.pd_used if result else None,
+               "Pd source": (pd_source(result.wall, member.case,
+                                       None if member.supplement_status == "STALE" else member.supplied_inputs)
+                             if result else None),
                "Calculated self-weight (kN)": result.self_weight if result else None,
                "Pr,max (kN)": result.axial_cap if result else None,
                "Tr,max (kN)": result.tension_cap if result else None,

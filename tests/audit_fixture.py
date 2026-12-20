@@ -15,7 +15,10 @@ numbers in the ported tests stay as worked from the clauses:
   both editions;
 - grout type 'Coarse' (ga = 1.4) and a provided lap of 1200 mm;
 - Pd: when a test gives none, the case Pd 0.9 (D + self-weight) with its basis,
-  the audit engine's dead-load rule (D = unfactored_dead_load_above, 150 kN);
+  the audit engine's dead-load rule (D = unfactored_dead_load_above, 150 kN,
+  declared here since G11 removed the engine default, loads M-2). The engine
+  checks use min(Pd, Pf) since G11 (L-2, ND-2), so with the default Pf 200 kN
+  and Pd 227.68 kN the checks see Pd = 200 kN;
 - not part of the SFRS (sfrs_wall False) as a loadbearing shear wall, so the
   Clause 16 / 17 gate does not mask the checks the tests read;
 - G9: a stated low hazard, IEFaSa(0.2) = 0.20 (S304-14) and Seismic Category
@@ -61,6 +64,7 @@ def WallInput(**values):  # noqa: N802 - fixture with the engine's signature
     values.setdefault("wall_role", "loadbearing_shear_wall")
     values.setdefault("ie_fa_sa02", 0.20)
     values.setdefault("seismic_category", "SC2")
+    values.setdefault("unfactored_dead_load_above", 150.0)
     wall = _EngineWallInput(**values)
     if "dead_load_compression" not in values:
         dead = wall.unfactored_dead_load_above + (wall_self_weight(wall) if wall.include_wall_self_weight_in_pd else 0.0)

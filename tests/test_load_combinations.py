@@ -11,8 +11,10 @@ import batch_reporting as reports
 
 
 def wall_input(**values):
-    """WP4: fixtures declare the 190 mm unit's least clear cell (no engine default)."""
+    """WP4: fixtures declare the 190 mm unit's least clear cell (no engine default).
+    G11 (loads M-2): and the direct-row dead-load basis D_cnt = 150 kN (no default)."""
     values.setdefault("least_clear_cell_dimension", 100.0)
+    values.setdefault("unfactored_dead_load_above", 150.0)
     return engine.WallInput(**values)
 
 
@@ -21,7 +23,7 @@ class CombinationTests(unittest.TestCase):
         cases = lc.generate_load_cases(
             {"D": lc.Action(100, 10, 2), "L": lc.Action(20, 8, 4),
              "S": lc.Action(40, 12, 8), "E": lc.Action(200, -50, -30)},
-            [lc.REFERENCE_COMBINATIONS[-1]], self_weight=10)
+            [next(c for c in lc.REFERENCE_COMBINATIONS if c.combination_id == "R14")], self_weight=10)
         self.assertEqual([c.case_id for c in cases], ["R14[E+]", "R14[E-]"])
         self.assertEqual(cases[0].actions, lc.Action(330, -33, -24))
         self.assertEqual(cases[1].actions, lc.Action(-70, 67, 36))
@@ -41,15 +43,16 @@ class CombinationTests(unittest.TestCase):
         self.assertEqual([(c.actions.p, c.actions.m, c.actions.v) for c in cases], expected)
         self.assertEqual(len({c.case_id for c in cases}), 4)
 
-    def test_reference_set_expands_to_23_cases_and_ids_survive_reordering(self):
-        # WP1: the legacy set keeps 23 cases for the base load types; the NBC 2025
-        # set of the ordinary fixture (one L, one S, no parts) has 33.
+    def test_reference_set_expands_to_33_cases_and_ids_survive_reordering(self):
+        # WP1 / G11 (L-1): the legacy set has 14 rows (23 cases) plus the principal-only
+        # rows R15-R21 (4 single cases + 3 W/E rows x 2 = 10 cases): 33 cases for the base
+        # load types; the NBC 2025 set of the ordinary fixture (one L, one S, no parts) has 33.
         # C02: every non-zero contribution must be applied by an enabled row, so
         # the legacy set gets D, L, S, W, E and the NBC run also H.
         actions = {key: lc.Action(1, 2, 3) for key in ("D", "L", "S", "W", "E")}
-        forward = lc.generate_load_cases(actions)
+        forward = lc.generate_load_cases(actions, lc.REFERENCE_COMBINATIONS)
         backward = lc.generate_load_cases(actions, tuple(reversed(lc.REFERENCE_COMBINATIONS)))
-        self.assertEqual(len(forward), 23)
+        self.assertEqual(len(forward), 33)
         self.assertFalse(any(c.error for c in forward))
         self.assertEqual({c.case_id: c.actions for c in forward}, {c.case_id: c.actions for c in backward})
         conditions = lc.nbc.LoadConditions("Normal", True, "ordinary", "included_in_L", "none")

@@ -6,7 +6,8 @@ the current print with the June 2025 errata). None is a recorded engine output.
 Common wall (the app's default sidebar wall): fully grouted 5000 x 5000 x 190 mm, 15 MPa units, Type S mortar,
 5-15M at 100, 1300, 2500, 3700 and 4900 mm, fy = 400 MPa. Table 4: f'm = 7.5 MPa (S304-14), 9.0 MPa (S304:24).
 Self-weight = 5 x 5 x 0.19 x (0.56 x 2100 + 0.44 x 2350) x 9.81 = 102.98 kN; case Pd with N_lat = 0:
-Pd = 0.9 (150 + 102.98) = 227.682 kN.
+Pd = 0.9 (150 + 102.98) = 227.682 kN. G11 (loads M-2): the direct-row dead-load basis has no default, so
+the walls of the batch tests declare D_cnt = 150 kN.
 """
 import csv
 import io
@@ -27,7 +28,8 @@ PD = 0.9 * (150.0 + 102.980475)  # 227.682 kN
 def bond_beam_wall(**values):
     """Default wall with one 15M bond-beam bar (Av = 200 mm2) at s = 400 mm, hooked at both ends and
     continuous (running bond: no straight ld needed, G5), vertical bars not developed at the base."""
-    fields = dict(least_clear_cell_dimension=100.0, horizontal_reinforcement_type="Bond beam bars",
+    fields = dict(least_clear_cell_dimension=100.0, unfactored_dead_load_above=150.0,
+                  horizontal_reinforcement_type="Bond beam bars",
                   horizontal_reinforcement_area=200.0, horizontal_reinforcement_spacing=400.0,
                   horizontal_bar_size="15M", bond_beam_anchorage="standard_hook",
                   horizontal_continuity_confirmed=True, vertical_bars_developed_at_base=False)
@@ -132,7 +134,7 @@ class ResultTableC3(unittest.TestCase):
         #   Auc = 3 x 1000 x 60 = 180 000 mm2.
         # Dowels count only at the support joint (7.10.5.1 / 8.10.5, B3): no required dowel area between courses.
         wall = engine.WallInput(wall_type="Unreinforced masonry", bar_count=0, face_shell_thickness=36.2,
-                                sliding_plane="Between masonry courses")
+                                sliding_plane="Between masonry courses", unfactored_dead_load_above=150.0)
         rows = rows_by_edition(batch(wall, p=200.0, m=300.0, v=30.0))
         for edition, auc in (("S304-14", 217_200.0), ("S304:24", 180_000.0)):
             row = rows[edition]
@@ -252,13 +254,15 @@ class CasePdAbovePfM4(unittest.TestCase):
     def test_direct_row_below_its_dead_load_is_a_blocked_code_limit(self):
         # Direct row P 200 kN, N_lat 0, D_cnt from the wall: Pd = 227.682 kN > Pf. The item is a numeric code
         # limit outside the resistance checks: the row is OUTSTANDING and no green message is possible.
-        low = batch(engine.WallInput(least_clear_cell_dimension=100.0), p=200.0, m=1000.0, v=200.0)
+        low = batch(engine.WallInput(least_clear_cell_dimension=100.0, unfactored_dead_load_above=150.0),
+                    p=200.0, m=1000.0, v=200.0)
         for member in low.results:
             self.assertEqual(member.additional_status, "OUTSTANDING")
         limits = {(row["Edition"], row["Check"]): row["Status"] for row in reports.blocked_code_limits(low)}
         self.assertEqual(limits[("S304-14", "Case Pd above Pf")], "INCOMPLETE")
         self.assertEqual(limits[("S304:24", "Case Pd above Pf")], "INCOMPLETE")
-        ok = batch(engine.WallInput(least_clear_cell_dimension=100.0), p=300.0, m=1000.0, v=200.0)
+        ok = batch(engine.WallInput(least_clear_cell_dimension=100.0, unfactored_dead_load_above=150.0),
+                   p=300.0, m=1000.0, v=200.0)
         self.assertFalse(any(row["Check"] == "Case Pd above Pf" for row in reports.blocked_code_limits(ok)))
 
     def test_unreinforced_wall_cites_clause_7_or_8(self):

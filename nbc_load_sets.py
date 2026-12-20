@@ -36,7 +36,7 @@ REVERSIBLE = ("W", "E")
 FIXED_PART = {"W": "W_fixed", "E": "E_fixed"}
 
 # Importance factors of the ULS-specified snow and wind loads (NBC 2025
-# Tables 4.1.6.2.-A and 4.1.7.3.); SLS uses 0.6 for every category, so an
+# Table 4.1.6.2. and Table 4.1.7.3.); SLS uses 0.6 for every category, so an
 # entered ULS-specified S or W is converted by 0.6 / I_ULS.
 IMPORTANCE_ULS = {"Low": 0.8, "Normal": 1.0, "High": 1.15, "Post-disaster": 1.25}
 SLS_IMPORTANCE = 0.6
@@ -270,6 +270,8 @@ def _legacy(number: int, name: str, d: float, l: float = 0.0, s: float = 0.0, w:
         tags += ("matches no supplied table",)
     elif number in (6, 7):
         tags += ("S304-14 4.2.2.2 case 3 with the Note (4) companion 1.0L",)
+    elif number > 14:
+        tags += ("principal-only row (companion load taken as zero)",)
     else:
         tags += ("S304-14 4.2.2.2 row",)
     return FactorRow(f"R{number:02}", name, factors, "ULS", 0, tags)
@@ -294,8 +296,25 @@ LEGACY_REFERENCE_14 = (
     _legacy(13, "0.9D + 0.5S + 1.4W", 0.9, s=0.5, w=1.4),
     _legacy(14, "1.0D + 0.5L + 0.25S + 1.0E", 1.0, 0.5, 0.25, e=1.0),
 )
-LEGACY_LABEL = ("Legacy 14-row reference set (not NBC 2025): ten rows equal S304-14 4.2.2.2; R06/R07 are its case 3 "
-                "with the Note (4) companion 1.0L; R02/R03 match no supplied table")
+# G11 (L-1): every companion row above has its principal load without the
+# companion (S304-14 4.2.2.2, PDF p38: "the applicable combination being that
+# which results in the most critical effect"; NBC 2025 4.1.3.2.(3), PDF p452,
+# says the same in words). Without them the lowest axial load never meets the
+# full wind or earthquake load: 0.9D + 1.4W can fail where every R10-R14 case
+# passes. The rows are appended so R01-R14 keep their IDs.
+LEGACY_PRINCIPAL_ONLY = (
+    _legacy(15, "1.25D + 1.5L", 1.25, 1.5),
+    _legacy(16, "0.9D + 1.5L", 0.9, 1.5),
+    _legacy(17, "1.25D + 1.5S", 1.25, s=1.5),
+    _legacy(18, "0.9D + 1.5S", 0.9, s=1.5),
+    _legacy(19, "1.25D + 1.4W", 1.25, w=1.4),
+    _legacy(20, "0.9D + 1.4W", 0.9, w=1.4),
+    _legacy(21, "1.0D + 1.0E", 1.0, e=1.0),
+)
+LEGACY_REFERENCE = LEGACY_REFERENCE_14 + LEGACY_PRINCIPAL_ONLY
+LEGACY_LABEL = ("Legacy reference set (not NBC 2025): R01-R14 are the earlier rows (ten equal S304-14 4.2.2.2; "
+                "R06/R07 are its case 3 with the Note (4) companion 1.0L; R02/R03 match no supplied table) and "
+                "R15-R21 their principal loads alone (companion taken as zero)")
 
 
 def expand_directions(factors: Mapping[str, float]) -> list[tuple[str, dict]]:
@@ -341,7 +360,8 @@ def unused_contribution_findings(nonzero_types: Sequence[str], rows: Sequence[Fa
 
 
 __all__ = [
-    "BASE_TYPES", "FIXED_PART", "IMPORTANCE_ULS", "LEGACY_LABEL", "LEGACY_REFERENCE_14", "LOAD_TYPES",
+    "BASE_TYPES", "FIXED_PART", "IMPORTANCE_ULS", "LEGACY_LABEL", "LEGACY_PRINCIPAL_ONLY", "LEGACY_REFERENCE",
+    "LEGACY_REFERENCE_14", "LOAD_TYPES",
     "OCCUPANCIES", "PARKING_DECKS", "PART_TYPES", "REVERSIBLE", "ROOF_LIVE_LOADS", "SLS_IMPORTANCE",
     "FactorRow", "LoadConditions", "expand_directions", "factor_findings", "sls_set", "soil_factor",
     "uls_set", "unused_contribution_findings",

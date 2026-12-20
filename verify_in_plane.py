@@ -177,7 +177,12 @@ def main() -> None:
     result14 = calculate_wall(example)
     result24 = calculate_wall(replace(example, edition="S304:24"))
     assert abs(result14.moment_resistance - 1186.6) < 1.0
-    assert abs(result14.shear.resistance - 233.9641889778846) < 1.0e-6
+    # Ex 7.4 shear: its only loads are dead load and Vf, so the case of Pd = 0.9 (150 + 103) = 227.7 kN has
+    # Pf = 227.7 kN. G11 (L-2, ND-2): the checks use min(Pd, Pf); at the Ex 7.1 Pf = 200 kN the check sees
+    # Pd = 200 kN: Vr = 233.964 - 0.6 x 0.25 x 27.7 = 229.809 kN.
+    shear14 = calculate_wall(replace(example, factored_axial=227.7))
+    assert abs(shear14.shear.resistance - 233.9641889778846) < 1.0e-6
+    assert abs(result14.shear.resistance - 229.8091889778846) < 1.0e-6
     assert abs(result24.shear.simplified_resistance - 47.67272727272727) < 1.0e-6
 
     # Pd supplied: 0.9 (150 + 103.0) kN for the reference example (Example 7.4 basis).

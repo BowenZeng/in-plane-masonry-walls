@@ -350,8 +350,11 @@ class FlashingAtSection(unittest.TestCase):
 
     def test_no_bond_credit_across_a_flashing_between_courses(self):
         # Textbook Ex 7.11 pier 2 geometry: Pd = 31.6 kN, Auc entered 0.5 Ae = 108 600 mm2.
-        # f'm = 10 MPa (Table 4, 15 MPa Type S, ungrouted, S304-14).
-        base = hollow_3000(sliding_plane="Between masonry courses", dead_load_compression=31.6, uncracked_area_fraction=0.5)
+        # f'm = 10 MPa (Table 4, 15 MPa Type S, ungrouted, S304-14). The pier carries dead load only, so the
+        # case of Pd = 0.9 D = 31.6 kN has Pf = 31.6 kN (G11: the checks use min(Pd, Pf); the fixture's
+        # Pf = 20 kN would give 0.6 x 20 = 12.0 kN of friction).
+        base = hollow_3000(sliding_plane="Between masonry courses", dead_load_compression=31.6, factored_axial=31.6,
+                           uncracked_area_fraction=0.5)
         plain = calculate_wall(base)
         # 7.10.5.1: 0.16 x 0.6 x sqrt(10) x 108600 + 0.6 x 1.0 x 31600 = 32 969 + 18 960 = 51 929 N.
         self.assertAlmostEqual(plain.sliding.resistance, (0.16 * 0.6 * math.sqrt(10.0) * 108_600 + 0.6 * 31_600) / 1000, places=6)
@@ -500,7 +503,8 @@ class UnreinforcedBaseDowels(unittest.TestCase):
                 self.assertEqual(status(one, "ip.sliding_shear"), "PASS")
                 self.assertEqual(status(one, "ip.unreinforced_base_dowels"), "INFO")
                 detail = check(one, "Unreinforced-wall base dowels").detail
-                self.assertIn("C = max(0, Pd + phi_s As,dev fy) = max(0, 40.00 + 34.00) = 74.00 kN", detail)
+                # G11: C uses min(Pd, Pf) = min(40, 40) = 40 kN.
+                self.assertIn("C = max(0, min(Pd, Pf) + phi_s As,dev fy) = max(0, 40.00 + 34.00) = 74.00 kN", detail)
                 self.assertIn("not used in flexure", detail)
         # Two 15M (db = 16.0, Ab = 200): (dcs + Ktr) = min(50, 40) = 40 mm;
         # ld = 1.15 x 0.8 x 400 x 200 / (40 x 4.47214) = 73600 / 178.885 = 411.4 mm <= 1200.
@@ -848,10 +852,12 @@ class UncrackedBondArea(unittest.TestCase):
         cracked = calculate_wall(self.between(factored_axial=50.0, factored_moment=60.0))
         self.assertAlmostEqual(cracked.sliding.uncracked_area, 65_160.0, places=6)
         self.assertAlmostEqual(cracked.sliding.resistance, 38.741, places=3)
-        # e = 100 / 20 = 5 m > lw/2: nothing in compression by this model; Vr = 0.6 x 31.6 = 18.96 kN.
+        # e = 100 / 20 = 5 m > lw/2: nothing in compression by this model; friction only. G11 (L-2, ND-2):
+        # Pd in the check = min(Pd 31.6, Pf 20) = 20 kN, Vr = 0.6 x 1.0 x 20 = 12.0 kN (PR #1: 0.6 x 31.6 = 18.96).
         none = calculate_wall(self.between(factored_axial=20.0, factored_moment=100.0))
         self.assertEqual(none.sliding.uncracked_area, 0.0)
-        self.assertAlmostEqual(none.sliding.resistance, 0.6 * 31.6, places=9)
+        self.assertAlmostEqual(none.pd_used, 20.0, places=12)
+        self.assertAlmostEqual(none.sliding.resistance, 0.6 * 20.0, places=9)
 
     def test_reinforced_uses_the_compression_zone_at_pf(self):
         # Fully grouted 5000 x 5000 x 190, 5-15M at 100, 1300, 2500, 3700, 4900 mm, S304-14 f'm = 7.5 MPa
@@ -989,14 +995,17 @@ class UncrackedBondArea(unittest.TestCase):
                     calculate_wall(self.between(uncracked_area_fraction=value))
 
     def test_computed_auc_says_in_plane_only_and_flags_out_of_plane_load(self):
-        # R3 / OP3. Wall from the audit review: hollow 3000 x 3000 x 190, Pf 60, Mf 20, between courses,
+        # R3 / OP3. Wall from the audit review: hollow 3000 x 3000 x 190, Mf 20, between courses,
         # Pd = 0.9 (50 + 19.727) = 62.755 kN (self-weight 3 x 3 x 0.19 x 0.56 x 2100 x 9.81 = 19.727 kN).
-        # 7.2.4: (0.24 + 60 000 / 217 200) x 108.6e6 = 56.06 kN-m >= 20: uncracked, Auc = Ae = 217 200 mm2.
+        # Pf = 62.755 kN, the 0.9D case of that Pd (G11: the review's Pf 60 kN was below its own 0.9D and
+        # would cap Pd at 60 kN in the checks).
+        # 7.2.4: (0.24 + 62 755 / 217 200) x 108.6e6 = 26.064 + 31.378 = 57.44 kN-m >= 20: uncracked,
+        # Auc = Ae = 217 200 mm2.
         # S304-14: friction route 0.6 x 62.755 = 37.653 kN; Vr = 65.937 + 37.653 = 103.590 kN.
         # S304:24: friction route 62.755 kN; Vr = 0.096 x sqrt(12) x 217 200 + 62 755 = 72 230.7 + 62 755
         # = 134.986 kN. Vf = 70 kN lies between the two routes in both editions, so the bond term is needed.
         title = "Uncracked shear-bond area Auc and out-of-plane loads"
-        wall = hollow_3000(sliding_plane="Between masonry courses", factored_axial=60.0, factored_moment=20.0,
+        wall = hollow_3000(sliding_plane="Between masonry courses", factored_axial=62.755, factored_moment=20.0,
                            factored_shear=70.0, dead_load_compression=62.755)
         for edition, vr in (("S304-14", 103.590), ("S304:24", 134.986)):
             with self.subTest(edition=edition):
@@ -1039,15 +1048,17 @@ class UncrackedBondArea(unittest.TestCase):
         self.assertNotIn("in-plane Pf and Mf only", check(base, "Sliding shear").detail)
 
     def test_no_out_of_plane_item_when_the_friction_route_governs(self):
-        # Reinforced default wall between courses (S304-14), Pd 227.682 kN, 5-15M developed:
-        # friction route 0.6 x (227 682 + 0.85 x 1000 x 400) = 340 609.2 N (10.10.5.1). Computed Auc at
-        # Pf = 200 kN: c = 803.34 mm (as in the ER-11 test), Auc = 152 634 mm2; bond route
-        # 0.096 x sqrt(7.5) x 152 634 + 0.6 x 227 682 = 40 128.5 + 136 609.2 = 176 737.7 N, the smaller route.
+        # Reinforced default wall between courses (S304-14), Pd 227.682 kN, Pf 200 kN, 5-15M developed.
+        # G11 (L-2, ND-2): Pd in the checks = min(227.682, 200) = 200 kN.
+        # Friction route 0.6 x (200 000 + 0.85 x 1000 x 400) = 324 000 N (10.10.5.1; PR #1 340 609.2 N).
+        # Computed Auc at Pf = 200 kN: c = 803.34 mm (as in the ER-11 test), Auc = 152 634 mm2; bond route
+        # 0.096 x sqrt(7.5) x 152 634 + 0.6 x 200 000 = 40 128.6 + 120 000 = 160 128.6 N, the smaller route
+        # (PR #1 176 737.7 N).
         wall = WallInput(sliding_plane="Between masonry courses", dead_load_compression=227.682,
                          pd_basis="test case Pd", oop_check_provided=True, oop_utilization=0.30)
         result = calculate_wall(wall)
-        self.assertAlmostEqual(result.sliding.bond_route, 176.738, places=3)
-        self.assertAlmostEqual(result.sliding.resistance, 340.609, places=3)
+        self.assertAlmostEqual(result.sliding.bond_route, 160.129, places=3)
+        self.assertAlmostEqual(result.sliding.resistance, 324.000, places=3)
         self.assertIsNone(level(result, "Uncracked shear-bond area Auc and out-of-plane loads"))
         self.assertNotIn("in-plane Pf and Mf only", check(result, "Sliding shear").detail)
         # The trace still says what the computed value covers.

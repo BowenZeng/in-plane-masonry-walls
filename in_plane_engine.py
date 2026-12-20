@@ -127,11 +127,16 @@ INTERPRETATIONS = {
     "I-2": _register("Pd without a declared case composition",
                      "not computed; the Pd-dependent checks are INCOMPLETE", "policy",
                      "diagonal shear (Pd routes) and sliding INCOMPLETE until D_cnt and the signed lateral axial load, or a sourced signed Pd, are declared; "
-                     "a Pd above the case Pf is inconsistent: ip.case_pd_above_pf INCOMPLETE (G10, UI M-4; PR #1 reported it as information)",
-                     "F-005, F-003, R05, UI M-4"),
+                     "a Pd above the case Pf is inconsistent: ip.case_pd_above_pf INCOMPLETE (G10, UI M-4; PR #1 reported it as information); "
+                     "the checks then use min(Pd, Pf) (G11, I-3); the direct-row D_cnt has no default (G11, loads M-2)",
+                     "F-005, F-003, R05, UI M-4, L-2, ND-2, loads M-2"),
     "I-3": _register("Sliding clamp basis",
-                     "C = max(0, Pd_case + phi_s As,dev fy kdev), never Pf; bed-joint friction max(0, Pd_case); S304-14 7.10.5.1 P1 read as Pd",
-                     "C + P", "none", "F-003, F-192"),
+                     "C = max(0, min(Pd_case, Pf) + phi_s As,dev fy kdev); bed-joint friction max(0, min(Pd_case, Pf)); "
+                     "S304-14 7.10.5.1 P1 read as Pd. Pd is the compression on the section from 0.9 x dead load "
+                     "(S304-14 2.3 / 10.10.2.1; S304:24 Clause 3), so it never exceeds the case Pf; the same min(Pd, Pf) "
+                     "enters the 0.25 Pd term of Vm and the S304:24 partially grouted beta (G11, L-2, ND-2; PR #1 used "
+                     "Pd_case and never Pf). Pd_case subtracts the factored uplift of every load (N_lat and N_up, ND-M1)",
+                     "C + P", "none", "F-003, F-192, L-2, ND-2, ND-M1"),
     "I-4": _register("S304:24 shear-friction resistances without phi_m as printed (April 2024)",
                      "printed form (11.10.5.1 p.91; 8.10.5 p.58)", "P",
                      "none; the detail names the printed basis", "F-056"),
@@ -446,8 +451,9 @@ class WallInput:
     dead_load_compression: float | None = None
     pd_basis: str = ""
     # Dead-load basis kept for the case layer's D_cnt (direct rows without
-    # their own value); the engine itself never forms Pd from it.
-    unfactored_dead_load_above: float = 150.0
+    # their own value); the engine itself never forms Pd from it. G11 (loads
+    # M-2): no default (was 150 kN); blank leaves those rows' Pd not supplied.
+    unfactored_dead_load_above: float | None = None
     include_wall_self_weight_in_pd: bool = True
     height_above_section: float | None = None
     # Unsupported height between lateral supports (mm) for the column test
@@ -828,6 +834,9 @@ class WallResult:
     # (register I-13); bond-beam course grout included in self_weight (F-042).
     development_factor: float = 1.0
     bond_beam_grout_weight: float = 0.0
+    # G11 (L-2, ND-2; register I-3): Pd in the checks, min(pd, Pf); None
+    # when the case Pd is not supplied.
+    pd_used: float | None = None
 
 
 class CalculationError(ValueError):
@@ -970,7 +979,7 @@ def _validate(wall: WallInput) -> None:
         "OOP utilization": wall.oop_utilization,
         "available termination extension": wall.available_termination_extension,
     }.items():
-        if value is None and name == "available termination extension":
+        if value is None and name in ("available termination extension", "unfactored dead load above wall"):
             continue
         if not math.isfinite(value) or value < 0.0:
             raise CalculationError(f"{name.capitalize()} must be non-negative and finite.")
@@ -1616,6 +1625,21 @@ def _pd(wall: WallInput) -> tuple[float | None, bool, str]:
     if wall.dead_load_compression is None:
         return None, False, "not supplied"
     return wall.dead_load_compression, True, wall.pd_basis or "supplied case Pd"
+
+
+def _pd_used(wall: WallInput, pd: float | None) -> float | None:
+    """Pd in the checks = min(Pd_case, Pf), in kN (G11, L-2, ND-2; register I-3).
+
+    Pd is the "axial compressive load on the section under consideration, based
+    on 0.9 times dead load" (S304-14 2.3 / 10.10.2.1, PDF p32 / p80; S304:24
+    Clause 3, PDF p38), so it cannot exceed the whole factored axial load Pf of
+    the case, and under net tension it is not compressive. A larger supplied Pd
+    (an uplift left out of the case composition) is limited to Pf in the 0.25 Pd
+    term of Vm, the S304:24 partially grouted beta and the sliding force C;
+    ip.case_pd_above_pf stays INCOMPLETE until the case inputs agree."""
+    if pd is None:
+        return None
+    return min(pd, wall.factored_axial)
 
 
 @dataclass(frozen=True)
@@ -2636,8 +2660,9 @@ def _shear_result(
         ratio = 1.0
     fm = section.weighted_fm
     gamma = section.gamma_g
-    # Only compression on the joint adds to Vm: 0.25 max(0, Pd). None when the
-    # case Pd is not supplied; the routes that need it then report no Vm.
+    # Only compression on the joint adds to Vm: 0.25 max(0, Pd), with Pd =
+    # min(Pd_case, Pf) from calculate_wall (G11). None when the case Pd is not
+    # supplied; the routes that need it then report no Vm.
     pd_term = None if pd_kN is None else 0.25 * max(0.0, pd_kN) * 1000.0
     av, credit_basis = _horizontal_credit(wall, section) if credit_horizontal else (0.0, "horizontal steel not counted")
     spacing = wall.horizontal_reinforcement_spacing
@@ -3123,8 +3148,9 @@ def _sliding_result(
         return SlidingResult(None, None, None, uncracked_area, None, developed_area,
                              f"{method}{friction_text}" + (f"; {PD_REQUIRED}" if pd_kN is None else "")
                              + development_text, kdev, uncracked_basis, computed_area)
-    # The clamping force is the case Pd (0.9 D_cnt plus the signed lateral
-    # axial load), never Pf: live and snow loads never clamp (register I-3).
+    # The clamping force uses the Pd of the checks, min(Pd_case, Pf) (G11,
+    # register I-3): live and snow loads never clamp, and no compression above
+    # the case's own Pf does either.
     pd = pd_kN * 1000.0
     clamping = max(0.0, pd + PHI_S * developed_area * wall.fy)
     reinforced_route = edition_factor * friction * clamping
@@ -3160,7 +3186,7 @@ def _sliding_result(
         uncracked_area=uncracked_area,
         required_dowel_area=required_area,
         developed_vertical_area=developed_area,
-        method=f"{method}; {basis}{friction_text}; C = max(0, Pd + phi_s As,dev fy){development_text}",
+        method=f"{method}; {basis}{friction_text}; C = max(0, min(Pd, Pf) + phi_s As,dev fy){development_text}",
         development_factor=kdev,
         uncracked_area_basis=uncracked_basis,
         computed_uncracked_area=computed_area,
@@ -3275,7 +3301,8 @@ def _urm_dowel_detail(wall: WallInput, sliding: SlidingResult, detailing: Detail
     if pd is None:
         text += f"; phi_s As,dev fy = {steel:.2f} kN (C not formed: the case Pd is not supplied)."
     else:
-        text += f"; C = max(0, Pd + phi_s As,dev fy) = max(0, {pd:.2f} + {steel:.2f}) = {max(0.0, pd + steel):.2f} kN."
+        text += (f"; C = max(0, min(Pd, Pf) + phi_s As,dev fy) = max(0, {pd:.2f} + {steel:.2f}) = "
+                 f"{max(0.0, pd + steel):.2f} kN.")
     return text + " The dowels are not used in flexure."
 
 
@@ -3883,7 +3910,7 @@ def _checks(
     )
     if _urm_dowels_entered(wall):
         # B3 / ER-6: information; the sliding check above carries the number.
-        add_check("pass", "Unreinforced-wall base dowels", _urm_dowel_detail(wall, sliding, detailing, pd),
+        add_check("pass", "Unreinforced-wall base dowels", _urm_dowel_detail(wall, sliding, detailing, _pd_used(wall, pd)),
                   _edition_clause(wall, "7.10.5.1 / 12.4.2.3 / 12.1.3", "8.10.5 / 3.2 (C) / 13.4.2.3 / 13.1.3"),
                   check_id="ip.unreinforced_base_dowels", kind="info")
     computed_auc = sliding.computed_uncracked_area
@@ -4981,7 +5008,8 @@ def _checks(
             "Factored dead-load compression",
             (f"Pd = {pd:.2f} kN ({pd_basis}); dead-load factor {PD_DEAD_LOAD_FACTOR} in every combination "
              "(S304-14 2.3 / 10.10.2.1; S304:24 Clause 3); NBC 2025 4.1.3.2.(5) 1.0D in load case 5 not "
-             f"applied (register I-1). Calculated wall self-weight = {self_weight:.2f} kN."
+             f"applied (register I-1). Pd in the checks = min(Pd, Pf) = min({pd:.2f}, {wall.factored_axial:.2f}) "
+             f"= {_pd_used(wall, pd):.2f} kN (register I-3). Calculated wall self-weight = {self_weight:.2f} kN."
              if pd is not None else
              f"Pd not supplied: {PD_REQUIRED}. Calculated wall self-weight = {self_weight:.2f} kN."),
             pd_clause,
@@ -5002,8 +5030,10 @@ def _checks(
                 "Case Pd above Pf",
                 f"Pd = {pd:.2f} kN exceeds Pf = {wall.factored_axial:.2f} kN. Every load case carries at least "
                 "0.9 x its dead load and a tensile load of the case lowers Pd as much as Pf, so Pd cannot exceed "
-                "Pf: enter this case's counteracting dead load D_cnt (not more than the dead load in Pf) and its "
-                "signed lateral axial load N_lat, or a sourced case Pd, consistent with Pf.",
+                "Pf: enter this case's counteracting dead load D_cnt (not more than the dead load in Pf), its "
+                "signed lateral axial load N_lat and the uplift of its other loads N_up, or a sourced case Pd, "
+                f"consistent with Pf. Until then the checks use Pd = Pf = {wall.factored_axial:.2f} kN (G11, "
+                "register I-3).",
                 pd_clause,
                 check_id="ip.case_pd_above_pf",
                 kind="numeric",
@@ -5147,12 +5177,14 @@ def calculate_wall(wall: WallInput) -> WallResult:
     self_weight = _wall_self_weight(wall, physical_section)
     bond_beam_grout = _bond_beam_grout(wall, physical_section)
     pd, _, pd_basis = _pd(wall)
-    shear = _shear_result(wall, physical_section, pd)
+    # G11 (L-2, ND-2; register I-3): the checks use min(Pd_case, Pf).
+    pd_used = _pd_used(wall, pd)
+    shear = _shear_result(wall, physical_section, pd_used)
     if wall.horizontal_reinforcement_type != "None" and wall.horizontal_reinforcement_area > 0.0:
         # Vr with no horizontal steel decides whether the steel is required
         # for in-plane shear (10.15.1.4 / 11.15.1.4; register I-17, F-066).
         try:
-            bare = _shear_result(wall, physical_section, pd, credit_horizontal=False).resistance
+            bare = _shear_result(wall, physical_section, pd_used, credit_horizontal=False).resistance
         except CalculationError:
             # e.g. the S304:24 General route without steel needs the undeclared
             # grout type: the no-steel Vr is unknown and the requirement undecided.
@@ -5163,7 +5195,7 @@ def calculate_wall(wall: WallInput) -> WallResult:
         bare = shear.resistance
         required = None if bare is None else wall.factored_shear > bare + 1.0e-8
     shear = replace(shear, resistance_without_horizontal_steel=bare, horizontal_steel_required=required)
-    sliding = _sliding_result(wall, physical_section, pd)
+    sliding = _sliding_result(wall, physical_section, pd_used)
     detailing = _detailing_result(wall, physical_section)
     sliding_utilization = demand_utilization(wall.factored_shear, sliding.resistance)
     stability = StabilityResult(
@@ -5294,8 +5326,13 @@ def calculate_wall(wall: WallInput) -> WallResult:
         TraceEntry("bond-beam grout", f"{grout_weight:.3f}", "kN",
                    grout_text or "no bond-beam course grout (no bond beams, or no ungrouted length)",
                    "2.2 (bond beam)" if wall.edition == "S304-14" else "3.1 (bond beam)"),
-        TraceEntry("Pd", _fmt(pd), "kN", f"{pd_basis}; Pd_case = {PD_DEAD_LOAD_FACTOR} D_cnt + min(0, N_lat - N_cb) + N_cb, "
-                   "factor 0.9 in every combination (register I-1); Vm uses 0.25 max(0, Pd)", diagonal_clause),
+        TraceEntry("Pd", _fmt(pd), "kN", f"{pd_basis}; Pd_case = {PD_DEAD_LOAD_FACTOR} D_cnt + min(0, N_lat - N_cb) + N_cb "
+                   "+ N_up, factor 0.9 in every combination (register I-1)", diagonal_clause),
+        TraceEntry("Pd used", _fmt(pd_used), "kN",
+                   ("min(Pd, Pf) = min(" + _fmt(pd) + f", {wall.factored_axial:.3f}): Pd is part of the compression on "
+                    "the section, never more than Pf (G11, register I-3); Vm uses 0.25 max(0, Pd used), sliding "
+                    "C = max(0, Pd used + phi_s As,dev fy)") if pd is not None else "case Pd not supplied",
+                   diagonal_clause),
         TraceEntry("beta", "-" if shear.beta is None else f"{shear.beta:.6f}", "-", shear.method, diagonal_clause),
         TraceEntry("theta", "-" if shear.theta_degrees is None else f"{shear.theta_degrees:.3f}", "deg", shear.method, diagonal_clause),
         TraceEntry("epsilon_x", "-" if shear.epsilon_x is None else f"{shear.epsilon_x:.7f}", "-",
@@ -5450,6 +5487,7 @@ def calculate_wall(wall: WallInput) -> WallResult:
         moment_resistance_reason=moment_reason,
         development_factor=kdev,
         bond_beam_grout_weight=grout_weight,
+        pd_used=pd_used,
     )
 
 

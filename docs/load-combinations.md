@@ -12,12 +12,40 @@ perform building analysis or calculate second-order actions. CSA S304:24 Clause
   4.1.3.2.(7), Note (6) / 4.1.5.5 for a separate roof live load (22 / 35) or a
   parking deck (deck snow 0.2 in case 2, no deck L in the S-principal rows), and
   the declared dead-load parts. The rows need the declared `LoadConditions`
-  (importance category, occupancy, roof live load, deck, parts). Crane loads are
-  excluded; there is no 0.9D + E row.
-- **Legacy 14-row reference set** (`REFERENCE_COMBINATIONS`): the earlier rows,
-  labelled by content (ten equal S304-14 4.2.2.2 rows; R06 / R07 its case 3 with
-  the Note (4) companion 1.0L; R02 / R03 match no supplied table). It is not an
-  NBC 2025 set.
+  (importance category, occupancy, roof live load, deck, parts, and the basis of
+  the entered S and W). Crane loads are excluded; there is no 0.9D + E row.
+- **Legacy reference set** (`REFERENCE_COMBINATIONS`, 21 rows / 33 cases): the 14
+  earlier rows, labelled by content (ten equal S304-14 4.2.2.2 rows; R06 / R07 its
+  case 3 with the Note (4) companion 1.0L; R02 / R03 match no supplied table), and
+  since G11 their principal loads alone, R15-R21: 1.25D / 0.9D with 1.5L, 1.5S or
+  1.4W, and 1.0D + 1.0E. Without R20 = 0.9D + 1.4W the least axial load never met
+  the full wind load (finding L-1). It is not an NBC 2025 set. `generate_load_cases`
+  has no default set: pass one.
+
+### Load basis per edition (G11, L-4)
+
+Both editions are checked with the same cases; the set decides what the entered
+loads must be.
+
+- **NBC 2025 set**: S and W are the NBC 2025 ULS-specified loads (their ULS
+  importance factors of Table 4.1.6.2. and Table 4.1.7.3. included), to which
+  Table 4.1.3.2.-A applies 1.0S / 1.0W (companions 0.7S, 0.35S, 0.15S, 0.3W).
+  The conditions form asks for this basis; another basis refuses the rows
+  (`ULS_SPECIFIED_REQUIRED`) instead of combining loads on the wrong basis. The
+  S304-14 column then uses NBC 2025 loads by project decision: S304-14 4.2.2.2
+  prints 1.5S and 1.4W for the specified loads of its own NBC edition.
+- **Legacy set**: the S304-14 4.2.2.2 factors (1.5L, 1.5S, 1.4W) on specified
+  loads of the NBC edition used with S304-14 (e.g. 1-in-50 S and W of NBC 2015),
+  not NBC 2025 ULS-specified loads. Each 4.2.2.2 combination lies between a
+  principal-only row and a row with the same or a larger companion (R02 / R03
+  carry 1.0S for the printed 0.5S; R06 / R07 1.0L, the Note (4) storage value).
+  An exact S304-14 set is not offered.
+- **Custom set**: the project's own factors; add the principal-only rows.
+- **E** is the project's NBC earthquake action, entered at factor 1.0: the app
+  applies no RdRo, accidental torsion or vertical component of its own.
+
+The results carry the load set of each case (the "Load set" column of the
+provenance table and the cases CSV).
 
 ## Inputs and signs
 
@@ -69,18 +97,26 @@ For legacy formula R10, `1.25D + 0.5L + 1.4W`, the two cases are (Pd_case =
 Each reversal applies to the entire wind vector, including P. The D and L
 contributions retain their signs. The same rule applies to E, including its axial
 component. A custom formula containing W and E produces all four sign pairings.
-The 14 reference formulas produce 23 cases, including separate IDs when zero
+The 21 legacy formulas produce 33 cases (the 14 earlier rows 23), including separate IDs when zero
 contributions make some totals identical. No resistance is reused from a selected
 combination: flexure, demand-dependent shear, and sliding are checked per case.
 
-**Pd per case.** Pd_case = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb (`case_pd`):
-D_cnt is the counteracting dead load (D plus the added self-weight, plus soil only
-where it resists, never the partition allowance), N_lat the case's signed
-factored W and E axial loads including their non-reversible parts, and N_cb the
+**Pd per case.** Pd_case = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb + N_up
+(`case_pd`): D_cnt is the counteracting dead load (D plus the added self-weight,
+plus soil only where it resists, never the partition allowance), N_lat the case's
+signed factored W and E axial loads including their non-reversible parts, N_cb the
 part declared coupling-beam axial load (`coupling_beam_axial`), the only part that
-may add compression. The factor is 0.9 in every combination, including NBC load
-case 5 (register I-1). Live and snow loads never enter Pd. The sliding clamping
-force is max(0, Pd_case + phi_s As,dev fy kdev), never Pf.
+may add compression, and N_up (G11, finding ND-M1) the factored tension of every
+other load of the case (L, S, H, Other and the parts), each load type on its own:
+the sum of min(0, factor x P). The factor is 0.9 in every combination, including
+NBC load case 5 (register I-1). Live and snow compression never enters Pd.
+
+**Pd in the checks** is min(Pd_case, Pf) (G11, findings L-2 and ND-2; register
+I-3): Pd is the part of the compression on the section from 0.9 x dead load
+(S304-14 2.3 / 10.10.2.1, S304:24 Clause 3), so it never exceeds the case's whole
+Pf and is not compressive under net tension. It enters the 0.25 Pd term of Vm,
+the S304:24 partially grouted beta and the sliding force C = max(0, min(Pd_case,
+Pf) + phi_s As,dev fy kdev). The results show Pd, "Pd used" and the Pd source.
 
 If D already contains the wall weight, enter total D = 252.980475 kN and choose
 **Already included in D**; this produces the same actions and Pd. Automatically
@@ -91,18 +127,22 @@ sidebar's direct-case D inputs do not supply a second dead-load contribution.
 Only use linear superposition where it is appropriate. If final actions require
 combination-specific second-order/nonlinear analysis, use **Copy generated cases
 to direct mode**, then replace the concurrent P/M/V with that analysis's totals.
-Copy replaces the direct table, retains generation provenance, D_cnt and the
-signed lateral axial loads (so each copied case keeps its Pd), and does not
-reapply factors or self-weight. Existing supplemental values copied
-with the cases require review against the direct-case inputs.
+Copy replaces the direct table, retains D_cnt, the signed lateral axial loads and
+the uplift of the other loads (so each copied case keeps its Pd), and does not
+reapply factors or self-weight. A copied row keeps its generation provenance and
+earthquake flag from the generated case only while its values are unchanged
+(G11, loads M-3): an edited row, or a new row typed under a copied ID, is a direct
+case of its own. Existing supplemental values copied with the cases require review
+against the direct-case inputs.
 
 ## Direct actions: worked example
 
 The initial direct row is P = 300 kN, M = 1000 kNm, V = 200 kN (P was 200 kN
-before G10, less than the default wall's Pd = 0.9 (150 + 102.98) = 227.68 kN).
+before G10, less than the default wall's Pd = 0.9 (150 + 102.98) = 227.68 kN with
+a sidebar D_cnt of 150 kN, the default before G11).
 A case whose Pd exceeds its P is inconsistent (Pd is part of the compression on
 the section): `ip.case_pd_above_pf` is INCOMPLETE until D_cnt, the lateral axial
-load or P is corrected. Add rows from the factored analysis; for example, `WIND-REVERSE` with
+load, N_up or P is corrected, and the checks meanwhile use Pd = Pf. Add rows from the factored analysis; for example, `WIND-REVERSE` with
 P = -100 kN, M = -250 kNm, and V = -60 kN. These are final actions; the program
 does not automatically reverse, refactor, or add weight to them. The solver uses
 P = -100, |M| = 250, |V| = 60, retaining the original signs in exports.
@@ -111,10 +151,15 @@ Each direct case declares its **signed lateral axial load** (the factored W/E
 axial force of that case, uplift negative). Without it the case's sliding check and
 the Pd-dependent shear routes are INCOMPLETE: the engine has no Pd fallback
 (register I-2). **Counteracting dead load D_cnt** may be entered per row; blank uses
-the sidebar's counteracting dead load and its self-weight setting. An optional
-**coupling-beam axial** part may add compression to Pd. A Pd from an external
-analysis can be entered instead in the selected case's supplemental form as a
-signed value with its source. A negative D_cnt is refused.
+the sidebar's counteracting dead load and its self-weight setting. The sidebar
+D_cnt has no default since G11 (loads M-2, was 150 kN): with both blank the case's
+Pd is not supplied and sliding and the Pd-dependent shear are INCOMPLETE. The
+results table names each Pd source (sourced override, generated case, row D_cnt,
+sidebar D_cnt, not supplied). An optional **coupling-beam axial** part may add
+compression to Pd, and **uplift from other loads in this case** (N_up, zero or
+negative) lowers it. A Pd from an external analysis can be entered instead in the
+selected case's supplemental form as a signed value with its source. A negative
+D_cnt or a positive N_up is refused.
 
 ## Case-specific inputs and OOP
 
@@ -207,7 +252,7 @@ from in_plane_engine import WallInput, wall_self_weight
 from load_combinations import Action, NBC2025_COMBINATIONS, generate_load_cases, check_load_cases
 from nbc_load_sets import LoadConditions
 
-wall = WallInput(least_clear_cell_dimension=100.0)
+wall = WallInput(least_clear_cell_dimension=100.0, unfactored_dead_load_above=150.0)
 conditions = LoadConditions(importance_category="Normal", uls_specified=True, occupancy="ordinary",
                             roof_live_load="included_in_L", parking_deck="none")
 cases = generate_load_cases(
@@ -239,5 +284,5 @@ row is then returned as an invalid `LoadCase` whose error names the omitted
 contribution (for example "The Other contribution is non-zero but no enabled
 row of the custom set applies it."), so `check_load_cases` reports INVALID and
 `all_ip_pass` is False. The optional `set_name` names the set in that message;
-by default it is inferred from the row tags ("NBC 2025", "legacy 14-row
-reference" or "custom"), the wording of the native UI.
+by default it is inferred from the row tags ("NBC 2025", "legacy reference"
+or "custom"), the wording of the native UI.
