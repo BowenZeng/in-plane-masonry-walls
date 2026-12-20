@@ -4,7 +4,7 @@ from dataclasses import replace
 import math
 import unittest
 
-from in_plane_engine import CalculationError, UNIT_FACE_SHELL_REFERENCE, calculate_wall, ties_qualify, wall_self_weight
+from in_plane_engine import CalculationError, INTERPRETATIONS, UNIT_FACE_SHELL_REFERENCE, calculate_wall, ties_qualify, wall_self_weight
 from in_plane_engine import WallInput as _EngineWallInput
 
 
@@ -192,19 +192,90 @@ class OctoberReviewRegressions(unittest.TestCase):
         # WP2: the case Pd the pre-patch engine formed, 0.9 (80 kN + self-weight), supplied explicitly.
         return replace(wall, dead_load_compression=0.9 * (80.0 + wall_self_weight(wall)))
 
-    def test_printed_8_10_2_3_is_the_default_and_the_correction_is_opt_in(self):
-        printed = calculate_wall(self._unreinforced())
-        proposed = calculate_wall(self._unreinforced(apply_proposed_8_10_2_3_correction=True))
-        self.assertAlmostEqual(printed.shear.masonry_resistance, 29.8041, places=3)
-        self.assertAlmostEqual(proposed.shear.masonry_resistance, 90.6032, places=3)
-        self.assertIn("printed April 2024", printed.shear.method)
-        self.assertIn("proposed June 2025 correction", proposed.shear.method)
-        # The square root applies to vm only; the 0.25 Pd term is unchanged.
-        ratio = min(1.0, max(0.25, 50.0e6 / (40.0e3 * 2400.0)))
-        expected = 0.6 * (0.16 * (2.0 - ratio) * math.sqrt(12.0) * 190.0 * 2400.0 + 0.25 * printed.pd * 1000.0) * printed.section.gamma_g / 1000.0
-        self.assertAlmostEqual(proposed.shear.masonry_resistance, expected, places=6)
-        self.assertEqual(calculate_wall(self._unreinforced(edition="S304-14", apply_proposed_8_10_2_3_correction=True)).shear.method,
-                         calculate_wall(self._unreinforced(edition="S304-14")).shear.method)
+    ERRATA_NOTE = "Cl. 8.10.2.3 (June 2025 errata): vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm)"
+
+    def test_8_10_2_3_june_2025_errata_is_the_only_s304_24_route(self):
+        # G1 (audit E1/E3 and C4; PR #1 findings ER-4, UI-1, ND-3; register I-5 rewritten): replaces the
+        # test that made the first April 2024 print (no sqrt(f'm)) the default and the square root opt-in.
+        # S304:24 8.10.2.3 (PDF p63, printed p57, change mark): vm = 0.16 (2 - Mf/(Vf dv)) sqrt(f'm).
+        # Wall: hollow 3000 x 3000 x 190, 15 MPa Type S, both face shells 36.2 mm, Pf 100, Mf 50, Vf 40 kN.
+        # SW (hollow: unit material only) = 3000 x 3000 x 190 mm3 x 0.56 x 2100 kg/m3 x 9.81 = 19.7275 kN;
+        # Pd = 0.9 (80 + 19.7275) = 89.7548 kN.
+        # dv = 0.8 x 3000 = 2400 mm; Mf/(Vf dv) = 50e6 / (40e3 x 2400) = 0.520833 (between 0.25 and 1).
+        # gamma_g = 2 x 36.2 / 190 = 0.381053 (8.10.2.1 b)).
+        # S304:24, f'm = 12.0 MPa (Table 4, PDF p149): vm = 0.16 x 1.479167 x sqrt(12) = 0.819837 MPa;
+        #   Vm = 0.6 (0.819837 x 190 x 2400 + 0.25 x 89 754.8) x 0.381053
+        #      = 0.6 x (373 845.7 + 22 438.7) x 0.381053 = 90 603.2 N = 90.6032 kN.
+        # S304-14 7.10.2.3 (p56), f'm = 10.0 MPa: vm = 0.16 x 1.479167 x sqrt(10) = 0.748406 MPa;
+        #   Vm = 0.6 (0.748406 x 456 000 + 22 438.7) x 0.381053 = 83 156.0 N = 83.1560 kN.
+        # (The first April 2024 print gave 0.6 (0.16 x 1.479167 x 456 000 + 22 438.7) x 0.381053 = 29 804.1 N.)
+        s24 = calculate_wall(self._unreinforced())
+        s14 = calculate_wall(self._unreinforced(edition="S304-14"))
+        self.assertAlmostEqual(s24.pd, 89.7548, places=4)
+        self.assertAlmostEqual(s24.shear.masonry_shear_strength, 0.819837, places=6)
+        self.assertAlmostEqual(s24.shear.masonry_resistance, 90.6032, places=3)
+        self.assertAlmostEqual(s14.shear.masonry_shear_strength, 0.748406, places=6)
+        self.assertAlmostEqual(s14.shear.masonry_resistance, 83.1560, places=3)
+        self.assertEqual(s24.shear.method, "S304:24 unreinforced shear route (" + self.ERRATA_NOTE + ")")
+        self.assertEqual(s14.shear.method, "S304-14 in-plane shear route")
+        detail = next(c for c in s24.checks if c.check_id == "ip.diagonal_shear").detail
+        self.assertIn(self.ERRATA_NOTE, detail)
+        self.assertIn("I-5", detail)
+        for text in (s24.shear.method, detail):
+            self.assertNotIn("printed", text)
+            self.assertNotIn("proposed", text)
+        # The option is gone: WallInput no longer takes it.
+        with self.assertRaises(TypeError):
+            _EngineWallInput(apply_proposed_8_10_2_3_correction=True)
+        self.assertIn("errata applied", INTERPRETATIONS["I-5"]["reading"])
+
+    def test_er4_nd3_unreinforced_hand_values_follow_the_errata(self):
+        # PR #1 findings ER-4 and ND-3, S304:24 8.10.2.1 and 8.10.2.3 (PDF p63, June 2025 errata).
+        # Hollow 3000 x 3000 x 190, 15 MPa Type S (f'm 12.0), face shells 36.2 mm: gamma_g = 0.381053;
+        # dv = 2400 mm, t dv = 456 000 mm2; Pd = 90 kN, so 0.25 Pd = 22 500 N.
+        # Upper limit 0.4 x 0.6 x sqrt(12) x 456 000 x 0.381053 = 144 461.4 N (does not govern below).
+        # ER-4, Mf 50, Vf 20: Mf/(Vf dv) = 50e6 / (20e3 x 2400) = 1.0417 -> 1.0;
+        #   vm = 0.16 x 1.0 x sqrt(12) = 0.554256 MPa;
+        #   Vr = 0.6 (0.554256 x 456 000 + 22 500) x 0.381053 = 0.6 x 275 240.9 x 0.381053 = 62 928.8 N.
+        #   (first print: 21 825.2 N)
+        # ER-4, Mf 50, Vf 40: Mf/(Vf dv) = 0.520833; vm = 0.16 x 1.479167 x sqrt(12) = 0.819837 MPa;
+        #   Vr = 0.6 (0.819837 x 456 000 + 22 500) x 0.381053 = 90 617.2 N, so Vf = 40 kN passes.
+        #   (first print: 29 818.1 N, BLOCKED)
+        # ND-3, Mf 30, Vf 60: Mf/(Vf dv) = 30e6 / (60e3 x 2400) = 0.2083 -> 0.25;
+        #   vm = 0.16 x 1.75 x sqrt(12) = 0.969948 MPa;
+        #   Vr = 0.6 (0.969948 x 456 000 + 22 500) x 0.381053 = 0.6 x 464 796.3 x 0.381053 = 106 267.2 N.
+        #   (first print: 34 335.9 N, BLOCKED)
+        # ND-3 fully grouted (8.10.2.1 a): gamma_g = 1; Table 4 grouted f'm = 9.0 MPa):
+        #   vm = 0.16 x 1.75 x 3 = 0.84 MPa; Vr = 0.6 (0.84 x 456 000 + 22 500) = 243 324 N,
+        #   below 0.4 x 0.6 x 3 x 456 000 = 328 320 N. (first print: 90 108 N)
+        # Fully grouted, Pd = 800 kN: 0.6 (383 040 + 200 000) = 349 824 N > 328 320 N: the 8.10.2.1
+        #   limit governs, Vr = 328.320 kN.
+        def run(**changes):
+            wall = self._unreinforced(**changes)
+            return calculate_wall(replace(wall, dead_load_compression=changes.get("dead_load_compression", 90.0)))
+
+        er4 = run(factored_moment=50.0, factored_shear=20.0)
+        self.assertAlmostEqual(er4.shear.moment_shear_ratio, 1.0, places=12)
+        self.assertAlmostEqual(er4.shear.resistance, 62.9288, places=3)
+        self.assertAlmostEqual(er4.shear.maximum_resistance, 144.4614, places=3)
+        er4_40 = run(factored_moment=50.0, factored_shear=40.0)
+        self.assertAlmostEqual(er4_40.shear.resistance, 90.6172, places=3)
+        diagonal = next(c for c in er4_40.checks if c.check_id == "ip.diagonal_shear")
+        self.assertEqual(diagonal.level, "pass")
+        nd3 = run(factored_axial=100.0, factored_moment=30.0, factored_shear=60.0)
+        self.assertAlmostEqual(nd3.shear.moment_shear_ratio, 0.25, places=12)
+        self.assertAlmostEqual(nd3.shear.masonry_shear_strength, 0.969948, places=6)
+        self.assertAlmostEqual(nd3.shear.resistance, 106.2672, places=3)
+        self.assertEqual(next(c for c in nd3.checks if c.check_id == "ip.diagonal_shear").level, "pass")
+        grouted = run(unreinforced_condition="Fully grouted hollow", factored_axial=100.0,
+                      factored_moment=30.0, factored_shear=60.0)
+        self.assertEqual(grouted.section.gamma_g, 1.0)
+        self.assertAlmostEqual(grouted.shear.resistance, 243.324, places=6)
+        self.assertAlmostEqual(grouted.shear.maximum_resistance, 328.320, places=6)
+        heavy = run(unreinforced_condition="Fully grouted hollow", factored_axial=800.0,
+                    factored_moment=100.0, factored_shear=300.0, dead_load_compression=800.0)
+        self.assertAlmostEqual(heavy.shear.masonry_resistance, 349.824, places=6)
+        self.assertAlmostEqual(heavy.shear.resistance, 328.320, places=6)
 
     def test_ties_qualify_is_public_and_matches_the_crediting_rule(self):
         self.assertFalse(ties_qualify(WallInput(compression_reinforcement_tied=True)))

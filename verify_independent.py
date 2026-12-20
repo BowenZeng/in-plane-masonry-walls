@@ -2,7 +2,8 @@
 
 Uses only WallInput/calculate_wall from production; material tables, integrations,
 equilibrium root solving and resistance equations are independently evaluated.
-The June 2025 errata are deliberately outside this audit's authorized basis.
+S304:24 is the current print (April 2024, incl. June 2025 errata): Cl. 8.10.2.3 (PDF p63) has
+vm = 0.16 (2 - Mf/(Vf dv)) sqrt(f'm), the same expression as S304-14 Cl. 7.10.2.3 (p56).
 
 Face shells (plan WP-unit): S304-14 Ae uses the declared mortar-bedded face
 shell and S304:24 Ae the declared Clause 3.1 minimum face shell.
@@ -138,7 +139,8 @@ def reference(wall):
     ratio = min(1, max(0.25, moment_nmm / (shear_n * dv))) if shear_n else 1.0
     av = wall.horizontal_reinforcement_area
     if wall.edition == "S304-14" or not reinforced:
-        vm = 0.16 * (2 - ratio) * (math.sqrt(fm) if wall.edition == "S304-14" or wall.apply_proposed_8_10_2_3_correction else 1)
+        # S304-14 7.10.2.3 / 10.10.2.3 and S304:24 8.10.2.3 (PDF p63, June 2025 errata).
+        vm = 0.16 * (2 - ratio) * math.sqrt(fm)
         masonry = 0.6 * (vm * thickness * dv + 0.25 * max(0.0, pd) * 1000) * gamma
         steel = 0.6 * 0.85 * av * 400 * dv / 200 if reinforced else 0
         maximum = 0.4 * 0.6 * math.sqrt(fm) * thickness * dv * gamma
@@ -200,9 +202,8 @@ def main():
         )
         cap = reference(wall)[1]
         axial_loads = [0, 0.3 * cap, 0.9 * cap] + ([-272.0] if reinforced else [])
-        corrections = (False, True) if (not reinforced and edition == "S304:24") else (False,)
-        for axial, av, correction in product(axial_loads, (0, 200) if reinforced else (0,), corrections):
-            case = replace(wall, factored_axial=axial, horizontal_reinforcement_area=av, horizontal_reinforcement_type="Bond beam bars" if av else "None", apply_proposed_8_10_2_3_correction=correction)
+        for axial, av in product(axial_loads, (0, 200) if reinforced else (0,)):
+            case = replace(wall, factored_axial=axial, horizontal_reinforcement_area=av, horizontal_reinforcement_type="Bond beam bars" if av else "None")
             expected = reference(case)
             actual = calculate_wall(replace(case, dead_load_compression=expected[4], pd_basis="independent case rule"))
             calculated = (actual.section.area, actual.axial_cap, actual.moment_resistance, actual.self_weight, actual.pd, actual.shear.resistance, actual.sliding.resistance)

@@ -103,9 +103,12 @@ INTERPRETATIONS = {
     "I-4": _register("S304:24 shear-friction resistances without phi_m as printed (April 2024)",
                      "printed form (11.10.5.1 p.91; 8.10.5 p.58)", "P",
                      "none; the detail names the printed basis", "F-056"),
-    "I-5": _register("S304:24 8.10.2.3 vm without sqrt(f'm) as printed",
-                     "printed form unless apply_proposed_8_10_2_3_correction", "P",
-                     "URM only (outside Release 1 scope)", "F-059"),
+    "I-5": _register("S304:24 8.10.2.3 vm: the first April 2024 print omits sqrt(f'm)",
+                     "errata applied: the current print (April 2024, incl. June 2025 errata; PDF p63, printed p57, "
+                     "change mark) gives vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm), the only S304:24 route; "
+                     "the apply_proposed_8_10_2_3_correction option is removed", "C",
+                     "none; the shear method, the diagonal-shear detail and the vm trace row name the clause",
+                     "F-059, ER-4, UI-1, ND-3"),
     "I-6": _register("Bar exactly at mid-length in the eps_x area",
                      "include, tolerance 1e-6 lw (TENSION_HALF_BOUNDARY_BAR)", "P",
                      "none; one convention for every geometry", "F-057, R07"),
@@ -288,10 +291,6 @@ class WallInput:
     # mortar; Type S uses 10 MPa (12.4.1.3 / 13.4.1.3). None = not declared.
     joint_reinforcement_fgr: float | None = None
     shear_method: str = "Use lower of simplified and general"
-    # Printed April 2024 Clause 8.10.2.3 omits sqrt(f'm). The June 2025
-    # corrections list that clause but their wording has not been read here;
-    # the square-root form is a proposed correction, off by default.
-    apply_proposed_8_10_2_3_correction: bool = False
     # None = not declared: the S304:24 General method raises; a general route
     # forced by axial tension uses fine grout (ga 1.7) with an INCOMPLETE item;
     # the "lower of" candidate uses ga 1.4, bounded by the simplified route (I-15).
@@ -453,6 +452,10 @@ class ShearResult:
     # None: undecided, the no-steel Vr is unknown (e.g. undeclared case Pd).
     horizontal_steel_required: bool | None = True
     flexural_reinforcement_distribution_assumed: bool = False
+    # vm in MPa: S304-14 7.10.2.3 (p56) / 10.10.2.3 (p81); S304:24 8.10.2.3
+    # (PDF p63, June 2025 errata) for unreinforced walls; None for the S304:24
+    # reinforced-wall 11.10.2 beta routes, which have no vm.
+    masonry_shear_strength: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1733,6 +1736,14 @@ def _tension_eccentricity(section: SectionProperties, length: float) -> float:
     return sum(x * (x - 0.5 * length) for x in positions) / sum(positions) if positions else 0.0
 
 
+# S304:24 8.10.2.3 (PDF p63, printed p57; June 2025 errata, change mark in the
+# margin): vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm), where Mf/(Vf dv) is not less
+# than 0.25 nor more than 1. The first April 2024 print had no sqrt(f'm); the
+# current print (April 2024, incl. June 2025 errata) governs (register I-5).
+# The shear method, the diagonal-shear detail and the vm trace row state it.
+S304_24_URM_VM_NOTE = "Cl. 8.10.2.3 (June 2025 errata): vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm)"
+
+
 def _shear_result(
     wall: WallInput,
     section: SectionProperties,
@@ -1765,6 +1776,7 @@ def _shear_result(
     general_resistance: float | None = None
     epsilon_x: float | None = None
     ze: float | None = None
+    vm: float | None = None
     ze_basis = ""
     epsilon_basis = ""
     doubling_text = ""
@@ -1798,6 +1810,11 @@ def _shear_result(
 
         pd_missing = False
         if section.grouted_length_fraction < 1.0 - 1.0e-8:
+            # 11.10.2.5 a) (PDF p96, printed p90): for partially grouted regions
+            # "beta shall be taken as that specified in Clause 11.10.2.6.1". The
+            # June 2025 errata corrected this reference (the first April 2024
+            # print said 11.10.2.6.2, which is ze). The 11.10.2.6.1 equation was
+            # already used here, so no number changes.
             pd_missing = pd_term is None
             beta_simplified = beta_general = 0.16 * (2.0 - ratio) + (pd_term or 0.0) / (
                 math.sqrt(fm) * wall.thickness * dv
@@ -1921,18 +1938,16 @@ def _shear_result(
             beta = simplified_resistance = general_resistance = None
             method += "; " + PD_REQUIRED
     else:
-        if wall.edition == "S304:24" and wall.apply_proposed_8_10_2_3_correction:
-            vm = 0.16 * (2.0 - ratio) * math.sqrt(fm)
-            method = (
-                "S304:24 unreinforced shear route; proposed June 2025 correction to "
-                "8.10.2.3 with sqrt(f'm) restored, not verified against the corrected text (register I-5)"
-            )
-        elif wall.edition == "S304:24":
-            vm = 0.16 * (2.0 - ratio)  # Printed April 2024 Clause 8.10.2.3 omits sqrt(f'm).
-            method = ("S304:24 unreinforced shear route; printed April 2024 8.10.2.3 without sqrt(f'm), "
-                      "p.57 (register I-5)")
+        # vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm) in both editions: S304-14 7.10.2.3
+        # (p56) / 10.10.2.3 (p81); S304:24 8.10.2.3 (PDF p63, June 2025 errata;
+        # see S304_24_URM_VM_NOTE). f'm is the section's weighted value; the
+        # ratio above keeps its 0.25 to 1 limits. The 7.10.2.1 / 8.10.2.1 /
+        # 10.10.2.1 limit 0.4 phi_m sqrt(f'm) t dv gamma_g and the squat increase
+        # (7.10.2.2 / 8.10.2.2 / 10.10.2.2) apply below.
+        vm = 0.16 * (2.0 - ratio) * math.sqrt(fm)
+        if wall.edition == "S304:24":
+            method = "S304:24 unreinforced shear route (" + S304_24_URM_VM_NOTE + ")"
         else:
-            vm = 0.16 * (2.0 - ratio) * math.sqrt(fm)
             method = "S304-14 in-plane shear route"
         masonry = None if pd_term is None else PHI_M * (vm * wall.thickness * dv + pd_term) * gamma
         steel = (
@@ -2000,6 +2015,7 @@ def _shear_result(
         horizontal_area_credited=av,
         horizontal_credit_basis=credit_basis,
         flexural_reinforcement_distribution_assumed=dv_assumed,
+        masonry_shear_strength=vm,
     )
 
 
@@ -2273,9 +2289,8 @@ def _checks(
     shear_detail = (f"Vf = {wall.factored_shear:.2f} kN; "
                     + (f"Vr = {shear.resistance:.2f} kN." if shear.resistance is not None else f"Vr not evaluated: {PD_REQUIRED}."))
     if not reinforced and wall.edition == "S304:24":
-        shear_detail += (" vm with sqrt(f'm) per the proposed June 2025 correction to 8.10.2.3 (not verified; register I-5)."
-                         if wall.apply_proposed_8_10_2_3_correction else
-                         " vm per printed 8.10.2.3 (April 2024, p.57), without sqrt(f'm) (register I-5).")
+        # 8.10.2.3 (PDF p63, June 2025 errata): the detail names the clause (register I-5).
+        shear_detail += f" {S304_24_URM_VM_NOTE} (register I-5)."
     if reinforced and wall.edition == "S304-14":
         shear_detail += f" dv = {shear.effective_depth:.1f} mm: {shear.effective_depth_basis}."
     if shear.horizontal_credit_basis.startswith("Vs not credited"):
@@ -3399,6 +3414,13 @@ def calculate_wall(wall: WallInput) -> WallResult:
     trace += [
         TraceEntry("dv", f"{shear.effective_depth:.1f}", "mm", shear.effective_depth_basis, shear_clause),
         TraceEntry("M/(Vdv)", f"{shear.moment_shear_ratio:.4f}", "-", "limited to 0.25 through 1.0", shear_clause),
+        # vm: S304-14 7.10.2.3 (p56) / 10.10.2.3 (p81); S304:24 8.10.2.3 (PDF p63,
+        # June 2025 errata); no vm in the S304:24 11.10.2 beta routes.
+        TraceEntry("vm", _fmt(shear.masonry_shear_strength, 4), "MPa",
+                   S304_24_URM_VM_NOTE if wall.edition == "S304:24" and not reinforced
+                   else ("0.16(2 - Mf/(Vf dv)) sqrt(f'm)" if wall.edition == "S304-14"
+                         else "not used: S304:24 11.10.2 beta route"),
+                   shear_clause if shear.masonry_shear_strength is None else shear_clause + ".2.3"),
         TraceEntry("Vm", _fmt(shear.masonry_resistance), "kN", shear.method, shear_clause),
         TraceEntry("Vs", f"{shear.steel_resistance:.3f}", "kN",
                    shear.method + (f"; {shear.horizontal_credit_basis}" if shear.horizontal_credit_basis else ""), shear_clause),

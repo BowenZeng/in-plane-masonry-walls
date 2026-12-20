@@ -31,7 +31,10 @@ EQ_COLUMN = "Earthquake case"
 ADD_SELF_WEIGHT = "Add calculated self-weight"
 SELF_WEIGHT_INCLUDED = "Already included in D"
 DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is not added"
-CALCULATION_SEMANTICS = "IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14)"
+# Bumped whenever a calculation rule changes, so reviewed case supplements go
+# stale. 2026-12 G1: S304:24 8.10.2.3 June 2025 errata (vm with sqrt(f'm)) and
+# WallInput.apply_proposed_8_10_2_3_correction removed (register I-5).
+CALCULATION_SEMANTICS = "IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); audit port 2026-12 G1 (S304:24 8.10.2.3 errata)"
 
 
 @dataclass(frozen=True)

@@ -549,7 +549,7 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(set(statuses[~statuses.isin(["PASS", "INFO"])].index),
                              {"Seismic provisions not evaluated", "A371 reinforcement clearance and placement"})
 
-    # New engine inputs, F-059, F-070 and the 7.3 floor
+    # New engine inputs, F-059 (8.10.2.3 errata, G1), F-070 and the 7.3 floor
 
     def test_bond_beam_anchorage_declaration_controls_the_vs_credit(self):
         """F-080: no Vs without a declared anchorage; a standard hook credits 15M bond beams.
@@ -688,18 +688,29 @@ class StreamlitRegressionTests(unittest.TestCase):
         checks = table(self.app, "Check", "Category", "Clause").set_index("Check")
         self.assertEqual(checks.loc["Self-weight basis", "Status"], "PASS")
 
-    def test_proposed_8_10_2_3_correction_is_an_unreinforced_s304_24_option(self):
-        """F-059: printed 8.10.2.3 by default; the proposed sqrt(f'm) form only when checked (register I-5)."""
-        label = "S304:24 unreinforced shear: apply the proposed 8.10.2.3 correction (vm with sqrt(f'm))"
-        self.assertTrue(control(self.app, "checkbox", label).disabled)
-        self.set_cases([case_row("U")])
+    def test_s304_24_unreinforced_shear_follows_the_8_10_2_3_errata_without_an_option(self):
+        """G1 (UI-1, F-059, register I-5): S304:24 8.10.2.3 of the current print (PDF p63, June 2025
+        errata) is the only route; the page has no box for the first April 2024 print.
+
+        Default sidebar wall made unreinforced: hollow 5000 x 5000 x 190, 15 MPa Type S, case
+        P 300 / M 150 / V 30 kN, N_lat 0. Pd = 0.9 (150 kN + SW), SW = 5000 x 5000 x 190 mm3
+        x 0.56 x 2100 kg/m3 x 9.81 = 54.799 kN, so Pd = 184.319 kN. S304:24 Ae uses the 3.1
+        minimum face shell 30 mm: gamma_g = 2 x 30 / 190 = 0.315789 (8.10.2.1 b)).
+        dv = 0.8 x 5000 = 4000 mm; Mf/(Vf dv) = 150e6 / (30e3 x 4000) = 1.25 -> 1.0.
+        vm = 0.16 x (2 - 1.0) x sqrt(12) = 0.554256 MPa (Table 4: f'm = 12.0 MPa).
+        Vr = 0.6 (0.554256 x 190 x 4000 + 0.25 x 184 319) x 0.315789 = 88 543.8 N = 88.544 kN,
+        below 0.4 x 0.6 x sqrt(12) x 190 x 4000 x 0.315789 = 199 532.3 N. (The first print,
+        without sqrt(f'm), gave 0.6 (0.16 x 190 x 4000 + 46 079.8) x 0.315789 = 31 770.9 N.)
+        """
+        self.assertFalse([box.label for box in self.app.checkbox if "8.10.2.3" in box.label])
+        self.set_cases([case_row("U", p=300.0, m=150.0, v=30.0)])
         self.set_input("selectbox", "Wall type", "Unreinforced masonry")
-        self.assertFalse(control(self.app, "checkbox", label).disabled)
-        s304_24 = tables(self.app, "Check", "Category", "Clause")[1].set_index("Check")
-        self.assertIn("printed 8.10.2.3", s304_24.loc["Diagonal shear", "Result"])
-        self.set_input("checkbox", label, True)
+        self.assertFalse([box.label for box in self.app.checkbox if "8.10.2.3" in box.label])
+        self.assertAlmostEqual(self.result("U", "S304:24")["Pd (kN)"], 184.319, places=3)
+        self.assertAlmostEqual(self.result("U", "S304:24")["Vr diagonal (kN)"], 88.544, places=3)
         s304_14, s304_24 = (t.set_index("Check") for t in tables(self.app, "Check", "Category", "Clause"))
-        self.assertIn("proposed June 2025 correction", s304_24.loc["Diagonal shear", "Result"])
+        self.assertIn("Cl. 8.10.2.3 (June 2025 errata): vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm)",
+                      s304_24.loc["Diagonal shear", "Result"])
         self.assertNotIn("8.10.2.3", s304_14.loc["Diagonal shear", "Result"])
 
     def test_tie_arrangement_checkbox_names_the_review_item(self):

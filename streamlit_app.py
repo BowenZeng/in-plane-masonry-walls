@@ -155,14 +155,8 @@ def main() -> None:
             disabled=wall_type != URM,
         )
         precracked = st.checkbox("Treat unreinforced wall as cracked under all combinations", value=False, disabled=wall_type != URM)
-        proposed_8_10_2_3 = st.checkbox(
-            "S304:24 unreinforced shear: apply the proposed 8.10.2.3 correction (vm with sqrt(f'm))",
-            value=False,
-            disabled=wall_type != URM,
-            help="Unchecked = the printed April 2024 Clause 8.10.2.3 (p.57), which omits sqrt(f'm). The June 2025 "
-                 "corrections list this clause but their wording has not been verified; checked = the square-root "
-                 "form as a proposed correction, named in the shear method (register I-5). Unreinforced walls only.",
-        )
+        # S304:24 unreinforced shear follows 8.10.2.3 of the current print (PDF p63, June 2025 errata):
+        # vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm). There is no option for the first April 2024 print (register I-5).
         partial_method = st.selectbox(
             "Partial-grout flexural method",
             ["Discrete", "Smeared", "Use lower of discrete and smeared"],
@@ -435,7 +429,6 @@ def main() -> None:
         unreinforced_condition=unreinforced_condition,
         unreinforced_precracked=bool(precracked and not reinforced),
         partial_grout_method=partial_method,
-        apply_proposed_8_10_2_3_correction=bool(proposed_8_10_2_3 and wall_type == URM),
         unit_geometry_confirmed=bool(unit_geometry_confirmed),
         face_shell_thickness=float(face_shell),
         minimum_face_shell_thickness=None if minimum_face_shell is None else float(minimum_face_shell),
