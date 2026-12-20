@@ -402,7 +402,10 @@ class InPlaneEngineTests(unittest.TestCase):
         self.assertAlmostEqual(result.shear.beta, 0.02471776589423648, places=12)
 
     def test_between_course_sliding_reports_bond_route_and_dowel_area(self) -> None:
-        # Hollow URM default wall: Pd = 0.9 (150 + 54.80) = 184.32 kN; no uncracked-area credit by default (F-045).
+        # Hollow URM default wall: Pd = 0.9 (150 + 54.80) = 184.32 kN. G8 (A6): Auc is computed when not entered
+        # (F-045 reversed). Ae = 2 x 36.2 x 5000 = 362 000 mm2, S = 72.4 x 5000^2 / 6 = 301.667e6 mm3;
+        # S304-14 7.2.4: (0.6 x 0.40 + 200 000 / 362 000) x 301.667e6 = 239.07 kN-m < Mf = 1000: cracked;
+        # e = 1000 / 200 = 5.0 m >= lw/2, so 3(lw/2 - e) < 0 and Auc = 0: Vr = 0.6 x 184.32 = 110.59 kN.
         result = calculate_wall(
             replace(
                 self.example,
@@ -415,7 +418,8 @@ class InPlaneEngineTests(unittest.TestCase):
         )
         self.assertIsNotNone(result.sliding.bond_route)
         self.assertGreater(result.sliding.required_dowel_area, 0.0)
-        self.assertEqual(result.wall.uncracked_area_fraction, 0.0)
+        self.assertIsNone(result.wall.uncracked_area_fraction)
+        self.assertEqual(result.sliding.computed_uncracked_area, 0.0)
         self.assertAlmostEqual(result.sliding.resistance, 110.59, delta=0.005)
 
     def test_development_lap_and_clearance_checks_block_bad_detail(self) -> None:

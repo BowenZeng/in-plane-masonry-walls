@@ -96,7 +96,7 @@ conventions, second-order analysis, exports, and the Python batch API.
 - Strain-compatible P-M interaction diagrams with multiple vertical bars, with direct force-equilibrium solutions at the entered axial load.
 - Compression and axial-tension demands for reinforced walls, tied compression reinforcement, and squat-wall effective-depth treatment that cannot increase resistance.
 - S304:24 simplified and general in-plane shear methods, 2014 shear, separate stack-pattern vertical joint checks, and bond-beam or joint reinforcement.
-- Base or between-course sliding shear, uncracked masonry bond, developed vertical steel, and required dowel area; base dowels of an unreinforced wall add their developed yield force to C at the support joint (7.10.5.1 / 8.10.5).
+- Base or between-course sliding shear, uncracked masonry bond, developed vertical steel, and required dowel area; base dowels of an unreinforced wall add their developed yield force to C at the support joint (7.10.5.1 / 8.10.5). Between courses Auc is computed from Pf and Mf (in-plane only); a reduced value, or a larger one confirmed by the designer, is entered per case.
 - Horizontal steel in an unreinforced running-bond wall is reported as not relied upon (7.1.1 / 8.1.1 Note); in a stack-pattern wall it is checked against 7.10.4 / 8.10.4.
 - Calculated wall self-weight above the checked section and code-defined Pd with a direct override. Net uplift reduces sliding-plane clamping.
 - Vertical/horizontal reinforcement area and spacing, development, anchorage, lap, termination, tie, wire-size, and masonry-clearance checks.

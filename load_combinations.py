@@ -54,6 +54,9 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # not anchor in S304:24 (11.10.2.1).
 # G7 review: the 12.4.8.5 / 13.4.8.5 spacing limit uses the tension-centroid d;
 # the 12.4.8.3 / 13.4.8.3 extension has no default (INCOMPLETE when blank).
+# G8: Auc between courses computed from the in-plane section state at Pf and
+# Mf unless entered (A6, reverses F-045); an entry above it is used only when
+# confirmed (ER-11, ND-M4); the computed Auc is in-plane only (R3, OP3).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -69,7 +72,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "G5 review (bond-beam hooks: 10M / 15M both editions, S304-14 20M / 25M with ldh, "
                          "S304:24 none); "
                          "G7 review (12.4.8.5 s <= d/(8 beta_b) with the tension-centroid d, no default "
-                         "termination extension)")
+                         "termination extension); "
+                         "G8 (computed Auc from the in-plane state at Pf and Mf; an entry above it only when "
+                         "confirmed; out-of-plane Auc item)")
 
 
 @dataclass(frozen=True)
@@ -175,10 +180,14 @@ class CaseSupplement:
     # Signed case Pd from an external source; the source text is required.
     pd_override: float | None = None
     pd_override_source: str = ""
-    uncracked_area_fraction: float = 0.0
+    # Auc/Ae of this case between courses; None = computed by the engine from
+    # the case Pf and Mf (G8, A6; reverses F-045). A value above the computed
+    # one is used only with uncracked_area_confirmed (ER-11, ND-M4).
+    uncracked_area_fraction: float | None = None
     stack_v: float | None = None
     oop: Mapping[str, LinkedOOP] = field(default_factory=dict)
     reviewed_for: str = ""
+    uncracked_area_confirmed: bool = False
 
 
 @dataclass(frozen=True)
@@ -384,7 +393,8 @@ def case_fingerprint(wall: engine.WallInput, case: LoadCase) -> str:
     """Reordering/selection is immaterial; changed wall or source actions is not."""
     geometry = asdict(wall)
     for key in ("edition", "factored_axial", "factored_moment", "factored_shear", "earthquake_case",
-                "dead_load_compression", "pd_basis", "uncracked_area_fraction", "stack_vertical_shear",
+                "dead_load_compression", "pd_basis", "uncracked_area_fraction", "uncracked_area_confirmed",
+                "stack_vertical_shear",
                 "oop_check_provided", "oop_utilization", "oop_stability_passed"):
         geometry.pop(key)
     if case.dead_load_for_pd is not None:
@@ -497,7 +507,7 @@ def check_load_cases(
             continue
         fingerprint = case_fingerprint(wall, case)
         supplement = supplements.get(case.case_id, CaseSupplement())
-        supplied = (supplement.pd_override is not None or supplement.uncracked_area_fraction != 0.0
+        supplied = (supplement.pd_override is not None or supplement.uncracked_area_fraction is not None
                     or supplement.stack_v is not None or bool(supplement.oop))
         stale = supplied and supplement.reviewed_for != fingerprint
         supplement_status = "STALE" if stale else ("Reviewed" if supplied else "Not supplied")
@@ -516,13 +526,15 @@ def check_load_cases(
                     _finite(supplement.pd_override, "Pd override")
                     if not supplement.pd_override_source.strip():
                         raise ValueError("A Pd override is a signed case Pd from an external source; enter its source.")
-                _finite(supplement.uncracked_area_fraction, "Uncracked area fraction", nonnegative=True)
-                if supplement.uncracked_area_fraction > 1.0:
-                    raise ValueError("Uncracked area fraction cannot exceed 1.0.")
+                if supplement.uncracked_area_fraction is not None:
+                    _finite(supplement.uncracked_area_fraction, "Uncracked area fraction", nonnegative=True)
+                    if supplement.uncracked_area_fraction > 1.0:
+                        raise ValueError("Uncracked area fraction cannot exceed 1.0.")
                 if supplement.stack_v is not None:
                     _finite(supplement.stack_v, "Vertical head-joint shear override")
                 if stale and (supplement.pd_override is not None
-                              or (wall.sliding_plane == "Between masonry courses" and supplement.uncracked_area_fraction != 0.0)
+                              or (wall.sliding_plane == "Between masonry courses"
+                                  and supplement.uncracked_area_fraction is not None)
                               or (wall.bond_pattern == "Stack pattern" and supplement.stack_v is not None)):
                     results.append(CaseResult(case, edition, None, (), "INCOMPLETE", "OUTSTANDING",
                                               ("Case-specific resistance inputs are stale; review them for the changed wall/actions.",),
@@ -537,7 +549,8 @@ def check_load_cases(
                     wall, edition=edition, factored_axial=case.actions.p,
                     factored_moment=abs(case.actions.m), factored_shear=abs(case.actions.v),
                     dead_load_compression=pd, pd_basis=pd_basis, earthquake_case=case.earthquake_case,
-                    uncracked_area_fraction=0.0 if stale else supplement.uncracked_area_fraction,
+                    uncracked_area_fraction=None if stale else supplement.uncracked_area_fraction,
+                    uncracked_area_confirmed=False if stale else supplement.uncracked_area_confirmed,
                     stack_vertical_shear=None if stack is None else abs(stack),
                     oop_check_provided=linked is not None,
                     oop_utilization=linked.utilization if linked else 0.0,

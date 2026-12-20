@@ -788,9 +788,14 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertIn("unsupported height h = 900 mm", checks.loc["Column dimension limits", "Result"])
 
     def test_original_case_is_not_pre_reviewed_with_bond_credit(self):
-        """AT-LC-59 / F-045: no seeded CASE-1 supplement; between courses CASE-1 is evaluated once N_lat is declared.
+        """AT-LC-59: no seeded CASE-1 supplement; between courses CASE-1 is evaluated once N_lat is declared.
 
-        Auc = 0, so the bond route is mu Pd and the reinforced route governs: Vr,slide = 0.6 (227.68 + 340) =
+        G8 (A6, F-045 reversed): with no entry the engine computes Auc from the case Pf and Mf. Pf = 200 kN on
+        the default fully grouted wall (5-15M at 100, 1300, ... mm, beta1 0.8): S304-14 (f'm 7.5) 581.4 c -
+        102 000 (1300 - c)/c - 204 000 = 200 000 -> c = 803.34 mm, Auc = 152 634 mm2; S304:24 (f'm 9, bar at
+        1300 yielding) 697.68 c - 272 000 = 200 000 -> c = 676.53 mm, Auc = 128 540 mm2. Bond routes
+        0.096 sqrt(7.5) 152 634 + 0.6 x 227.68 = 40.13 + 136.61 = 176.74 kN and 0.096 x 3 x 128 540 + 227.68
+        = 37.02 + 227.68 = 264.70 kN, so the reinforced route still governs: Vr,slide = 0.6 (227.68 + 340) =
         340.61 kN (S304-14) and 567.68 kN (S304:24). The default row leaves N_lat blank (WP2), which alone makes
         it INCOMPLETE.
         """
@@ -806,6 +811,45 @@ class StreamlitRegressionTests(unittest.TestCase):
         pd = 0.9 * (150.0 + self_weight(5000.0))
         self.assertAlmostEqual(self.result("CASE-1", "S304-14")["Vr sliding (kN)"], slide_14(pd, 5), places=6)
         self.assertAlmostEqual(self.result("CASE-1", "S304:24")["Vr sliding (kN)"], slide_24(pd, 5), places=6)
+        s304_14, s304_24 = (t.set_index("variable") for t in tables(self.app, "variable", "value", "equation"))
+        self.assertAlmostEqual(float(s304_14.loc["Auc", "value"]), 152_634.4, delta=0.1)
+        self.assertAlmostEqual(float(s304_24.loc["Auc", "value"]), 128_540.3, delta=0.1)
+        self.assertIn("in-plane Pf and Mf only", s304_14.loc["Auc", "equation"])
+
+    def test_case_auc_entry_above_the_computed_value_needs_confirmation(self):
+        """G8 (ER-11, ND-M4): a per-case Auc/Ae above the computed value is used only when confirmed.
+
+        Default wall between courses, CASE-1 P 200 / M 1000 / V 200, Pd = 227.68 kN; computed Auc 152 634 mm2
+        (S304-14) and 128 540 mm2 (S304:24), see the test above. Entered Auc/Ae = 1.0 = 950 000 mm2.
+        Unconfirmed: the computed value is used, Vr,slide stays 340.61 / 567.68 kN and the review item is BLOCKED.
+        Confirmed: S304-14 bond route 0.096 sqrt(7.5) 950 000 + 0.6 x 227.68 = 249.76 + 136.61 = 386.37 kN
+        > 340.61 kN, so it governs; S304:24 0.096 x 3 x 950 000 + 227.68 = 273.60 + 227.68 = 501.28 kN
+        < 567.68 kN, the reinforced route still governs.
+        """
+        title = "Entered Auc above the computed in-plane value"
+        self.set_input("selectbox", "Sliding plane", "Between masonry courses")
+        self.set_cases([case_row("CASE-1", p=200.0, m=1000.0, v=200.0)])
+        fraction = control(self.app, "number_input", "Uncracked effective-area fraction Auc/Ae")
+        self.assertIsNone(fraction.value)
+        fraction.set_value(1.0)
+        control(self.app, "button", "Save and review case inputs").click()
+        self.run_app()
+        pd = 0.9 * (150.0 + self_weight(5000.0))
+        self.assertAlmostEqual(self.result("CASE-1", "S304-14")["Vr sliding (kN)"], slide_14(pd, 5), places=6)
+        self.assertAlmostEqual(self.result("CASE-1", "S304:24")["Vr sliding (kN)"], slide_24(pd, 5), places=6)
+        for checks in tables(self.app, "Check", "Category", "Clause"):
+            self.assertEqual(checks.set_index("Check").loc[title, "Status"], "BLOCKED")
+        self.assertTrue((self.results()["Additional checks"] == "OUTSTANDING").all())
+        control(self.app, "checkbox", "Entered Auc/Ae above the computed value is confirmed by analysis").set_value(True)
+        control(self.app, "button", "Save and review case inputs").click()
+        self.run_app()
+        self.assertTrue(self.app.session_state["direct_supplements"]["CASE-1"].uncracked_area_confirmed)
+        bond_14 = 0.16 * PHI_M * math.sqrt(7.5) * 950_000.0 / 1000.0 + PHI_M * pd
+        self.assertAlmostEqual(self.result("CASE-1", "S304-14")["Vr sliding (kN)"], bond_14, places=6)
+        self.assertAlmostEqual(bond_14, 386.37, places=2)
+        self.assertAlmostEqual(self.result("CASE-1", "S304:24")["Vr sliding (kN)"], slide_24(pd, 5), places=6)
+        for checks in tables(self.app, "Check", "Category", "Clause"):
+            self.assertEqual(checks.set_index("Check").loc[title, "Status"], "PASS")
 
     def test_bond_beam_courses_add_their_grout_to_the_self_weight(self):
         """F-042: partially grouted default wall, glf = 5 x 200 / 5000 = 0.2.

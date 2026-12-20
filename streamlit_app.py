@@ -513,7 +513,9 @@ def main() -> None:
                  "INCOMPLETE.",
         )
         sliding_plane = st.selectbox("Sliding plane", ["Base/support joint", "Between masonry courses"])
-        st.caption("Uncracked-area credit is entered and reviewed separately for each case.")
+        st.caption("Between courses, Auc is computed for each case from its Pf and Mf (in-plane loads only; "
+                   "S304-14 7.10.5.1, S304:24 8.10.5 and 3.2). A reduced value, or a confirmed larger one, is "
+                   "entered per case under \"Case-specific inputs and linked OOP results\".")
 
         with st.expander("Development, splices, and constructability"):
             in_situ_grout = st.number_input("In-situ grout strength f'gr (MPa)", min_value=1.0, value=20.0, step=1.0)
@@ -662,7 +664,7 @@ def main() -> None:
         unit_solid_fraction=float(semi_solid_fraction) if semi_solid else float(solid_fraction),
         sliding_friction=1.0 if "1.0" in sliding_surface else 0.7,
         sliding_plane=sliding_plane,
-        uncracked_area_fraction=0.0,
+        uncracked_area_fraction=None,  # G8 (A6): computed per case; entered per case in the batch
         flashing_at_section=bool(flashing),
         flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,
         urm_dowel_count=urm_dowels if not reinforced else 0,

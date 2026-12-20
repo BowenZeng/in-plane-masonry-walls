@@ -388,14 +388,20 @@ class SlidingTests(unittest.TestCase):
 
     def test_unreinforced_sliding_between_courses_and_at_the_base(self) -> None:
         # 8.10.5 (p64): between courses Vr = 0.16 phi_m sqrt(f'm) Auc + mu Pd, with Auc = 0.5 Ae entered
-        #   = 0.5 x 2 x 36.2 x 3000 = 108 600 mm2: 0.16 x 0.6 x sqrt(12) x 108 600 + 1.0 x 31 600
-        #   = 36 115.3 + 31 600 = 67 715.3 N.
+        #   = 0.5 x 2 x 36.2 x 3000 = 108 600 mm2 (textbook Ex 7.11 at e = lw/3): 0.16 x 0.6 x sqrt(12) x
+        #   108 600 + 1.0 x 31 600 = 36 115.3 + 31 600 = 67 715.3 N.
+        # G8 (A6, ND-M4): the section state at Pf 50, Mf 58.4 gives less. 8.2.4 (p57): (0.6 x 0.40 + 50 000 /
+        #   217 200) x 108.6e6 = 51.06 kN-m < 58.4: cracked; e = 58.4 / 50 = 1168 mm, compressed length
+        #   3(1500 - 1168) = 996 mm, Auc = 996 x 72.4 = 72 110.4 mm2. The 0.5 Ae entry is used only when
+        #   confirmed; unconfirmed, Vr = 0.096 x sqrt(12) x 72 110.4 + 31 600 = 23 980.6 + 31 600 = 55 580.6 N.
         # At the support: Vr = mu C, C = Pd (no dowels) = 31 600 N; mu = 0.7 -> 22 120 N.
-        course = calculate_wall(
-            wall(sliding_plane="Between masonry courses", uncracked_area_fraction=0.5, **URM_HOLLOW)
-        )
+        entered = dict(sliding_plane="Between masonry courses", uncracked_area_fraction=0.5, **URM_HOLLOW)
+        course = calculate_wall(wall(uncracked_area_confirmed=True, **entered))
         self.assertAlmostEqual(course.sliding.uncracked_area, 108600.0, places=6)
         self.assertAlmostEqual(course.sliding.resistance, 67.715, places=3)
+        unconfirmed = calculate_wall(wall(**entered))
+        self.assertAlmostEqual(unconfirmed.sliding.uncracked_area, 72110.4, places=6)
+        self.assertAlmostEqual(unconfirmed.sliding.resistance, 55.581, places=3)
         support = calculate_wall(wall(sliding_friction=0.7, **URM_HOLLOW))
         self.assertAlmostEqual(support.sliding.resistance, 22.120, places=6)
 

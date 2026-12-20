@@ -119,9 +119,17 @@ Use **Case-specific inputs and linked OOP results** for the selected case. It st
 a signed, sourced Pd override, uncracked-area fraction, optional vertical joint
 demand override, and separate OOP utilization/stability/reference for each edition.
 
-Every case, including the initial direct case, starts with zero uncracked-bond
-credit (F-045). Credit an uncracked fraction only when established for that case.
-Base/support sliding does not use this fraction.
+Between masonry courses, a blank uncracked-area fraction means the engine computes
+Auc for each case from its Pf and Mf (G8; S304-14 7.10.5.1, S304:24 8.10.5 and 3.2;
+this reverses the earlier zero-credit default F-045). Unreinforced: Ae when the
+section is uncracked by linear elastic analysis (tension <= phi_m ft, 7.2.4 / 8.2.4),
+otherwise the compressed length 3(lw/2 - e) times the effective thickness, e = Mf/Pf.
+Reinforced: Ae within the neutral-axis depth c of the strain-compatible section at Pf.
+The computed value covers the in-plane loads only. Enter a reduced fraction where
+out-of-plane loads acting with them crack the wall. An entered fraction above the
+computed one is used only when its confirmation box is ticked; otherwise the
+computed value is used and the review item is BLOCKED. Base/support sliding does
+not use Auc.
 
 For stack-pattern walls, supply the shared assessed head-joint crossing area and
 the concurrent **Joint V**. Generated mode combines signed joint contributions
@@ -199,7 +207,7 @@ Direct callers construct `LoadCase` objects. Optional `CaseSupplement` values ar
 keyed by case ID and reviewed with `review_supplement(wall, case, supplement)`;
 `LinkedOOP` values are keyed by edition. The batch API replaces case-dependent
 fields on the shared WallInput: P/M/V, the case Pd and its basis, the earthquake
-flag, uncracked fraction, joint demand, and OOP fields belong to the
+flag, uncracked fraction and its confirmation, joint demand, and OOP fields belong to the
 case/supplement. `calculate_wall(WallInput)`
 remains available with unchanged numerical behavior. Added engine metadata
 identifies check categories and selected/alternate curve methods.

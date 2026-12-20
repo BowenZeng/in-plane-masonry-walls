@@ -506,9 +506,19 @@ def _supplement_editor(wall: engine.WallInput, case: lc.LoadCase, storage_key: s
                                        help="0.9 x counteracting dead load plus this case's signed lateral axial load, "
                                        "from an external analysis. Negative when uplift exceeds the dead load.")
             pd_source = st.text_input("Source of the case Pd", value=previous.pd_override_source)
-            fraction = st.number_input("Uncracked effective-area fraction Auc/Ae", min_value=0.0, max_value=1.0,
-                                       value=float(previous.uncracked_area_fraction), step=0.05,
-                                       help="New cases default to zero bond credit. Establish this fraction for the particular load case.")
+            fraction = st.number_input(
+                "Uncracked effective-area fraction Auc/Ae", min_value=0.0, max_value=1.0,
+                value=previous.uncracked_area_fraction, step=0.05, placeholder="Computed",
+                help="Sliding between courses (S304-14 7.10.5.1; S304:24 8.10.5, Auc in 3.2). Blank: Auc is computed "
+                     "from this case's Pf and Mf (unreinforced: Ae when uncracked by linear elastic analysis, "
+                     "otherwise 3(lw/2 - e) x effective thickness with e = Mf/Pf; reinforced: Ae within the "
+                     "neutral-axis depth c at Pf). The computed value covers the in-plane loads only; enter a "
+                     "reduced value where out-of-plane loads crack the wall. A value above the computed one is "
+                     "used only when confirmed below.")
+            confirmed = st.checkbox(
+                "Entered Auc/Ae above the computed value is confirmed by analysis", value=previous.uncracked_area_confirmed,
+                help="Your own analysis of in-plane and out-of-plane cracking for this case supports the entered "
+                     "Auc/Ae. Without it, an entry above the computed value is not used (review item BLOCKED).")
             override_stack = False
             stack = 0.0
             if wall.bond_pattern == "Stack pattern":
@@ -526,10 +536,12 @@ def _supplement_editor(wall: engine.WallInput, case: lc.LoadCase, storage_key: s
                     if provided:
                         oop[edition] = lc.LinkedOOP(utilization, stability, reference)
             if st.form_submit_button("Save and review case inputs"):
+                entered = None if fraction is None else float(fraction)
                 supplements[case.case_id] = lc.review_supplement(
                     wall, case, lc.CaseSupplement(pd_value if override_pd else None,
-                                                  pd_source if override_pd else "", fraction,
-                                                  stack if override_stack else None, oop))
+                                                  pd_source if override_pd else "", entered,
+                                                  stack if override_stack else None, oop,
+                                                  uncracked_area_confirmed=bool(confirmed and entered is not None)))
                 st.rerun()
 
 
@@ -636,7 +648,8 @@ def render_batch(wall: engine.WallInput) -> None:
                    "loads and the earthquake flag are retained, so the copied cases keep their Pd and seismic gate.")
         st.button("Copy generated cases to direct mode", on_click=_copy_generated, args=(cases,),
                   disabled=not cases or any(c.error for c in cases))
-    # No case starts with an uncracked-area credit; it is entered per case (F-045).
+    # G8 (A6, reverses F-045): between courses the engine computes each case's
+    # Auc from its Pf and Mf; a reduced (or a confirmed larger) value is entered per case.
     storage_key = "direct_supplements" if mode == DIRECT else "generated_supplements"
     counts = Counter(c.case_id for c in cases if c.enabled)
     selectable = {c.case_id: c for c in cases if c.enabled and c.case_id and counts[c.case_id] == 1}

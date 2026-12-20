@@ -110,8 +110,8 @@ class BatchTests(unittest.TestCase):
 
     def test_default_single_case_matches_existing_engine_in_both_editions(self):
         case = replace(self.case, actions=lc.Action(200, 1000, 200))
-        # WP-defaults (F-045): no uncracked-area credit unless entered; the engine default is 0.0 too.
-        supplement = lc.review_supplement(self.wall, case, lc.CaseSupplement(uncracked_area_fraction=0.0))
+        # G8 (A6, F-045 reversed): a blank Auc/Ae is computed by the engine; the engine default is None too.
+        supplement = lc.review_supplement(self.wall, case, lc.CaseSupplement())
         batch = lc.check_load_cases(self.wall, [case], {case.case_id: supplement})
         weight = engine.wall_self_weight(self.wall)
         for member in batch.results:
@@ -134,7 +134,7 @@ class BatchTests(unittest.TestCase):
             standalone = engine.calculate_wall(replace(self.wall, edition=a.edition,
                 factored_axial=a.case.actions.p, factored_moment=abs(a.case.actions.m), factored_shear=abs(a.case.actions.v),
                 dead_load_compression=a.case.pd_case, pd_basis=a.case.pd_basis,
-                uncracked_area_fraction=0))
+                uncracked_area_fraction=None))
             self.assertEqual(a.result, standalone)
         self.assertLess(generated[0].actions.m, 0)
 
@@ -242,19 +242,58 @@ class BatchTests(unittest.TestCase):
         self.assertIsNone(stale.result.stability.combined_utilization)
 
     def test_pd_override_and_uncracked_credit_are_case_specific_and_require_review(self):
+        # G8 (A6, ER-11, ND-M4): C1 enters Auc/Ae = 0.75 (712 500 mm2 of Ae = 5000 x 190 = 950 000) and confirms
+        # it; OTHER enters nothing, so the engine computes Auc from its Pf = 200 kN (S304-14, f'm 7.5, beta1
+        # 0.8, bar at 1300 mm elastic): 581.4 c - 102 000 (1300 - c)/c - 204 000 = 200 000 -> c = 803.34 mm,
+        # Auc = 803.34 x 190 = 152 634 mm2.
         wall = replace(self.wall, sliding_plane="Between masonry courses")
         supplement = lc.review_supplement(wall, self.case, lc.CaseSupplement(pd_override=10, pd_override_source="Analysis X",
-                                                                             uncracked_area_fraction=.75))
+                                                                             uncracked_area_fraction=.75,
+                                                                             uncracked_area_confirmed=True))
         cases = [self.case, replace(self.case, case_id="OTHER")]
         members = lc.check_load_cases(wall, cases, {"C1": supplement}).results
         self.assertEqual(members[0].result.pd, 10)
-        self.assertGreater(members[0].result.sliding.uncracked_area, 0)
-        self.assertEqual(members[2].result.sliding.uncracked_area, 0)
+        self.assertAlmostEqual(members[0].result.sliding.uncracked_area, 712_500.0, places=6)
+        self.assertTrue(members[0].result.wall.uncracked_area_confirmed)
+        self.assertAlmostEqual(members[2].result.sliding.uncracked_area, 152_634.4, delta=0.5)
+        self.assertIsNone(members[2].result.wall.uncracked_area_fraction)
+        self.assertFalse(members[2].result.wall.uncracked_area_confirmed)
         changed_wall = replace(wall, length=5100)
         stale = lc.check_load_cases(changed_wall, cases, {"C1": supplement}).results[0]
         self.assertEqual(stale.resistance_status, "INCOMPLETE")
         renewed = lc.review_supplement(changed_wall, self.case, supplement)
         self.assertIsNotNone(lc.check_load_cases(changed_wall, [self.case], {"C1": renewed}).results[0].result)
+
+    def test_case_auc_entry_above_the_computed_value_is_capped_until_confirmed(self):
+        # G8 (ER-11, ND-M4). Between courses, C1 (Pf 200, Mf 50, Vf 20): computed Auc = 152 634 mm2 in S304-14
+        # (c = 803.34 mm, see above). S304:24 (f'm 9 MPa): 697.68 c - 4 x 68 000 = 200 000 with the bar at
+        # 1300 mm yielding (0.003 x 623.5 / 676.5 = 0.00276 > 0.002) -> c = 472 000 / 697.68 = 676.53 mm,
+        # Auc = 676.53 x 190 = 128 540 mm2. An unconfirmed entry of 0.75 Ae = 712 500 mm2 is not used.
+        wall = replace(self.wall, sliding_plane="Between masonry courses")
+        entry = lc.review_supplement(wall, self.case, lc.CaseSupplement(uncracked_area_fraction=.75))
+        s14, s24 = lc.check_load_cases(wall, [self.case], {"C1": entry}).results
+        self.assertEqual(s14.supplement_status, "Reviewed")
+        for member, computed in ((s14, 152_634.4), (s24, 128_540.3)):
+            self.assertAlmostEqual(member.result.sliding.uncracked_area, computed, delta=0.5)
+            item = next(c for c in member.result.checks if c.check_id == "ip.uncracked_area_above_computed")
+            self.assertEqual(reports.check_status(item), "BLOCKED")
+            self.assertEqual(member.additional_status, "OUTSTANDING")
+        # The confirmation without an entered fraction is not a supplied input; Auc stays computed.
+        bare = lc.CaseSupplement(uncracked_area_confirmed=True)
+        member = lc.check_load_cases(wall, [self.case], {"C1": bare}).results[0]
+        self.assertEqual(member.supplement_status, "Not supplied")
+        self.assertAlmostEqual(member.result.sliding.uncracked_area, 152_634.4, delta=0.5)
+        # A stale supplement is not used: the case is INCOMPLETE until reviewed again (PR #1 rule kept).
+        confirmed = lc.review_supplement(wall, self.case, replace(entry, uncracked_area_confirmed=True))
+        stale = lc.check_load_cases(replace(wall, length=5100), [self.case], {"C1": confirmed}).results[0]
+        self.assertEqual(stale.resistance_status, "INCOMPLETE")
+        # The confirmation is case-specific: it does not enter the wall part of the fingerprint.
+        self.assertEqual(lc.case_fingerprint(replace(wall, uncracked_area_confirmed=True), self.case),
+                         lc.case_fingerprint(wall, self.case))
+        for bad in (1.5, -0.1, math.nan):
+            bad_entry = lc.review_supplement(wall, self.case, lc.CaseSupplement(uncracked_area_fraction=bad))
+            self.assertEqual(lc.check_load_cases(wall, [self.case], {"C1": bad_entry}).results[0].resistance_status,
+                             "INVALID")
 
     def test_reordering_preserves_supplements_governors_and_fingerprints(self):
         second = replace(self.case, case_id="SECOND", actions=lc.Action(200, 400, 40))

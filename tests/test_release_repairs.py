@@ -335,8 +335,9 @@ class CalculationSemanticsTests(unittest.TestCase):
     to TAGS and updates PINNED here on purpose (the comment above CALCULATION_SEMANTICS says so)."""
 
     TAGS = ("IP release repairs 2026-11", "G1 (", "G2 (", "G3 (", "G4 (", "G5 (", "G6 (", "G7 (",
-            "G5 review (", "G7 review (")
-    PINNED = "2e623fa287f442ca3e25020229e44d8138307f948fda19bac847e98f87bdc41d"
+            "G5 review (", "G7 review (", "G8 (")
+    # G8: updated on purpose for the computed Auc entry (A6, ER-11, ND-M4, R3).
+    PINNED = "5a3b2ea5de3c51a2381bf4143be706f642033f234aa7a2b0692520f468add7c0"
 
     def test_every_port_group_entry_is_present(self):
         for tag in self.TAGS:

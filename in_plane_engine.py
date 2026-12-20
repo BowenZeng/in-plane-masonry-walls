@@ -431,8 +431,17 @@ class WallInput:
     unit_solid_fraction: float = 0.56
     sliding_friction: float = 1.0
     sliding_plane: str = "Base/support joint"
-    # No bond credit unless the case's uncracked fraction is entered (F-045).
-    uncracked_area_fraction: float = 0.0
+    # Auc/Ae of the shear-bond route between courses (G8: A6, ER-11, ND-M4;
+    # reverses PR #1 policy F-045, no bond credit unless entered). None = not
+    # entered: Auc is computed from the in-plane section state at Pf and Mf
+    # (_computed_uncracked_area; S304-14 7.10.5.1, PDF p57; S304:24 3.2, PDF
+    # p34, and 8.10.5, PDF p64). An entered value at or below the computed one
+    # is used as entered (for example reduced for out-of-plane cracking, R3). A
+    # larger entry is used only with uncracked_area_confirmed (the designer's
+    # own analysis); until then the computed value is used and the review item
+    # ip.uncracked_area_above_computed is BLOCKED.
+    uncracked_area_fraction: float | None = None
+    uncracked_area_confirmed: bool = False
     # A flashing goes through the wall at the checked section (audit A4,
     # ERV-3): ft = 0 there (S304-14 5.2.1(a), PDF p47; S304:24 6.2.1 a), PDF
     # p54), no uncracked shear-bond area is credited across it, and the
@@ -652,8 +661,11 @@ class SlidingResult:
     method: str
     # Development factor kdev applied to the S304:24 dowel force (register I-13).
     development_factor: float = 1.0
-    # Basis of uncracked_area (entered fraction, net tension, flashing) (A4).
+    # Basis of uncracked_area (computed, entered fraction, net tension, flashing) (A4, A6).
     uncracked_area_basis: str = ""
+    # Auc computed from the in-plane section state at Pf and Mf, mm2 (A6);
+    # None at the support joint, where the equation has no Auc.
+    computed_uncracked_area: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1052,8 +1064,11 @@ def _validate(wall: WallInput) -> None:
         raise CalculationError(
             "A semi-solid concrete block unit has a net cross-sectional area of at least 75% but less than 100% of "
             "the gross area (S304-14 2.2; S304:24 3.1): enter its net-area fraction from 0.75 to below 1.0.")
-    if not 0.0 <= wall.uncracked_area_fraction <= 1.0:
-        raise CalculationError("Uncracked area fraction must lie between zero and one.")
+    if wall.uncracked_area_fraction is not None and (
+            isinstance(wall.uncracked_area_fraction, bool)
+            or not isinstance(wall.uncracked_area_fraction, (int, float))
+            or not 0.0 <= wall.uncracked_area_fraction <= 1.0):
+        raise CalculationError("Uncracked area fraction must lie between zero and one (blank = computed).")
     if wall.horizontal_reinforcement_type == "None" and wall.horizontal_reinforcement_area > 0.0:
         raise CalculationError("Choose a horizontal reinforcement type when Av is non-zero.")
     if wall.developed_vertical_bar_count is not None and not 0 <= wall.developed_vertical_bar_count <= wall.bar_count:
@@ -2801,6 +2816,59 @@ def developed_dowel_area(
     return DowelArea(raw_area, developed_area, kdev, urm_text + development_text)
 
 
+# Auc definition, S304-14 7.10.5.1 (PDF p57) / S304:24 3.2 (PDF p34): "the
+# uncracked portion of the effective cross-sectional area of the wall that
+# provides shear bond capacity (applied out-of-plane loads in addition to the
+# applied in-plane loads can cause cracking of the masonry wall)". The app has
+# the in-plane actions only (R3, OP3).
+AUC_IN_PLANE_ONLY = "computed from the in-plane Pf and Mf only (out-of-plane cracking not included)"
+
+
+def _computed_uncracked_area(wall: WallInput, section: SectionProperties) -> tuple[float, str]:
+    """Auc of the between-course shear-bond route from the section state (G8, A6).
+
+    The standard defines Auc (S304-14 7.10.5.1, PDF p57; S304:24 3.2, PDF p34)
+    but gives no method. The app uses the in-plane state at Pf and Mf:
+    * unreinforced, uncracked (linear elastic tension <= phi_m ft, S304-14
+      7.2.4, PDF p50; S304:24 8.2.4, PDF p57) and not declared cracked
+      (7.2.1 / 8.2.1 Note 3): Auc = Ae;
+    * unreinforced, cracked: linear elastic with no tension, compressed length
+      3(lw/2 - e), e = Mf/Pf, between 0 and lw, times the effective thickness;
+      at e = lw/3 this is lw/2 (textbook Example 7.11, PDF p97: Auc = 2 tf lw/2);
+    * reinforced (reached through 10.10.5 Note 1 / 11.10.5 Note 1): Ae within
+      the neutral-axis depth c of the strain-compatible section at Pf, the
+      state at Mr(Pf); with Mf below Mr(Pf) the true compressed depth is larger,
+      so this is a lower bound.
+    Net axial tension gives 0. An entered value may be smaller (WallInput).
+    """
+    if wall.factored_axial < 0.0:
+        return 0.0, "0: net axial tension on the joint"
+    p = wall.factored_axial * 1000.0
+    m = wall.factored_moment * 1.0e6
+    if wall.wall_type == "Unreinforced masonry":
+        clause = _edition_clause(wall, "7.2.4", "8.2.4")
+        limit = (PHI_M * section.ft + p / section.area) * section.section_modulus
+        if not wall.unreinforced_precracked and m <= limit + 1.0e-6:
+            return section.area, (f"uncracked under Pf and Mf: Mf = {m / 1.0e6:.2f} kN-m <= (phi_m ft + Pf/Ae) S = "
+                                  f"{limit / 1.0e6:.2f} kN-m ({clause}), so Auc = Ae")
+        state = ("declared cracked (unreinforced_precracked)" if wall.unreinforced_precracked else
+                 f"cracked: Mf = {m / 1.0e6:.2f} kN-m > (phi_m ft + Pf/Ae) S = {limit / 1.0e6:.2f} kN-m ({clause})")
+        if p <= 0.0:
+            return 0.0, f"{state}; 0 with Pf = 0"
+        e = m / p
+        compressed = min(max(3.0 * (wall.length / 2.0 - e), 0.0), wall.length)
+        thickness = section.segments[0].effective_thickness
+        return compressed * thickness, (
+            f"{state}; linear elastic with no tension: e = Mf/Pf = {e:.0f} mm, compressed length "
+            f"3(lw/2 - e) = {compressed:.0f} mm (0 to lw), Auc = {compressed:.0f} x {thickness:.1f}")
+    if wall.factored_axial > _axial_cap(wall, section) + 1.0e-9:
+        return 0.0, "0: Pf exceeds Pr,max, no section solution"
+    c = _neutral_axis_depth(wall, section, wall.factored_axial, _development_factor(wall, section))
+    area = sum(s.effective_thickness * max(0.0, min(s.x1, c) - s.x0) for s in section.segments)
+    return area, (f"Ae within the neutral-axis depth c = {c:.0f} mm of the strain-compatible section at Pf "
+                  "(the state at Mr(Pf); a lower bound where Mf < Mr(Pf))")
+
+
 def _sliding_result(
     wall: WallInput,
     section: SectionProperties,
@@ -2822,11 +2890,35 @@ def _sliding_result(
         # C = Pd plus the factored yield force of developed base dowels.
         basis = ("Vr = mu C without phi_m, as printed in 8.10.5 (p.58) (register I-4)" if wall.edition == "S304:24"
                  else "Vr = phi_m mu C (7.10.5.1)")
-    # The bond route's uncracked area keeps the sign of Pf: a joint under net
-    # tension has no uncracked bond area.
-    uncracked_area = wall.uncracked_area_fraction * section.area if wall.factored_axial >= 0.0 else 0.0
-    uncracked_basis = (f"entered Auc/Ae = {wall.uncracked_area_fraction:.3f}" if wall.factored_axial >= 0.0
-                       else "0: net axial tension on the joint")
+    between_courses = wall.sliding_plane == "Between masonry courses"
+    # G8 (A6, ER-11, ND-M4): Auc is computed from the in-plane section state
+    # unless entered. The bond route's uncracked area keeps the sign of Pf: a
+    # joint under net tension has no uncracked bond area.
+    computed_area: float | None = None
+    if not between_courses:
+        uncracked_area, uncracked_basis = 0.0, "not used at the support joint"
+    else:
+        computed_area, computed_basis = _computed_uncracked_area(wall, section)
+        fraction = wall.uncracked_area_fraction
+        if wall.factored_axial < 0.0:
+            uncracked_area, uncracked_basis = 0.0, "0: net axial tension on the joint"
+        elif fraction is None:
+            uncracked_area, uncracked_basis = computed_area, f"{AUC_IN_PLANE_ONLY}: {computed_basis}"
+        else:
+            entered = fraction * section.area
+            computed_text = f"computed in-plane value {computed_area:.0f} mm2: {computed_basis}"
+            if entered <= computed_area + 1.0e-6:
+                uncracked_area = entered
+                uncracked_basis = f"entered Auc/Ae = {fraction:.3f} = {entered:.0f} mm2 ({computed_text})"
+            elif wall.uncracked_area_confirmed:
+                uncracked_area = entered
+                uncracked_basis = (f"entered Auc/Ae = {fraction:.3f} = {entered:.0f} mm2, above the {computed_text}; "
+                                   "used as confirmed by the designer's analysis")
+            else:
+                # ND-M4: an unconfirmed entry above the section state is not used.
+                uncracked_area = computed_area
+                uncracked_basis = (f"{computed_text}; used because the entered Auc/Ae = {fraction:.3f} "
+                                   f"({entered:.0f} mm2) exceeds it and is not confirmed")
     friction, friction_text = wall.sliding_friction, ""
     if wall.flashing_at_section:
         # A4 / ERV-3. A flashing through the wall is a bond break: ft = 0 there
@@ -2834,8 +2926,10 @@ def _sliding_result(
         # across it (engineering judgment; 7.10.5.1 / 8.10.5 leave Auc to the
         # designer). The friction coefficient is that of the flashing material
         # (Notes to 7.10.5.1 and 10.10.5 / 8.10.5 and 11.10.5): entered, never
-        # defaulted to the masonry value.
+        # defaulted to the masonry value. G8: the computed Auc is 0 there too,
+        # and an entered Auc/Ae is not used.
         uncracked_area = 0.0
+        computed_area = 0.0 if between_courses else None
         uncracked_basis = ("0: a flashing goes through the wall at this joint; no shear-bond credit across a "
                            f"flashing (engineering judgment; ft = 0 there by {_ft_clause(wall)})")
         notes = _edition_clause(wall, "Notes to 7.10.5.1 and 10.10.5", "Notes to 8.10.5 and 11.10.5")
@@ -2843,13 +2937,12 @@ def _sliding_result(
         friction_text = (f"; mu = {friction:.2f} of the flashing material (entered; {notes})" if friction is not None
                          else f"; flashing at the checked section: the friction coefficient of the flashing material "
                               f"is not entered ({notes})")
-    between_courses = wall.sliding_plane == "Between masonry courses"
     method = ("greater of separate reinforced-friction and uncracked-bond routes" if between_courses
               else "support-joint shear friction")
     if pd_kN is None or friction is None:
         return SlidingResult(None, None, None, uncracked_area, None, developed_area,
                              f"{method}{friction_text}" + (f"; {PD_REQUIRED}" if pd_kN is None else "")
-                             + development_text, kdev, uncracked_basis)
+                             + development_text, kdev, uncracked_basis, computed_area)
     # The clamping force is the case Pd (0.9 D_cnt plus the signed lateral
     # axial load), never Pf: live and snow loads never clamp (register I-3).
     pd = pd_kN * 1000.0
@@ -2885,6 +2978,7 @@ def _sliding_result(
         method=f"{method}; {basis}{friction_text}; C = max(0, Pd + phi_s As,dev fy){development_text}",
         development_factor=kdev,
         uncracked_area_basis=uncracked_basis,
+        computed_uncracked_area=computed_area,
     )
 
 
@@ -2923,6 +3017,16 @@ def _sliding_clause(wall: WallInput) -> str:
     if wall.wall_type != "Unreinforced masonry":
         return _edition_clause(wall, "10.10.5.1", "11.10.5.1")
     return _edition_clause(wall, "7.10.5.1", "8.10.5")
+
+
+def _bond_route_clause(wall: WallInput) -> str:
+    """Between-course shear-bond route and the Auc definition (G8): S304-14
+    7.10.5.1 (PDF p57), reached from a reinforced wall through 10.10.5 Note 1
+    (PDF p81); S304:24 8.10.5 (PDF p64) with Auc in 3.2 (PDF p34), reached
+    through 11.10.5 Note 1 (PDF p98)."""
+    if wall.wall_type == "Unreinforced masonry":
+        return _edition_clause(wall, "7.10.5.1", "8.10.5; 3.2 (Auc)")
+    return _edition_clause(wall, "10.10.5 Note 1; 7.10.5.1", "11.10.5 Note 1; 8.10.5; 3.2 (Auc)")
 
 
 def _urm_dowel_detail(wall: WallInput, sliding: SlidingResult, detailing: DetailingResult, pd: float | None) -> str:
@@ -3233,12 +3337,23 @@ def _checks(
         tolerance=1e-8,
         unresolved="incomplete" if shear.resistance is None else "",
     )
+    # G8 (R3, OP3): the computed Auc (none entered) sets Vr,slide when the
+    # shear-bond route is the greater route.
+    computed_auc_governs = (
+        sliding.bond_route is not None
+        and sliding.reinforced_route is not None
+        and wall.uncracked_area_fraction is None
+        and sliding.uncracked_area > 0.0
+        and sliding.bond_route >= sliding.reinforced_route - 1.0e-9
+    )
     add(
         sliding.resistance is not None and wall.factored_shear <= sliding.resistance + 1.0e-8,
         "Sliding shear",
         f"Vf = {wall.factored_shear:.2f} kN; "
         + (f"Vr,slide = {sliding.resistance:.2f} kN ({sliding.method})." if sliding.resistance is not None
-           else f"Vr,slide not evaluated ({sliding.method})."),
+           else f"Vr,slide not evaluated ({sliding.method}).")
+        + (f" Auc = {sliding.uncracked_area:.0f} mm2 is {AUC_IN_PLANE_ONLY}; where out-of-plane loads acting "
+           "with them crack the wall, enter a reduced Auc/Ae for this case." if computed_auc_governs else ""),
         _sliding_clause(wall),
         "resistance",
         check_id="ip.sliding_shear",
@@ -3255,6 +3370,51 @@ def _checks(
         add_check("pass", "Unreinforced-wall base dowels", _urm_dowel_detail(wall, sliding, detailing, pd),
                   _edition_clause(wall, "7.10.5.1 / 12.4.2.3 / 12.1.3", "8.10.5 / 3.2 (C) / 13.4.2.3 / 13.1.3"),
                   check_id="ip.unreinforced_base_dowels", kind="info")
+    computed_auc = sliding.computed_uncracked_area
+    entered_auc = (None if wall.uncracked_area_fraction is None
+                   else wall.uncracked_area_fraction * section.area)
+    if (computed_auc is not None and entered_auc is not None and wall.factored_axial >= 0.0
+            and not wall.flashing_at_section and entered_auc > computed_auc + 1.0e-6):
+        # G8 (ER-11, ND-M4): an entered Auc above the in-plane section state is
+        # used only once the designer confirms it; until then Vr,slide uses the
+        # computed value and this review item is BLOCKED.
+        stated = (f"Entered Auc/Ae = {wall.uncracked_area_fraction:.3f} ({entered_auc:.0f} mm2) exceeds the computed "
+                  f"in-plane value {computed_auc:.0f} mm2 = {computed_auc / section.area:.3f} Ae. ")
+        add_check(
+            "pass" if wall.uncracked_area_confirmed else "blocked",
+            "Entered Auc above the computed in-plane value",
+            stated + ("Confirmed by the designer's analysis of in-plane and out-of-plane cracking: the entered value is "
+                      "used." if wall.uncracked_area_confirmed else
+                      "Until the entry is confirmed by your own analysis of in-plane and out-of-plane cracking, "
+                      "Vr,slide uses the computed value; confirm it, or enter a value at or below the computed one."),
+            _bond_route_clause(wall),
+            check_id="ip.uncracked_area_above_computed",
+            kind="review",
+        )
+    if (computed_auc_governs and sliding.reinforced_route is not None and sliding.bond_route is not None
+            and wall.factored_shear > sliding.reinforced_route + 1.0e-8
+            and wall.factored_shear <= sliding.bond_route + 1.0e-8
+            and wall.oop_check_provided and wall.oop_utilization > 0.0):
+        # G8 (R3, OP3): the computed Auc has the in-plane actions only, the
+        # sliding check passes only through its shear-bond term, and the linked
+        # out-of-plane record of this case shows out-of-plane load. The Auc
+        # definition (S304-14 7.10.5.1, PDF p57; S304:24 3.2, PDF p34) names
+        # out-of-plane loads as a second cause of cracking, so the case needs
+        # its own Auc/Ae.
+        add(
+            False,
+            "Uncracked shear-bond area Auc and out-of-plane loads",
+            f"Vf = {wall.factored_shear:.2f} kN exceeds the friction route {sliding.reinforced_route:.2f} kN, so the "
+            f"shear-bond term with Auc = {sliding.uncracked_area:.0f} mm2 is needed (Vr,slide = "
+            f"{sliding.bond_route:.2f} kN). That Auc is {AUC_IN_PLANE_ONLY}, and the linked out-of-plane record "
+            f"of this case has a utilization of {wall.oop_utilization:.2f}: out-of-plane loads acting with the "
+            "in-plane loads can crack the wall (Auc definition). Enter this case's Auc/Ae from an analysis of both; "
+            f"a value at or below {sliding.uncracked_area / section.area:.3f} Ae is used as entered.",
+            _bond_route_clause(wall),
+            check_id="ip.sliding_auc_out_of_plane",
+            kind="numeric",
+            unresolved="incomplete",
+        )
     if shear.flexural_reinforcement_distribution_assumed:
         add(
             False,
@@ -4435,6 +4595,17 @@ def _moment_resistance_at_demand(
     if axial == -tension_cap:
         return 0.0, "ok", None
     kdev = _development_factor(wall, section)
+    point = section_point_at_c(wall, _neutral_axis_depth(wall, section, axial, kdev), section,
+                               development_factor=kdev)
+    if not point.valid:
+        return None, "deep_section_model_outside_range", point
+    return point.m, "ok", point
+
+
+def _neutral_axis_depth(wall: WallInput, section: SectionProperties, axial: float, kdev: float) -> float:
+    """Neutral-axis depth c (mm) of the strain-compatible reinforced section at
+    the axial load P (kN): the bisection of Mr(Pf), shared with the computed
+    Auc (G8, A6). The caller keeps P within -Tr,max .. Pr,max."""
     lower = 1.0e-9
     upper = wall.length / min(beta_one(s.fm) for s in section.segments)
     while section_point_at_c(wall, upper, section, development_factor=kdev).p < axial:
@@ -4445,10 +4616,7 @@ def _moment_resistance_at_demand(
             lower = middle
         else:
             upper = middle
-    point = section_point_at_c(wall, (lower + upper) / 2.0, section, development_factor=kdev)
-    if not point.valid:
-        return None, "deep_section_model_outside_range", point
-    return point.m, "ok", point
+    return (lower + upper) / 2.0
 
 
 def calculate_wall(wall: WallInput) -> WallResult:
@@ -4661,7 +4829,7 @@ def calculate_wall(wall: WallInput) -> WallResult:
                    "mm2",
                    ("between-course shear-bond area: " + sliding.uncracked_area_basis
                     if wall.sliding_plane == "Between masonry courses" else "not used at the support joint"),
-                   _edition_clause(wall, "7.10.5.1", "8.10.5")),
+                   _bond_route_clause(wall)),
         TraceEntry("Vr,vertical joint", "-" if shear.stack_vertical_resistance is None else f"{shear.stack_vertical_resistance:.3f}", "kN", "stack-pattern vertical joint resistance; checked separately from horizontal Vf", shear_clause + ".4"),
         TraceEntry("vertical ld", f"{detailing.vertical_development_required:.3f}", "mm",
                    "CSA straight deformed-bar development" + (f"; {detailing.vertical_development_basis}"

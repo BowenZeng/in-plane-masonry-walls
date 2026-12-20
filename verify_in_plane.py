@@ -83,7 +83,9 @@ def main() -> None:
         # A3: semi-solid units, 80 % net area (S304-14 2.2; S304:24 3.1), gamma_g = min(Ae/Ag, 0.5).
         Case("unreinforced-semi-solid", complete_wall(wall_type="Unreinforced masonry", unreinforced_condition="Semi-solid units (full mortar bedding)", unit_solid_fraction=0.8, bar_count=0, factored_shear=25.0, factored_moment=100.0, horizontal_reinforcement_type="None", horizontal_reinforcement_area=0.0)),
         Case("smooth-base-sliding", complete_wall(sliding_friction=0.7, factored_shear=100.0)),
-        Case("between-course-sliding", complete_wall(sliding_plane="Between masonry courses", uncracked_area_fraction=0.5, factored_shear=100.0)),
+        # G8 (A6, ER-11, ND-M4): 0.5 Ae is above the computed Auc at Pf 200 (0.16 Ae S304-14, 0.14 Ae S304:24), so it
+        # is used only when confirmed; confirming it keeps this case and its numbers as before.
+        Case("between-course-sliding", complete_wall(sliding_plane="Between masonry courses", uncracked_area_fraction=0.5, uncracked_area_confirmed=True, factored_shear=100.0)),
         Case("stack-pattern", complete_wall(bond_pattern="Stack pattern", factored_shear=20.0, stack_joint_area=1000.0, stack_vertical_shear=100.0)),
         Case("joint-reinforcement", complete_wall(horizontal_reinforcement_type="Joint reinforcement", horizontal_reinforcement_area=21.0, horizontal_reinforcement_spacing=200.0, factored_shear=150.0, provided_wire_lap=400.0)),
         Case("bad-development", complete_wall(available_vertical_development=100.0), True),
