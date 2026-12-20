@@ -2791,10 +2791,12 @@ def developed_dowel_area(
             development_text = (f"; dowels developed over {available:.0f} mm < ld "
                                 f"{ld:.1f} mm: As,dev x kdev = {kdev:.4f} (S304:24 Clause 3 C, register I-13)")
         else:
-            # 10.10.5.1 / 7.10.5.1: only dowels detailed to develop their yield strength.
+            # 10.10.5.1 / 7.10.5.1: only dowels detailed to develop their yield
+            # strength. G4 review: the clause comes from _sliding_clause, which
+            # follows the edition (only S304-14 reaches this branch today).
             developed_area = 0.0
             development_text = (f"; dowels developed over {available:.0f} mm < ld "
-                                f"{ld:.1f} mm are not counted ({'7.10.5.1' if urm else '10.10.5.1'}: "
+                                f"{ld:.1f} mm are not counted ({_sliding_clause(wall)}: "
                                 "dowels detailed to develop fy; register I-13)")
     return DowelArea(raw_area, developed_area, kdev, urm_text + development_text)
 

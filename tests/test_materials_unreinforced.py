@@ -528,6 +528,9 @@ class UnreinforcedBaseDowels(unittest.TestCase):
         # S304-14 7.10.5.1: only dowels detailed to develop yield count: As,dev = 0, Vr = 0.6 x 40 = 24.0 kN.
         self.assertEqual(r14.sliding.developed_vertical_area, 0.0)
         self.assertAlmostEqual(r14.sliding.resistance, 24.0, places=9)
+        # G4 review: the text cites the unreinforced-wall clause of the edition.
+        self.assertIn("dowels developed over 250 mm < ld 300.0 mm are not counted (7.10.5.1: dowels detailed to "
+                      "develop fy; register I-13)", r14.sliding.method)
         self.assertEqual(status(r14, "ip.unreinforced_base_dowels"), "INFO")
         self.assertIn("not credited", check(r14, "Unreinforced-wall base dowels").detail)
         r24 = calculate_wall(replace(short, edition="S304:24"))
@@ -772,3 +775,16 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
         self.assertEqual(row.clause, "7.10.2")
         self.assertIn("no Vs term", row.equation)
         self.assertEqual(trace(calculate_wall(WallInput()), "Vr (no horizontal steel)").clause, "10.15.1.4")
+        # G4 review: the Vs row of an unreinforced wall states that it has no Vs term (UI-2), in both editions.
+        for edition in ("S304-14", "S304:24"):
+            self.assertTrue(trace(calculate_wall(replace(urm(), edition=edition)), "Vs").equation
+                            .endswith("; no Vs term for an unreinforced wall"), edition)
+        # G4 review: S304-14 dowels short of ld are not counted, citing the reinforced-wall clause 10.10.5.1
+        # (15M, ld = 1.15 x 0.8 x 400 x 200 / (40 x sqrt 20) = 411.4 mm > 300 mm available). S304:24 scales by
+        # kdev = 300 / 411.44 = 0.7292 instead (3.2 C, register I-13) and has no "not counted" text.
+        short14 = calculate_wall(WallInput(available_vertical_development=300.0))
+        self.assertIn("dowels developed over 300 mm < ld 411.4 mm are not counted (10.10.5.1: dowels detailed to "
+                      "develop fy; register I-13)", short14.sliding.method)
+        short24 = calculate_wall(WallInput(edition="S304:24", available_vertical_development=300.0))
+        self.assertNotIn("not counted", short24.sliding.method)
+        self.assertIn("As,dev x kdev = 0.7292 (S304:24 Clause 3 C", short24.sliding.method)
