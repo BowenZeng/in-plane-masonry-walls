@@ -240,12 +240,12 @@ class StreamlitRegressionTests(unittest.TestCase):
         expected = {
             "S304-14": {"Vr diagonal (kN)": 233.962, "Vr,max (kN)": 499.523, "vm (MPa)": 0.43818,
                         "Required horizontal Av (mm2)": 0.0, "Vr without horizontal steel (kN)": 233.962,
-                        "Vr sliding (kN)": 340.609, "Required dowel area (mm2)": 310.74,
-                        "Developed steel across sliding plane (mm2)": 1000.0},
+                        "Vr sliding (kN)": 340.609, "As required across sliding plane (mm2)": 310.74,
+                        "As,dev across sliding plane (mm2)": 1000.0},
             "S304:24": {"Vr diagonal (kN)": 37.489, "Vr,max (kN)": 1026.0, "S304:24 simplified Vr (kN)": 47.673,
                         "S304:24 general Vr (kN)": 37.489, "Required horizontal Av (mm2)": 19.12,
                         "Vr without horizontal steel (kN)": 37.489, "Vr sliding (kN)": 567.682,
-                        "Required dowel area (mm2)": 0.0, "Developed steel across sliding plane (mm2)": 1000.0},
+                        "As required across sliding plane (mm2)": 0.0, "As,dev across sliding plane (mm2)": 1000.0},
         }
         for edition, values in expected.items():
             row = self.result("CASE-1", edition)
@@ -331,7 +331,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         for checks in tables(self.app, "Check", "Category", "Clause"):
             self.assertNotIn("Entered Auc above the computed in-plane value", set(checks["Check"]))
         for edition in ("S304-14", "S304:24"):  # no dowel crosses a bed joint between courses (7.10.5.1 / 8.10.5)
-            self.assertIsNone(self.result("U", edition)["Required dowel area (mm2)"])
+            self.assertIsNone(self.result("U", edition)["As required across sliding plane (mm2)"])
 
     def test_selection_never_changes_batch_or_governing_and_unselected_failure_counts(self):
         self.set_cases([case_row("SAFE"), case_row("FAIL", m=5000)])

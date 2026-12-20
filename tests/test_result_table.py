@@ -81,13 +81,13 @@ EXPECTED = {
                 "vm (MPa)": 0.60249, "S304:24 simplified Vr (kN)": None, "S304:24 general Vr (kN)": None,
                 "Av,min (mm2)": None, "Required horizontal Av (mm2)": 44.66,
                 "Vr without horizontal steel (kN)": 308.890, "Vr sliding (kN)": 136.609,
-                "Required dowel area (mm2)": 1291.13, "Developed steel across sliding plane (mm2)": 0.0,
+                "As required across sliding plane (mm2)": 1291.13, "As,dev across sliding plane (mm2)": 0.0,
                 "Computed Auc (mm2)": None},
     "S304:24": {"Vr diagonal (kN)": 721.260, "Vr,max (kN)": 1026.000, "Diagonal Vr governed by": "Vm + Vs (general route)",
                 "vm (MPa)": None, "S304:24 simplified Vr (kN)": 1001.457, "S304:24 general Vr (kN)": 721.260,
                 "Av,min (mm2)": 66.50, "Required horizontal Av (mm2)": 95.21,
                 "Vr without horizontal steel (kN)": 21.290, "Vr sliding (kN)": 227.682,
-                "Required dowel area (mm2)": 506.82, "Developed steel across sliding plane (mm2)": 0.0,
+                "As required across sliding plane (mm2)": 506.82, "As,dev across sliding plane (mm2)": 0.0,
                 "Computed Auc (mm2)": None},
 }
 
@@ -140,8 +140,8 @@ class ResultTableC3(unittest.TestCase):
             row = rows[edition]
             self.assertAlmostEqual(row["Pd (kN)"], 0.9 * (150.0 + 54.79866), places=6)
             self.assertAlmostEqual(row["Computed Auc (mm2)"], auc, delta=0.5)
-            self.assertIsNone(row["Required dowel area (mm2)"])
-            self.assertEqual(row["Developed steel across sliding plane (mm2)"], 0.0)
+            self.assertIsNone(row["As required across sliding plane (mm2)"])
+            self.assertEqual(row["As,dev across sliding plane (mm2)"], 0.0)
             self.assertIsNone(row["Required horizontal Av (mm2)"])
             self.assertEqual(row["Diagonal Vr governed by"], "Vm + Vs")
         result = rows["S304-14"]
@@ -166,10 +166,16 @@ class TraceRowsUI4(unittest.TestCase):
         row = trace(result, "Av required")
         self.assertEqual((row.value, row.clause), ("44.66", "10.10.2.1"))
         self.assertIn("(Vf - Vm) s / (0.6 phi_s fy dv)", row.equation)
-        self.assertEqual(trace(result, "As,dev (sliding)").value, "0.0")
-        row = trace(result, "As required (sliding)")
+        self.assertEqual(trace(result, "As,dev across sliding plane").value, "0.0")
+        row = trace(result, "As required across sliding plane")
         self.assertEqual((row.value, row.clause), ("1291.13", "10.10.5.1"))
         self.assertIn("phi_m mu (Pd + phi_s As,dev fy) = Vf", row.equation)
+        # G10 review: the table / cases CSV columns are the trace names with their unit (one name each).
+        member = reports.result_rows(batch(self.wall, p=300.0, m=1000.0, v=400.0))[0]
+        for variable in ("As required across sliding plane", "As,dev across sliding plane"):
+            entry = trace(result, variable)
+            self.assertEqual(entry.unit, "mm2")
+            self.assertIn(f"{variable} ({entry.unit})", member)
         self.assertFalse(any(t.variable in ("Vr (simplified)", "Vr (general)", "Av,min") for t in result.trace))
         self.assertIn("Vr,max governs: Vm + Vs = 716.89 kN > Vr,max = 499.52 kN (10.10.2.1; 10.10.2.2).",
                       check(result, "ip.diagonal_shear").detail)
@@ -185,8 +191,8 @@ class TraceRowsUI4(unittest.TestCase):
         self.assertTrue(general.equation.endswith("; selected"))
         self.assertEqual((trace(result, "Av,min").value, trace(result, "Av,min").clause), ("66.50", "11.10.2.7"))
         self.assertEqual((trace(result, "Av required").value, trace(result, "Av required").clause), ("95.21", "11.10.2.3"))
-        self.assertEqual(trace(result, "As required (sliding)").value, "506.82")
-        self.assertIn("no phi_m, register I-4", trace(result, "As required (sliding)").equation)
+        self.assertEqual(trace(result, "As required across sliding plane").value, "506.82")
+        self.assertIn("no phi_m, register I-4", trace(result, "As required across sliding plane").equation)
         self.assertNotIn("Vr,max governs", check(result, "ip.diagonal_shear").detail)
 
     def test_vm_plus_vs_governs_without_horizontal_steel(self):
@@ -215,7 +221,7 @@ class TraceRowsUI4(unittest.TestCase):
                                 dead_load_compression=184.319, pd_basis="test case Pd")
         result = engine.calculate_wall(wall)
         self.assertIsNone(result.sliding.required_dowel_area)
-        row = trace(result, "As required (sliding)")
+        row = trace(result, "As required across sliding plane")
         self.assertEqual((row.value, row.clause), ("-", "7.10.5.1"))
         self.assertIn("not applicable", row.equation)
         self.assertFalse(any(t.variable == "Av required" for t in result.trace))

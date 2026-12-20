@@ -810,7 +810,7 @@ def render_batch(wall: engine.WallInput) -> None:
                            "Pr,max (kN)", "Tr,max (kN)", "Mr(Pf) (kN-m)", "Vr diagonal (kN)", "Vr,max (kN)",
                            "Diagonal Vr governed by", "vm (MPa)", "S304:24 simplified Vr (kN)", "S304:24 general Vr (kN)",
                            "Av,min (mm2)", "Required horizontal Av (mm2)", "Vr without horizontal steel (kN)",
-                           "Vr sliding (kN)", "Required dowel area (mm2)", "Developed steel across sliding plane (mm2)",
+                           "Vr sliding (kN)", "As required across sliding plane (mm2)", "As,dev across sliding plane (mm2)",
                            "Computed Auc (mm2)",
                            "Vr stack joint (kN)", "Axial compression utilization", "Axial tension utilization",
                            "P-M utilization", "Diagonal shear utilization", "Sliding utilization", "Stack-joint shear utilization",

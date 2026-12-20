@@ -133,8 +133,9 @@ def result_rows(batch: BatchResult) -> list[dict[str, object]]:
                "Required horizontal Av (mm2)": result.shear.required_horizontal_area if result else None,
                "Vr without horizontal steel (kN)": result.shear.resistance_without_horizontal_steel if result else None,
                "Vr sliding (kN)": result.sliding.resistance if result else None,
-               "Required dowel area (mm2)": result.sliding.required_dowel_area if result else None,
-               "Developed steel across sliding plane (mm2)": result.sliding.developed_vertical_area if result else None,
+               # G10 review: the trace rows carry the same names (unit in its own column).
+               "As required across sliding plane (mm2)": result.sliding.required_dowel_area if result else None,
+               "As,dev across sliding plane (mm2)": result.sliding.developed_vertical_area if result else None,
                "Computed Auc (mm2)": result.sliding.computed_uncracked_area if result else None,
                "Vr stack joint (kN)": result.shear.stack_vertical_resistance if result else None,
                "Flexural method at Pf": result.curve_method if result else None,

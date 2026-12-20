@@ -990,13 +990,6 @@ def resolved_face_shell_thickness(wall: WallInput) -> float:
     return _section_tf(wall)[0]
 
 
-def _bedded_tf(wall: WallInput) -> float:
-    """Mortar-bedded face shell: declared, else the reference value (the clear-cell bound only)."""
-    if wall.face_shell_thickness is not None:
-        return wall.face_shell_thickness
-    return _reference_face_shell("mortar_bedded", wall.thickness)
-
-
 def _reference_bedded_tf(wall: WallInput) -> float | None:
     if wall.face_shell_thickness is not None:
         return wall.face_shell_thickness
@@ -5580,12 +5573,12 @@ def calculate_wall(wall: WallInput) -> WallResult:
             dowel_text += "; 0 when the shear-bond route alone resists Vf"
     at = next(i for i, row in enumerate(trace) if row.variable == "Vr,slide") + 1
     trace[at:at] = [
-        TraceEntry("As,dev (sliding)", f"{sliding.developed_vertical_area:.1f}", "mm2",
+        TraceEntry("As,dev across sliding plane", f"{sliding.developed_vertical_area:.1f}", "mm2",
                    ("developed vertical bars crossing the plane" if reinforced else
                     "base dowels of an unreinforced wall counted at the support joint (B3)")
                    + "; S304-14 counts fully developed bars only, S304:24 x kdev (register I-13)",
                    _sliding_clause(wall)),
-        TraceEntry("As required (sliding)", _fmt(sliding.required_dowel_area, 2), "mm2", dowel_text,
+        TraceEntry("As required across sliding plane", _fmt(sliding.required_dowel_area, 2), "mm2", dowel_text,
                    _sliding_clause(wall)),
     ]
     if detailing.vertical_compression_development is not None:
