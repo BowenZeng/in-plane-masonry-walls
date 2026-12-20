@@ -273,6 +273,20 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(batch.results[0].additional_status, "OUTSTANDING")
         self.assertIsNone(batch.results[0].result.stability.combined_utilization)
 
+    def test_interaction_screen_limit_is_one(self):
+        """G13 (mutant G12-03): the linear screen (10.9.3 form; textbook Eq. 7.12) passes only at a sum <= 1.0.
+        P 300 / M 300 / V 20 kN, S304-14: P-M utilization 300 / 1353.0735 = 0.221717 (as below). Linked OOP
+        utilization 0.78: 0.221717 + 0.78 = 1.001717 > 1, BLOCKED; 0.77: 0.991717 <= 1, PASS."""
+        case = replace(self.case, actions=lc.Action(300, 300, 20))
+        for oop, expected in ((0.78, "BLOCKED"), (0.77, "PASS")):
+            with self.subTest(oop=oop):
+                supplement = lc.review_supplement(self.wall, case, lc.CaseSupplement(oop={
+                    "S304-14": lc.LinkedOOP(oop, True), "S304:24": lc.LinkedOOP(.10, True)}))
+                s14 = lc.check_load_cases(self.wall, [case], {"C1": supplement}).results[0].result
+                self.assertAlmostEqual(s14.stability.combined_utilization, 300 / 1353.0735 + oop, places=6)
+                screen = next(c for c in s14.checks if c.check_id == "ip.conservative_major_minor_interaction_screen")
+                self.assertEqual(reports.check_status(screen), expected)
+
     def test_oop_items_are_code_limits_with_their_own_column(self):
         """G12 (BXV-1; register I-38): the 10.8 / 11.8 items (S304-14 PDF p79, S304:24 PDF p94) reach the
         blocked-code-limit list, which keeps the banner from reading green, and the case row's own column.
@@ -354,6 +368,17 @@ class BatchTests(unittest.TestCase):
         changed_wall = replace(wall, length=5100)
         stale = lc.check_load_cases(changed_wall, cases, {"C1": supplement}).results[0]
         self.assertEqual(stale.resistance_status, "INCOMPLETE")
+        # G13 (mutant LC-37): nothing of a stale supplement reaches the engine. Between courses a stale Auc
+        # entry withholds the result (above); at the support joint the case is calculated, and the engine input
+        # carries no Auc entry, no confirmation and no linked OOP result of the stale supplement.
+        support = lc.review_supplement(self.wall, self.case, lc.CaseSupplement(
+            uncracked_area_fraction=.10, uncracked_area_confirmed=True, oop={"S304-14": lc.LinkedOOP(.1, True)}))
+        moved = replace(self.case, actions=lc.Action(201, 50, 20))
+        stale_support = lc.check_load_cases(self.wall, [moved], {"C1": support}).results[0]
+        self.assertEqual(stale_support.supplement_status, "STALE")
+        self.assertIsNone(stale_support.result.wall.uncracked_area_fraction)
+        self.assertFalse(stale_support.result.wall.uncracked_area_confirmed)
+        self.assertFalse(stale_support.result.wall.oop_check_provided)
         renewed = lc.review_supplement(changed_wall, self.case, supplement)
         self.assertIsNotNone(lc.check_load_cases(changed_wall, [self.case], {"C1": renewed}).results[0].result)
 

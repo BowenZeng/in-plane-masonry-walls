@@ -524,6 +524,25 @@ class ColumnSizedMembers(unittest.TestCase):
             self.assertIn("checked as a grouted-solid wall element", check.detail)
 
 
+class InfillShearWallRole(unittest.TestCase):
+    """G13 (mutant G9-04): infill shear walls (S304-14 10.12 and 7.13, PDF p82 / p59; S304:24 11.12 and 8.13)
+    are designed with Pd = 0 in shear, the diagonal strut and the frame anchorage, none of which the app
+    implements (register I-30). An infill role is UNSUPPORTED, a missing role INCOMPLETE, the two other
+    shear-wall roles pass."""
+
+    def test_roles(self):
+        expected = {"infill_shear_wall": "UNSUPPORTED", None: "INCOMPLETE",
+                    "loadbearing_shear_wall": "PASS", "non_loadbearing_shear_wall": "PASS"}
+        for edition, clause in (("S304-14", "10.12; 7.13"), ("S304:24", "11.12; 8.13")):
+            for role, word in expected.items():
+                with self.subTest(edition=edition, role=role):
+                    result = calculate_wall(WallInput(edition=edition, wall_role=role))
+                    self.assertEqual(status(result, "ip.infill_shear_wall_role"), word)
+                    self.assertEqual(check_by_id(result, "ip.infill_shear_wall_role").clause, clause)
+                    self.assertEqual(check_by_id(result, "ip.infill_shear_wall_role").level,
+                                     "pass" if word == "PASS" else "blocked")
+
+
 class ConstructionConfirmations(unittest.TestCase):
     """A11, ERV-4: 7.1.4 (S304-14 p49), 10.1.3 (p72), 12.5.2.2 (p104), 12.2.5 (p98) -> 12.1.4 (p97) /
     8.1.4 (S304:24 p56), 11.1.3 (p87), 13.5.2.2 (p121), 13.2.5 -> 13.1.4 (p114)."""

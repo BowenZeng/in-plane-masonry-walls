@@ -637,6 +637,9 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
                         self.assertNoCheck(result, check_id)
                     info = check(result, "Horizontal reinforcement in unreinforced wall")
                     self.assertEqual(status(result, "ip.horizontal_reinforcement_in_unreinforced_wall"), "INFO")
+                    # G13 (mutant B2-01): the item is information that passes. A blocked level would make every
+                    # batch case with it OUTSTANDING (load_combinations counts each item not at "pass").
+                    self.assertEqual(info.level, "pass")
                     self.assertEqual(info.clause, note)
                     self.assertIn("800 mm", info.detail)
                     # 3.65 mm wire within 3.0 to min(5, 10/2) = 5 mm (12.1.4 / 13.1.4).

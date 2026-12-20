@@ -135,10 +135,14 @@ python -m unittest discover -s tests -v
 python verify_in_plane.py
 python verify_independent.py
 python verify_biaxial_independent.py
+python verification/compare_cleanroom.py
+python verification/mutation_test.py
 python -m py_compile in_plane_engine.py load_combinations.py batch_reporting.py batch_ui.py streamlit_app.py
 ```
 
 The 42-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures. A separate solver checks 1,152 material, geometry, loading, flexural, and shear combinations independently of the production helpers. The regression suite includes real Streamlit input transitions and chart checks. `verify_biaxial_independent.py` checks the biaxial library solver against an independent fiber-grid reference, closed-form uniaxial blocks, clause anchors and the refusal rules (about 3 minutes); a fast subset runs in the unit tests.
+
+`verification/compare_cleanroom.py` compares the engine with a clean-room calculator written from the two standards without the engine (`verification/cleanroom.py`), on about 3,100 walls in both editions; where the engine follows a different reading, the exception (X1-X8) names the clause and page. `tests/test_cleanroom_crosscheck.py` runs it with the unit tests (set `IPW_SKIP_CROSSCHECK=1` to skip it). `verification/mutation_test.py` applies 411 deliberate errors one at a time (misread clause values, dropped rules, mis-wired inputs in the engine, the load, report and biaxial modules and the two UI files) to a copy of the folder and reports any that the tests and verify scripts do not catch (about 1.5 hours on 16 cores; `--only` runs a subset, `--check` only checks the patterns).
 
 The folder is also a Python package (`__init__.py` exports `WallInput`, `WallResult` and `calculate_wall`). Inside a package the calculation modules (`in_plane_engine`, `nbc_load_sets`, `load_combinations`, `batch_reporting`, `biaxial_section`, `acceptance_records`) import their siblings relatively (`tests/test_package_import.py`); `batch_ui.py` and `streamlit_app.py` use absolute imports and run only as scripts.
 

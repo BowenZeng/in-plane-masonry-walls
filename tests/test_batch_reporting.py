@@ -313,5 +313,52 @@ class CodeLimitsT2(unittest.TestCase):
         self.assertEqual(check.demand, 100.0)
 
 
+class CheckStatusMapping(unittest.TestCase):
+    """G13 (mutants BR-01 to BR-04): batch_reporting.check_status, the one mapping the exports and the UI use
+    (G10, UI M-7). The engine sets an unresolved tag only on numeric items today, so the review branch is pinned
+    on a synthetic item: a review item stays BLOCKED until confirmed, whatever its tag."""
+
+    def test_each_branch(self):
+        def item(level, kind="numeric", category="additional", unresolved=""):
+            return engine.Check(level, "t", "d", "c", category=category, kind=kind, unresolved=unresolved)
+
+        cases = [
+            (item("pass", kind="info"), "INFO"),
+            (item("blocked", kind="info"), "INFO"),
+            (item("pass"), "PASS"),
+            (item("pass", kind="review"), "PASS"),
+            (item("blocked", unresolved="incomplete"), "INCOMPLETE"),
+            (item("blocked", unresolved="unsupported"), "UNSUPPORTED"),
+            (item("blocked", category="resistance"), "FAIL"),
+            (item("blocked"), "BLOCKED"),
+            (item("blocked", kind="review"), "BLOCKED"),
+            (item("blocked", kind="review", unresolved="incomplete"), "BLOCKED"),
+            (item("blocked", kind="review", unresolved="unsupported"), "BLOCKED"),
+            (item("blocked", kind="diagnostic"), "BLOCKED"),
+        ]
+        for check, expected in cases:
+            with self.subTest(level=check.level, kind=check.kind, category=check.category,
+                              unresolved=check.unresolved):
+                self.assertEqual(reports.check_status(check), expected)
+
+    def test_oop_interaction_status_order(self):
+        """G13 (mutant BRX-03): the 10.8 / 11.8 column (G12, BXV-1) reads BLOCKED before INCOMPLETE. The engine
+        never gives both today (the stability and screen items exist only with a linked OOP result, which
+        passes the 'supplied' item), so the order is pinned on synthetic items."""
+        supplied, stability, screen = reports.OOP_INTERACTION_CHECK_IDS
+
+        def result(*checks):
+            return type("Result", (), {"checks": checks})()
+
+        incomplete = engine.Check("blocked", "t", "d", "c", check_id=supplied, unresolved="incomplete")
+        blocked = engine.Check("blocked", "t", "d", "c", check_id=screen)
+        passed = engine.Check("pass", "t", "d", "c", check_id=stability)
+        self.assertEqual(reports.interaction_status(result(incomplete, blocked)), "BLOCKED")
+        self.assertEqual(reports.interaction_status(result(blocked, incomplete)), "BLOCKED")
+        self.assertEqual(reports.interaction_status(result(incomplete, passed)), "INCOMPLETE")
+        self.assertEqual(reports.interaction_status(result(passed)), "PASS")
+        self.assertEqual(reports.interaction_status(result()), "Not evaluated")
+
+
 if __name__ == "__main__":
     unittest.main()

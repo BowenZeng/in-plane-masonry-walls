@@ -148,6 +148,44 @@ class SlidingUnderNetTensionND2(unittest.TestCase):
         self.assertAlmostEqual(s14.shear.masonry_resistance, 329.685, places=3)
         self.assertIn("C = max(0, min(Pd, Pf) + phi_s As,dev fy)", s14.sliding.method)
 
+    def test_c_is_never_below_zero(self):
+        """G13 (mutant PD-03): C = max(0, Pd + phi_s As,dev fy). One developed bar (developed_vertical_bar_count 1):
+        C = max(0, min(69.8, -108.8) + 0.85 x 200 x 400 / 1000) = max(0, -108.8 + 68.0) = max(0, -40.8) = 0, so
+        Vr = 0 in both editions (not 0.42 x -40.8 = -17.136 kN or 0.7 x -40.8 = -28.56 kN). Required dowel area:
+        S304-14 (100 000 / (0.6 x 0.7) + 108 800) / (0.85 x 400) = 346 895.2 / 340 = 1020.280 mm2; S304:24
+        (100 000 / 0.7 + 108 800) / 340 = 251 657.1 / 340 = 740.168 mm2."""
+        for edition, required in (("S304-14", 1020.280112), ("S304:24", 740.168067)):
+            with self.subTest(edition=edition):
+                result = engine.calculate_wall(replace(self.wall, edition=edition, developed_vertical_bar_count=1))
+                self.assertAlmostEqual(result.sliding.developed_vertical_area, 200.0, places=9)
+                self.assertEqual(result.sliding.reinforced_route, 0.0)
+                self.assertEqual(result.sliding.resistance, 0.0)
+                self.assertAlmostEqual(result.sliding.required_dowel_area, required, places=5)
+
+    def test_bond_route_takes_no_tensile_pd(self):
+        """G13 (mutant PD-04): between courses the friction term of the bond route is mu max(0, Pd) (S304-14
+        7.10.5.1, PDF p57, through 10.10.5 Note 1; S304:24 8.10.5, PDF p64, through 11.10.5 Note 1). Pf +50 kN
+        with a tensile case Pd -30 kN (uplift above the counteracting dead load, live load in Pf): Pd used =
+        min(-30, 50) = -30 kN, so the friction term is 0. Entered and confirmed Auc/Ae = 0.5: Auc = 0.5 x 190 x
+        6000 = 570 000 mm2.
+        S304-14: bond = 0.16 x 0.6 x sqrt(7.5) x 570 000 = 149.857 kN (not 149.857 - 0.42 x 30 = 137.257);
+        reinforced route 0.6 x 0.7 x (-30 + 272) = 101.64 kN; Vr = 149.857 kN.
+        S304:24: bond = 0.16 x 0.6 x sqrt(9.0) x 570 000 = 164.160 kN (not 164.16 - 0.7 x 30 = 143.16);
+        reinforced route 0.7 x 242 = 169.40 kN governs."""
+        wall = replace(self.wall, factored_axial=50.0, dead_load_compression=-30.0,
+                       sliding_plane="Between masonry courses", uncracked_area_fraction=0.5,
+                       uncracked_area_confirmed=True)
+        for edition, fm, reinforced, governing in (("S304-14", 7.5, 101.64, None), ("S304:24", 9.0, 169.4, 169.4)):
+            with self.subTest(edition=edition):
+                result = engine.calculate_wall(replace(wall, edition=edition))
+                bond = 0.16 * 0.6 * math.sqrt(fm) * 570_000.0 / 1000.0
+                self.assertAlmostEqual(result.pd_used, -30.0, places=9)
+                self.assertAlmostEqual(result.sliding.uncracked_area, 570_000.0, places=6)
+                self.assertAlmostEqual(result.sliding.bond_route, bond, places=9)
+                self.assertAlmostEqual(result.sliding.reinforced_route, reinforced, places=9)
+                self.assertAlmostEqual(result.sliding.resistance, governing or bond, places=9)
+        self.assertAlmostEqual(0.16 * 0.6 * math.sqrt(7.5) * 570.0, 149.857, places=3)
+
     def test_s304_24_partially_grouted_beta_uses_pf(self):
         # 11.10.2.6.1: beta = 0.16 (2 - 0.625) + 0.25 max(0, min(69.8, -108.8)) / (sqrt(f'm) t dv) = 0.22.
         result = engine.calculate_wall(replace(self.wall, edition="S304:24",

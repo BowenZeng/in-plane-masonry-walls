@@ -11,8 +11,8 @@ Ported from the audit branch (port group G13). X5 and X2 are restated for PR #1'
 11.10.2.6.3 e) on the cracked section, map item B4) and X8 (squat reduced-arm moment below zero reported
 as no Mr, register I-10) are new.
 
-verification/mutation_test.py sets IPW_SKIP_CROSSCHECK=1 for its fast first pass and runs this file
-on its own afterwards for the mutants that survive the other tests.
+verification/mutation_test.py runs this file as its own stage, after the unit, verify and UI stages, for
+the mutants those stages miss. IPW_SKIP_CROSSCHECK=1 skips it in a plain `unittest discover` run.
 """
 
 import os

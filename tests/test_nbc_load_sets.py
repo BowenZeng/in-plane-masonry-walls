@@ -163,6 +163,15 @@ class TableRows(unittest.TestCase):
                                           soil_resisting=resisting)
                         self.assert_rows(vectors(nbc.uls_set(cond)), expected)
 
+    def test_soil_factor_reduction_only_beyond_1_2_m(self):
+        # G13 (mutant NB-07). 4.1.3.2.(8): soil takes 1.5 in place of 1.25; for a depth hs above 1.2 m the 1.5
+        # may be reduced to 1 + 0.6/hs, not below 1.25. Below 1.2 m the expression exceeds 1.5 (hs 1.1 m:
+        # 1 + 0.6/1.1 = 1.545), which is not a reduction, so 1.5 holds: 0.5 -> 1.5, 1.1 -> 1.5, 1.2 -> 1.5,
+        # 1.5 -> 1 + 0.4 = 1.4, 2.4 -> 1 + 0.25 = 1.25, 4.0 -> max(1.25, 1.15) = 1.25; no depth -> 1.5.
+        for depth, expected in ((None, 1.5), (0.5, 1.5), (1.1, 1.5), (1.2, 1.5), (1.5, 1.4), (2.4, 1.25), (4.0, 1.25)):
+            with self.subTest(depth=depth):
+                self.assertAlmostEqual(nbc.soil_factor(depth), expected, places=12)
+
     def test_lateral_earth_pressure_only_in_cases_2_to_4_and_never_reversed(self):
         # 4.1.3.2.(4): H at 1.5; not in case 1 (1.4D) or case 5 (1.0D + 1.0E); W rows reverse W only.
         rows = nbc.uls_set(conditions())
