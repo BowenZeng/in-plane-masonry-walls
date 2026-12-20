@@ -3730,14 +3730,18 @@ def _checks(
                 group_width = _bond_beam_group(wall)[1]
                 if group_width is not None:
                     # ERV-2: two or more bars side by side across the bond beam
-                    # must fit inside the least clear cell dimension.
+                    # must fit inside the least clear cell dimension, at the
+                    # clear spacing used for dcs. G6 review: cites the clauses,
+                    # 12.1.1(c) / 13.1.1 c) (detailing for the geometry and
+                    # clearance of reinforced cells) and 12.4.2.3 / 13.4.2.3
+                    # (dcs), not "Reinforcement layout".
                     add(
                         group_width <= wall.least_clear_cell_dimension + 1.0e-8,
                         "Bond-beam bar group fit in the cell",
                         f"{wall.bars_per_bond_beam} bars per bond beam at {wall.bond_beam_bar_clear_spacing:g} mm clear: "
                         f"group width (n - 1)(clear spacing + db) + db = {group_width:.1f} mm; least clear cell = "
                         f"{wall.least_clear_cell_dimension:.1f} mm. A group that does not fit is not credited.",
-                        "Reinforcement layout",
+                        _edition_clause(wall, "12.1.1(c); 12.4.2.3", "13.1.1 c); 13.4.2.3"),
                         check_id="ip.bond_beam_bar_group_fit",
                         kind="numeric",
                         demand=group_width,

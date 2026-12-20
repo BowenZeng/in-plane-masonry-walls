@@ -261,6 +261,9 @@ class BondBeamBarGroup(unittest.TestCase):
         for edition in EDITIONS:
             result = calculate_wall(self.wall(edition, 70, factored_shear=250.0))
             self.assertEqual(status(result, "ip.bond_beam_bar_group_fit"), "BLOCKED")
+            # G6 review: the clauses, not "Reinforcement layout".
+            self.assertEqual(check_by_id(result, "ip.bond_beam_bar_group_fit").clause,
+                             "12.1.1(c); 12.4.2.3" if edition == "S304-14" else "13.1.1 c); 13.4.2.3")
             self.assertAlmostEqual(check_by_id(result, "ip.bond_beam_bar_group_fit").demand, 102.0, places=6)
             self.assertIsNone(result.detailing.horizontal_development_required)
             self.assertEqual(result.shear.steel_resistance, 0.0)
@@ -542,6 +545,27 @@ class JointWireClassBLap(unittest.TestCase):
             self.assertEqual(short.shear.steel_resistance, 0.0)
             ok = calculate_wall(wire(edition, provided_wire_lap=408.0, **values))
             self.assertEqual(status(ok, "ip.joint_reinforcement_class_b_lap"), "PASS")
+
+    def test_thin_face_shell_sets_dcs_above_the_floor(self):
+        # G6 review: pins dcs = min(tf/2, 2(t - tf)/3) (S304-14 12.4.2.3 PDF p99; S304:24 13.4.2.3 PDF p115).
+        # Type N mortar, declared in-mortar f'gr 5 MPa, 5.0 mm deformed wire (Ab = pi x 25 / 4 = 19.635 mm2),
+        # fy 485, declared tf = 22 mm (< 5 db = 25): dcs = min(22/2 = 11, 2 x (190 - 22) / 3 = 112) = 11 mm
+        # < 2.5 db = 12.5. Equation 1.15 x 0.8 x 485 x 19.635 / (11 x 2.23607) = 8761.12 / 24.5967 = 356.19 mm;
+        # clear cover 11 - 2.5 = 8.5 >= db and clear spacing 168 - 5 = 163 >= 2 db: table 0.45 x 0.8 x 485 x 5 /
+        # 2.23607 = 390.42 (S304-14, equation governs) / 0.4 x ... = 776 / 2.23607 = 347.04 (S304:24, table
+        # governs). ld: S304-14 356.19 mm, lap 1.3 x 356.19 = 463.05 mm; S304:24 347.04 mm, lap 451.15 mm.
+        # The 2.5 db cap in place of tf/2, or the no-face-shell route, gives 8761.12 / 27.951 = 313.45 mm in
+        # both editions (lap 407.48), so either change fails here.
+        values = dict(mortar_type="Type N", joint_reinforcement_fgr=5.0, joint_wire_diameter=5.0,
+                      horizontal_reinforcement_area=40.0, face_shell_thickness=22.0, **self.REQUIRED)
+        for edition, ld, lap in (("S304-14", 356.190, 463.047), ("S304:24", 347.038, 451.149)):
+            result = calculate_wall(wire(edition, provided_wire_lap=470.0, **values))
+            self.assertAlmostEqual(result.detailing.joint_wire_development, ld, places=3)
+            self.assertAlmostEqual(result.detailing.joint_wire_lap_required, lap, places=3)
+            self.assertIn("dcs = 11.00 mm", result.detailing.horizontal_development_basis)
+            self.assertIn("with tf = 22 mm (declared mortar-bedded face shell)",
+                          result.detailing.horizontal_development_basis)
+            self.assertEqual(status(result, "ip.joint_reinforcement_class_b_lap"), "PASS")
 
     def test_short_or_missing_lap_blocks_required_wire_and_removes_credit(self):
         for edition in EDITIONS:
