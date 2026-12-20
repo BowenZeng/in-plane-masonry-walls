@@ -192,6 +192,9 @@ def main() -> None:
         references = engine.UNIT_FACE_SHELL_REFERENCE
         uses_face_shell = wall_type == PARTIAL_GROUT or (
             wall_type == URM and unreinforced_condition == engine.URM_HOLLOW)
+        # G6 (A10; R4 port plan): the joint-wire dcs sits on the mortar-bedded face shells in both editions,
+        # so that input is editable whenever joint reinforcement is selected (keyed selectbox further down).
+        wire_on_face_shells = st.session_state.get("horizontal_reinforcement_type") == "Joint reinforcement"
         face_shell_limit = float(thickness / 2.0 - 0.1)
         # 7.4 / WP-unit: keyed face-shell inputs; an untouched reference value
         # follows the unit thickness, an entered value is kept and clamped once.
@@ -205,8 +208,9 @@ def main() -> None:
             max_value=face_shell_limit,
             step=0.1,
             key="face_shell_thickness",
-            disabled=not uses_face_shell,
-            help="S304-14 effective area and the clear-cell bound. Prefilled from the comparison workbook "
+            disabled=not (uses_face_shell or wire_on_face_shells),
+            help="S304-14 effective area, the clear-cell bound and the joint-wire dcs min(tf/2, 2(t - tf)/3) "
+                 "(both editions). Prefilled from the comparison workbook "
                  "(CSA A165.1 not supplied; unverified): confirm against the selected unit.",
         )
         keyed_seed("minimum_face_shell_thickness", None, follow=False)
@@ -320,6 +324,7 @@ def main() -> None:
         horizontal_type = st.selectbox(
             "Horizontal reinforcement type",
             ["None", "Bond beam bars", "Joint reinforcement"],
+            key="horizontal_reinforcement_type",
             help="Unreinforced walls: in running bond this steel is not relied upon and Clause 7 / 8 sets no limit for "
                  "it (S304-14 7.1.1 Note / S304:24 8.1.1 Note); in stack pattern it ties the head joints and must be "
                  "continuous and developed at no more than 800 mm (bond beams) or 400 mm (wire) (7.10.4 / 8.10.4). "

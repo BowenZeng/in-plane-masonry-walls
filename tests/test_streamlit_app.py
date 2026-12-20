@@ -676,16 +676,21 @@ class StreamlitRegressionTests(unittest.TestCase):
         """
         deformed_label, lap_label = "Joint wire is deformed (knurled)", "Joint-wire splice lap (mm)"
         self.set_cases([case_row("C")])
+        face_label = "Mortar-bedded face-shell thickness tf (mm) - reference value, confirm"
         self.assertTrue(control(self.app, "checkbox", deformed_label).disabled)
         self.assertTrue(control(self.app, "number_input", lap_label).disabled)
+        self.assertTrue(control(self.app, "number_input", face_label).disabled)  # fully grouted wall
         self.set_input("selectbox", "Horizontal reinforcement type", "Joint reinforcement")
         self.assertFalse(control(self.app, "number_input", lap_label).disabled)
+        # R4 port plan: the wire dcs uses the face shell, so the input is editable with joint wire.
+        self.assertFalse(control(self.app, "number_input", face_label).disabled)
         self.set_input("number_input", "Area Av at each level (mm2)", 50.0)
         self.set_input("number_input", "Vertical spacing s (mm)", 400.0)
         self.set_input("checkbox", "Horizontal reinforcement continuous along wall and at top", True)
         rows = lambda: table(self.app, "variable", "value", "equation").set_index("variable")
         self.assertEqual(float(rows().loc["Vs", "value"]), 0.0)  # lap not entered
         self.assertAlmostEqual(float(rows().loc["joint-wire lap", "value"]), 390.0, places=6)
+        self.assertIn("tf = 36.2 mm", rows().loc["horizontal ld", "equation"])
         self.set_input("checkbox", deformed_label, False)
         self.assertAlmostEqual(float(rows().loc["horizontal ld", "value"]), 600.0, places=6)
         self.assertAlmostEqual(float(rows().loc["joint-wire lap", "value"]), 780.0, places=6)
