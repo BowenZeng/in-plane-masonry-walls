@@ -137,9 +137,13 @@ INTERPRETATIONS = {
                      "enters the 0.25 Pd term of Vm and the S304:24 partially grouted beta (G11, L-2, ND-2; PR #1 used "
                      "Pd_case and never Pf). Pd_case subtracts the factored uplift of every load (N_lat and N_up, ND-M1)",
                      "C + P", "none", "F-003, F-192, L-2, ND-2, ND-M1"),
-    "I-4": _register("S304:24 shear-friction resistances without phi_m as printed (April 2024)",
-                     "printed form (11.10.5.1 p.91; 8.10.5 p.58)", "P",
-                     "none; the detail names the printed basis", "F-056"),
+    "I-4": _register("S304:24 shear-friction resistances without phi_m as printed (April 2024, incl. June 2025 "
+                     "errata)",
+                     "printed form, read again on the current print (G14, ER-12, UI-5, ND-M6): 8.10.4 Vr = mu Ch and "
+                     "8.10.5 mu Pd / mu C (PDF p64, printed p58), 11.10.4 Vr = mu Ch and 11.10.5.1 Vr = mu C (PDF "
+                     "p98, printed p92), none with phi_m and none with a change mark; PR #1 cited printed page 91 "
+                     "of the first print", "P",
+                     "none; the detail names the printed basis", "F-056, ER-12, UI-5, ND-M6"),
     "I-5": _register("S304:24 8.10.2.3 vm: the first April 2024 print omits sqrt(f'm)",
                      "errata applied: the current print (April 2024, incl. June 2025 errata; PDF p63, printed p57, "
                      "change mark) gives vm = 0.16(2 - Mf/(Vf dv)) sqrt(f'm), the only S304:24 route; "
@@ -149,8 +153,14 @@ INTERPRETATIONS = {
     "I-6": _register("Bar exactly at mid-length in the eps_x area",
                      "include, tolerance 1e-6 lw (TENSION_HALF_BOUNDARY_BAR)", "P",
                      "none; one convention for every geometry", "F-057, R07"),
-    "I-7": _register("eps_x doubling under net tension",
-                     "only when Mf <= |Pf| e_t (compression face cracked)", "P", "none", "F-065"),
+    "I-7": _register("eps_x doubling under net tension (S304:24 11.10.2.6.3 e), PDF p97; general method for any "
+                     "net tension, 11.10.2.4, PDF p96)",
+                     "only when Mf <= |Pf| e_t (compression face cracked), on the cracked section with no masonry "
+                     "tension: e_t = sum x (x - lw/2) / sum x over the bars, x from the compression face; the "
+                     "clause gives the condition but no formula; the audit build read the gross section "
+                     "(Pf/Ae + Mf/S < 0); the port keeps this reading (map B4, G5) and the clean-room comparison "
+                     "names it as exception X7 (G13)", "P",
+                     "none; the 'eps_x doubled' trace row states the test", "F-065, B4"),
     "I-8": _register("S304-14 dv for walls without distributed flexural reinforcement",
                      "declared flexural_reinforcement_distributed; true -> 0.8 lw (10.10.2.1, PDF p80); false -> "
                      "max(0.9 d, 0.72 lw) (2.3 dv, PDF p30), d to the centroid of the bars in the tension half "
@@ -316,6 +326,22 @@ INTERPRETATIONS = {
                       "uniaxial_ip None for such a wall (G12, BX-1; PR #1 returned status 'ok'); an acceptance "
                       "dictionary cannot activate the general model",
                       "F-077, BX-1"),
+    # G14 (G8 open point): the method behind the computed Auc of G8 gets its own entry.
+    "I-41": _register("Uncracked shear-bond area Auc between courses: the standard defines it (S304-14 7.10.5.1, "
+                      "PDF p57; S304:24 3.2, PDF p34, with 8.10.5, PDF p64) but gives no method",
+                      "G8 (A6; reverses PR #1 policy F-045, no bond credit unless entered): computed from the "
+                      "in-plane state at Pf and Mf (_computed_uncracked_area). Unreinforced, uncracked (tension <= "
+                      "phi_m ft, 7.2.4 / 8.2.4) and not declared cracked: Auc = Ae; cracked: compressed length "
+                      "3(lw/2 - e), e = Mf/Pf, 0 to lw, times the effective thickness (textbook Example 7.11, PDF "
+                      "p97: lw/2 at e = lw/3). Reinforced (10.10.5 Note 1 / 11.10.5 Note 1): Ae within the "
+                      "neutral-axis depth c of the strain-compatible section at Pf, the state at Mr(Pf), a lower "
+                      "bound where Mf < Mr(Pf). Net axial tension and a flashing at the joint give 0. Out-of-plane "
+                      "cracking is not included (R3, OP3). An entered Auc/Ae at or below the computed value is used "
+                      "as entered; a larger one only when the designer confirms it (ER-11, ND-M4)", "P",
+                      "ip.uncracked_area_above_computed BLOCKED while a larger entry is not confirmed (the computed "
+                      "value is used); ip.sliding_auc_out_of_plane INCOMPLETE when the bond route is needed and the "
+                      "case's linked OOP record shows out-of-plane action",
+                      "F-045, A6, R3, OP3, ER-11, ND-M4"),
 }
 
 BAR_PROPERTIES = {
@@ -1766,7 +1792,7 @@ def _urm_dowel_ld(wall: WallInput) -> DevelopmentLength:
     if wall.edition == "S304:24":
         dcs = wall.thickness / 2.0
         cover = dcs - diameter / 2.0
-        text = ("S304:24 3.1: outside masonry surface, t/2 for a dowel centred in the wall; unreinforced-wall base "
+        text = ("S304:24 3.2 dcs: outside masonry surface, t/2 for a dowel centred in the wall; unreinforced-wall base "
                 "dowels, one per grouted cell (positions not entered: end distance and 2s/3 not limiting; register I-12)")
     else:
         cell = wall.least_clear_cell_dimension
@@ -1794,7 +1820,7 @@ def _vertical_ld(wall: WallInput, section: SectionProperties) -> DevelopmentLeng
         face = min(wall.thickness / 2.0, wall.end_bar_distance)
         dcs = min(face, 2.0 * spacing / 3.0)
         cover = face - diameter / 2.0
-        text = ("S304:24 3.1: outside masonry surface, min(t/2 for the centred bar, end distance e), and 2s/3; "
+        text = ("S304:24 3.2 dcs: outside masonry surface, min(t/2 for the centred bar, end distance e), and 2s/3; "
                 "clear cover to the same surface (register I-12)")
     else:
         cell = wall.least_clear_cell_dimension
@@ -1874,7 +1900,7 @@ def _bond_beam_ld(wall: WallInput) -> DevelopmentLength | None:
         face = wall.thickness / 2.0 - offset
         dcs = min(face, 2.0 * spacing / 3.0)
         cover = face - diameter / 2.0
-        text = (f"S304:24 3.1: outside masonry surface, t/2 - {offset:g} mm for the outer bar, and 2s/3; {layout}; "
+        text = (f"S304:24 3.2 dcs: outside masonry surface, t/2 - {offset:g} mm for the outer bar, and 2s/3; {layout}; "
                 "clear cover to the same surface (register I-12)")
     else:
         cell = wall.least_clear_cell_dimension
@@ -3052,7 +3078,8 @@ def developed_dowel_area(
 # provides shear bond capacity (applied out-of-plane loads in addition to the
 # applied in-plane loads can cause cracking of the masonry wall)". The app has
 # the in-plane actions only (R3, OP3).
-AUC_IN_PLANE_ONLY = "computed from the in-plane Pf and Mf only (out-of-plane cracking not included)"
+AUC_IN_PLANE_ONLY = ("computed from the in-plane Pf and Mf only (out-of-plane cracking not included; "
+                     "register I-41)")
 
 
 def _computed_uncracked_area(wall: WallInput, section: SectionProperties) -> tuple[float, str]:
@@ -3110,16 +3137,16 @@ def _sliding_result(
     reinforced = wall.wall_type != "Unreinforced masonry"
     edition_factor = PHI_M if wall.edition == "S304-14" else 1.0
     if reinforced:
-        basis = ("Vr = mu C without phi_m, as printed in 11.10.5.1 (p.91) (register I-4)" if wall.edition == "S304:24"
+        basis = ("Vr = mu C without phi_m, as printed in 11.10.5.1 (PDF p98) (register I-4)" if wall.edition == "S304:24"
                  else "Vr = phi_m mu C (10.10.5.1)")
     elif wall.sliding_plane == "Between masonry courses":
-        basis = ("Vr = 0.16 phi_m sqrt(f'm) Auc + mu Pd, mu Pd without phi_m as printed in 8.10.5 (p.58) "
+        basis = ("Vr = 0.16 phi_m sqrt(f'm) Auc + mu Pd, mu Pd without phi_m as printed in 8.10.5 (PDF p64) "
                  "(register I-4)" if wall.edition == "S304:24"
                  else "Vr = 0.16 phi_m sqrt(f'm) Auc + phi_m mu P1 (7.10.5.1), P1 read as Pd (register I-3)")
     else:
         # ER-6: the support-joint equation of an unreinforced wall is mu C, with
         # C = Pd plus the factored yield force of developed base dowels.
-        basis = ("Vr = mu C without phi_m, as printed in 8.10.5 (p.58) (register I-4)" if wall.edition == "S304:24"
+        basis = ("Vr = mu C without phi_m, as printed in 8.10.5 (PDF p64) (register I-4)" if wall.edition == "S304:24"
                  else "Vr = phi_m mu C (7.10.5.1)")
     between_courses = wall.sliding_plane == "Between masonry courses"
     # G8 (A6, ER-11, ND-M4): Auc is computed from the in-plane section state
@@ -3846,9 +3873,11 @@ def _checks(
         resistance_text = f"Mr(Pf) = {moment_resistance:.2f} kN-m{method_text}."
     elif deep_unsupported:
         note = flexure.point.note if flexure.point is not None else ""
+        # G14 (G2 open point): only S304:24 11.2.8 has the strut-and-tie Note (PDF p88); S304-14 10.2.8 (PDF
+        # p74) has none.
         resistance_text = (f"Mr not defined: the deep-section model ({_edition_clause(wall, '10.2.8', '11.2.8')}) is "
-                           f"outside its range at this Pf ({note}); a more detailed analysis (e.g. strut-and-tie, "
-                           "11.2.8 Note) is required.")
+                           f"outside its range at this Pf ({note}); a more detailed analysis (e.g. strut-and-tie"
+                           f"{_edition_clause(wall, '', ', 11.2.8 Note')}) is required.")
     else:
         resistance_text = "no resistance is defined at this axial load."
     pm_detail = f"Mf = {wall.factored_moment:.2f} kN-m; {resistance_text}"
@@ -4870,10 +4899,10 @@ def _checks(
             )
         if wall.wall_type == "Unreinforced masonry":
             stack_basis = ("Vr = phi_m mu Ch, mu = 0.7 (7.10.4)" if wall.edition == "S304-14"
-                           else "Vr = mu Ch, mu = 1.0, without phi_m as printed in 8.10.4 (register I-4)")
+                           else "Vr = mu Ch, mu = 1.0, without phi_m as printed in 8.10.4 (PDF p64) (register I-4)")
         else:
             stack_basis = ("Vr = phi_m 0.7 Ch (10.10.4)" if wall.edition == "S304-14"
-                           else "Vr = mu Ch without phi_m, as printed in 11.10.4 (p.91) (register I-4)")
+                           else "Vr = mu Ch without phi_m, as printed in 11.10.4 (PDF p98) (register I-4)")
         add(
             wall.stack_vertical_shear is not None and wall.stack_joint_area is not None
             and wall.stack_vertical_shear <= (shear.stack_vertical_resistance or 0.0) + 1.0e-8,

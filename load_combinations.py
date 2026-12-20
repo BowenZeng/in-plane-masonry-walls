@@ -70,6 +70,9 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # case Pd subtracts the factored uplift of the other loads N_up (ND-M1); the
 # direct-row D_cnt has no default (loads M-2); the legacy set gains its
 # principal-only rows (L-1); NBC 2025 rows need ULS-specified S and W (L-4).
+# G10, G12, G13 and G14 changed no calculation rule (reporting, status words,
+# verification, texts and docs), so the string below is the final text of the
+# 2026-12 audit port (build 2026-12-20.01).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.

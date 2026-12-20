@@ -198,6 +198,12 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertIn("Standards: CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata).",
                       [c.value for c in self.app.caption])
 
+    def test_page_shows_the_build_of_the_audit_port(self):
+        """G14 (E2): the footer names the release build of the audit port; PR #1's build is gone."""
+        captions = [c.value for c in self.app.caption]
+        self.assertIn("Build 2026-12-20.01", captions)
+        self.assertNotIn("Build 2026-11-02.01", captions)
+
     def test_default_row_carries_its_dead_load(self):
         """G10 (UI M-4): the default direct row is P 300 kN. With N_lat 0 the default wall gives Pd =
         0.9 (150 + 102.98) = 227.68 kN <= Pf = 300 kN: no 'Case Pd above Pf' item. A row at P 200 kN

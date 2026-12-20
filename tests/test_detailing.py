@@ -43,7 +43,7 @@ def has_check(result, check_id):
 
 class DcsFromOutsideSurface(unittest.TestCase):
     """B6: dcs to the closest masonry surface (S304-14 2.3, PDF p30; 12.4.2.3) or the outside masonry surface
-    (S304:24 3.1, PDF p35; 13.4.2.3). PR #1 already had this (map: "already same"); the audit tests are ported
+    (S304:24 3.2, PDF p35; 13.4.2.3). PR #1 already had this (map: "already same"); the audit tests are ported
     with new hand values because PR #1 also offers the table route (P2)."""
 
     def wall(self, edition, **changes):

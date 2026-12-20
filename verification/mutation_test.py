@@ -45,6 +45,8 @@ The mutants, by id:
       added by G13: rules and wires of the PR #1 layers the lists above do not mutate, including the
       per-case and seismic inputs and the result columns that the audit's C3 / RV / UI mutants hit in
       the audit's own UI (NOT_PORTED maps those ids to the X mutant that replaces them).
+  G14-01 to G14-03
+      added by G14: the current-print page cites and the register entry of the computed Auc.
 
 NOT_PORTED lists the audit mutants with no counterpart in PR #1's code, with the reason; EQUIVALENT the
 mutants left out because no input can change a result. Also excluded as equivalent: B1 "steel_required ...
@@ -240,6 +242,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      'S304_24_URM_VM_NOTE if wall.edition == "S304:24" and not reinforced', "S304_24_URM_VM_NOTE if False"),
     ("E2-01", APP, "page names the S304:24 print without the June 2025 errata (edition naming)",
      "CSA S304:24 (April 2024, incl. June 2025 errata)", "CSA S304:24 (April 2024)"),
+    ("E2-02", APP, "build id not bumped for the audit-port release (G14)",
+     'BUILD_MARKER = "2026-12-20.01"', 'BUILD_MARKER = "2026-11-02.01"'),
     # ---- Group 3: reinforced shear and sliding --------------------------------------------------------
     ("B1-01", ENGINE, "steel required only above Vr without steel + 50 kN",
      "else wall.factored_shear > bare + 1.0e-8)", "else wall.factored_shear > bare + 50.0)"),
@@ -455,6 +459,14 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "            True,\n            \"Weak-axis slenderness and stability\","),
     ("G12-03", ENGINE, "interaction screen limit 1.0 -> 1.1 (10.9.3 / 11.9.3 linear form)",
      "            and stability.combined_utilization <= 1.0 + 1.0e-8,", "            and stability.combined_utilization <= 1.1,"),
+    # ---- G14 citations of the current S304:24 print (ER-12, UI-5, ND-M6) ----------------------------------
+    ("G14-01", ENGINE, "S304:24 stack-joint text cites the first-print page p.91 (11.10.4 is on PDF p98)",
+     "as printed in 11.10.4 (PDF p98)", "as printed in 11.10.4 (p.91)"),
+    ("G14-02", ENGINE, "strut-and-tie Note cited for S304-14 too (10.2.8 has no Note; 11.2.8 has)",
+     "_edition_clause(wall, '', ', 11.2.8 Note')", "_edition_clause(wall, ', 11.2.8 Note', ', 11.2.8 Note')"),
+    ("G14-03", ENGINE, "computed Auc row does not point at its register entry (I-41)",
+     'out-of-plane cracking not included; "\n                     "register I-41)")',
+     'out-of-plane cracking not included)"\n                     "")'),
     # ---- The audit's UI mutants (UI, RV, B5) re-aimed at PR #1's sidebar ----------------------------------
     ('UI-01', APP, 'flashing mu not passed (10.10.5 / 11.10.5 Notes)',
      'flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,',
@@ -1198,7 +1210,6 @@ EQUIVALENT = {
 # Audit mutants with no counterpart in PR #1's code (the rule or the output does not exist there).
 NOT_PORTED = {
     "A11-01": "PR #1 has one high-hazard test (_seismic_high_hazard) for 16.5.2(b) and 12.2.5: mutated as A1-10",
-    "E2-02": "the build id is set by the documentation group (G14); no test pins its value yet",
     "UI-05": "PR #1 has one flashing input; the audit's separate 'flashing joint' input does not exist",
     "UI-04": "the per-case Auc fraction lives in batch_ui's supplement editor: mutated as BUX-10",
     "UI-06": "the Seismic Category is passed by batch_ui: mutated as BUX-02",
