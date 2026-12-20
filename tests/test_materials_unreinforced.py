@@ -897,6 +897,42 @@ class UncrackedBondArea(unittest.TestCase):
                          pd_basis="test case Pd", face_shell_thickness=36.2, minimum_face_shell_thickness=36.2)
         self.assertAlmostEqual(calculate_wall(wall).sliding.uncracked_area, 74_200.0, delta=0.5)
 
+    def test_reinforced_section_without_net_tension_is_uncracked(self):
+        # G8 review: the reinforced route reaches Auc through 10.10.5 Note 1 (PDF p81) / 11.10.5 Note 1 (PDF
+        # p98), the bars not taken into account; with the masonry tension neglected as in reinforced design
+        # (S304-14 10.2.4, PDF p73; S304:24 11.2.4, PDF p87) the joint is uncracked while Mf <= (Pf/Ae) S.
+        # Fully grouted 5000 x 5000 x 190, 5-15M, bars not developed, Pf = Pd = 200 kN: Ae = 950 000 mm2,
+        # S = 190 x 5000^2 / 6 = 791.667e6 mm3, (Pf/Ae) S = 0.210526 x 791.667e6 = 166.67 kN-m.
+        # Mf = 10 kN-m (Pf/Ae = 0.211 MPa compression, Mf/S = 0.013 MPa): Auc = Ae = 950 000 mm2.
+        # S304-14 (f'm 7.5): 0.096 x sqrt(7.5) x 950 000 + 0.6 x 1.0 x 200 000 = 249 761 + 120 000 = 369 761 N.
+        # S304:24 (f'm 9): 0.096 x 3 x 950 000 + 1.0 x 200 000 = 273 600 + 200 000 = 473 600 N.
+        # Before (74fad5f to c7cd058): c at Mr(Pf) for any Mf, 152 634 / 128 540 mm2, Vr 160.13 / 237.02 kN.
+        wall = WallInput(sliding_plane="Between masonry courses", factored_axial=200.0, factored_moment=10.0,
+                         factored_shear=150.0, dead_load_compression=200.0, pd_basis="test case Pd",
+                         vertical_bars_developed_at_base=False)
+        title = "Entered Auc above the computed in-plane value"
+        for edition, expected, cracked_area in (("S304-14", 369.761, 152_634.4), ("S304:24", 473.600, 128_540.3)):
+            with self.subTest(edition=edition):
+                result = calculate_wall(replace(wall, edition=edition))
+                self.assertAlmostEqual(result.sliding.computed_uncracked_area, 950_000.0, delta=0.5)
+                self.assertAlmostEqual(result.sliding.uncracked_area, 950_000.0, delta=0.5)
+                self.assertAlmostEqual(result.sliding.resistance, expected, places=3)
+                self.assertIn("no net tension", trace(result, "Auc").equation)
+                self.assertIn("(Pf/Ae) S = 166.67 kN-m", trace(result, "Auc").equation)
+                # The reviewer's Vf = 200 kN passes on the computed Auc (S304-14: was FAIL at 160.13 kN).
+                self.assertEqual(status(calculate_wall(replace(wall, edition=edition, factored_shear=200.0)),
+                                        "ip.sliding_shear"), "PASS")
+                # An entry of 1.0 equals the computed value: used without confirmation, no review item.
+                self.assertIsNone(level(calculate_wall(replace(wall, edition=edition, uncracked_area_fraction=1.0)),
+                                        title))
+                # At the limit (166 <= 166.67 kN-m) still Ae; above it (168 kN-m) cracked: c at Mr(Pf),
+                # which depends on Pf only (see test_er11_full_area_entered_on_a_cracked_reinforced_wall).
+                at_limit = calculate_wall(replace(wall, edition=edition, factored_moment=166.0))
+                self.assertAlmostEqual(at_limit.sliding.computed_uncracked_area, 950_000.0, delta=0.5)
+                cracked = calculate_wall(replace(wall, edition=edition, factored_moment=168.0))
+                self.assertAlmostEqual(cracked.sliding.computed_uncracked_area, cracked_area, delta=0.5)
+                self.assertIn("cracked: Mf = 168.00 kN-m > (Pf/Ae) S = 166.67 kN-m", trace(cracked, "Auc").equation)
+
     def test_entered_value_above_the_computed_one_needs_confirmation(self):
         # Computed (declared cracked, e = lw/3): 108 600 mm2. Entered 0.8 Ae = 173 760 mm2 is larger.
         title = "Entered Auc above the computed in-plane value"

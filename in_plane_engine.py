@@ -337,15 +337,18 @@ INTERPRETATIONS = {
                       "in-plane state at Pf and Mf (_computed_uncracked_area). Unreinforced, uncracked (tension <= "
                       "phi_m ft, 7.2.4 / 8.2.4) and not declared cracked: Auc = Ae; cracked: compressed length "
                       "3(lw/2 - e), e = Mf/Pf, 0 to lw, times the effective thickness (textbook Example 7.11, PDF "
-                      "p97: lw/2 at e = lw/3). Reinforced (10.10.5 Note 1 / 11.10.5 Note 1): Ae within the "
-                      "neutral-axis depth c of the strain-compatible section at Pf, the state at Mr(Pf), a lower "
-                      "bound where Mf < Mr(Pf). Net axial tension and a flashing at the joint give 0. Out-of-plane "
+                      "p97: lw/2 at e = lw/3). Reinforced (10.10.5 Note 1 / 11.10.5 Note 1, the bars not taken into "
+                      "account): Auc = Ae while the effective section has no net tension, Mf <= (Pf/Ae) S, with "
+                      "the masonry tension neglected as in reinforced design (10.2.4 / 11.2.4, PDF p73 / p87; G8 "
+                      "review: the uncracked test was missing); with net tension, Ae within the neutral-axis depth "
+                      "c of the strain-compatible section at Pf, the state at Mr(Pf), a lower bound where Mf < "
+                      "Mr(Pf). Net axial tension and a flashing at the joint give 0. Out-of-plane "
                       "cracking is not included (R3, OP3). An entered Auc/Ae at or below the computed value is used "
                       "as entered; a larger one only when the designer confirms it (ER-11, ND-M4)", "P",
                       "ip.uncracked_area_above_computed BLOCKED while a larger entry is not confirmed (the computed "
                       "value is used); ip.sliding_auc_out_of_plane INCOMPLETE when the bond route is needed and the "
                       "case's linked OOP record shows out-of-plane action",
-                      "F-045, A6, R3, OP3, ER-11, ND-M4"),
+                      "F-045, A6, R3, OP3, ER-11, ND-M4, G8 review"),
 }
 
 BAR_PROPERTIES = {
@@ -3097,10 +3100,14 @@ def _computed_uncracked_area(wall: WallInput, section: SectionProperties) -> tup
     * unreinforced, cracked: linear elastic with no tension, compressed length
       3(lw/2 - e), e = Mf/Pf, between 0 and lw, times the effective thickness;
       at e = lw/3 this is lw/2 (textbook Example 7.11, PDF p97: Auc = 2 tf lw/2);
-    * reinforced (reached through 10.10.5 Note 1 / 11.10.5 Note 1): Ae within
-      the neutral-axis depth c of the strain-compatible section at Pf, the
-      state at Mr(Pf); with Mf below Mr(Pf) the true compressed depth is larger,
-      so this is a lower bound.
+    * reinforced (reached through 10.10.5 Note 1 / 11.10.5 Note 1, the bars
+      not taken into account), uncracked: no net tension on the effective
+      section, Mf <= (Pf/Ae) S, with the masonry tension neglected as in
+      reinforced design (S304-14 10.2.4, PDF p73; S304:24 11.2.4, PDF p87):
+      Auc = Ae (G8 review);
+    * reinforced, cracked: Ae within the neutral-axis depth c of the
+      strain-compatible section at Pf, the state at Mr(Pf); with Mf below
+      Mr(Pf) the true compressed depth is larger, so this is a lower bound.
     Net axial tension gives 0. An entered value may be smaller (WallInput).
     """
     if wall.factored_axial < 0.0:
@@ -3125,10 +3132,22 @@ def _computed_uncracked_area(wall: WallInput, section: SectionProperties) -> tup
             f"3(lw/2 - e) = {compressed:.0f} mm (0 to lw), Auc = {compressed:.0f} x {thickness:.1f}")
     if wall.factored_axial > _axial_cap(wall, section) + 1.0e-9:
         return 0.0, "0: Pf exceeds Pr,max, no section solution"
+    # G8 review: the reinforced wall reaches Auc through 10.10.5 Note 1 / 11.10.5
+    # Note 1, with the reinforcement not taken into account. With the bars ignored
+    # and the masonry tension neglected (reinforced design, S304-14 10.2.4, PDF
+    # p73; S304:24 11.2.4, PDF p87), the joint is uncracked while the effective
+    # section has no net tension under Pf and Mf: Auc = Ae.
+    no_tension = p / section.area * section.section_modulus
+    if m <= no_tension + 1.0e-6:
+        return section.area, (f"uncracked under Pf and Mf: no net tension on the effective section with the bars "
+                              f"ignored and ft neglected, Mf = {m / 1.0e6:.2f} kN-m <= (Pf/Ae) S = "
+                              f"{no_tension / 1.0e6:.2f} kN-m ({_edition_clause(wall, '10.2.4', '11.2.4')}), "
+                              "so Auc = Ae")
     c = _neutral_axis_depth(wall, section, wall.factored_axial, _development_factor(wall, section))
     area = sum(s.effective_thickness * max(0.0, min(s.x1, c) - s.x0) for s in section.segments)
-    return area, (f"Ae within the neutral-axis depth c = {c:.0f} mm of the strain-compatible section at Pf "
-                  "(the state at Mr(Pf); a lower bound where Mf < Mr(Pf))")
+    return area, (f"cracked: Mf = {m / 1.0e6:.2f} kN-m > (Pf/Ae) S = {no_tension / 1.0e6:.2f} kN-m (net tension, "
+                  f"bars ignored); Ae within the neutral-axis depth c = {c:.0f} mm of the strain-compatible section "
+                  "at Pf (the state at Mr(Pf); a lower bound where Mf < Mr(Pf))")
 
 
 def _sliding_result(

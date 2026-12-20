@@ -172,7 +172,10 @@ Auc for each case from its Pf and Mf (G8; S304-14 7.10.5.1, S304:24 8.10.5 and 3
 this reverses the earlier zero-credit default F-045). Unreinforced: Ae when the
 section is uncracked by linear elastic analysis (tension <= phi_m ft, 7.2.4 / 8.2.4),
 otherwise the compressed length 3(lw/2 - e) times the effective thickness, e = Mf/Pf.
-Reinforced: Ae within the neutral-axis depth c of the strain-compatible section at Pf.
+Reinforced (bars not taken into account, 10.10.5 Note 1 / 11.10.5 Note 1): Ae while
+the effective section has no net tension, Mf <= (Pf/Ae) S (masonry tension neglected,
+10.2.4 / 11.2.4); otherwise Ae within the neutral-axis depth c of the
+strain-compatible section at Pf.
 The computed value covers the in-plane loads only. Enter a reduced fraction where
 out-of-plane loads acting with them crack the wall. An entered fraction above the
 computed one is used only when its confirmation box is ticked; otherwise the

@@ -358,9 +358,10 @@ class BatchTests(unittest.TestCase):
 
     def test_pd_override_and_uncracked_credit_are_case_specific_and_require_review(self):
         # G8 (A6, ER-11, ND-M4): C1 enters Auc/Ae = 0.75 (712 500 mm2 of Ae = 5000 x 190 = 950 000) and confirms
-        # it; OTHER enters nothing, so the engine computes Auc from its Pf = 200 kN (S304-14, f'm 7.5, beta1
-        # 0.8, bar at 1300 mm elastic): 581.4 c - 102 000 (1300 - c)/c - 204 000 = 200 000 -> c = 803.34 mm,
-        # Auc = 803.34 x 190 = 152 634 mm2.
+        # it; OTHER enters nothing, so the engine computes Auc from its Pf = 200 kN and Mf = 50 kN-m.
+        # G8 review: the reinforced section has no net tension with the bars ignored (10.10.5 Note 1; masonry
+        # tension neglected, 10.2.4 PDF p73): (Pf/Ae) S = 200 000 / 950 000 x 190 x 5000^2 / 6 = 0.21053 x
+        # 791.667e6 N-mm = 166.67 kN-m >= Mf = 50 kN-m, so Auc = Ae = 950 000 mm2 (was 152 634 mm2, c at Mr(Pf)).
         wall = replace(self.wall, sliding_plane="Between masonry courses")
         supplement = lc.review_supplement(wall, self.case, lc.CaseSupplement(pd_override=10, pd_override_source="Analysis X",
                                                                              uncracked_area_fraction=.75,
@@ -370,7 +371,7 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(members[0].result.pd, 10)
         self.assertAlmostEqual(members[0].result.sliding.uncracked_area, 712_500.0, places=6)
         self.assertTrue(members[0].result.wall.uncracked_area_confirmed)
-        self.assertAlmostEqual(members[2].result.sliding.uncracked_area, 152_634.4, delta=0.5)
+        self.assertAlmostEqual(members[2].result.sliding.uncracked_area, 950_000.0, delta=0.5)
         self.assertIsNone(members[2].result.wall.uncracked_area_fraction)
         self.assertFalse(members[2].result.wall.uncracked_area_confirmed)
         changed_wall = replace(wall, length=5100)
@@ -391,13 +392,18 @@ class BatchTests(unittest.TestCase):
         self.assertIsNotNone(lc.check_load_cases(changed_wall, [self.case], {"C1": renewed}).results[0].result)
 
     def test_case_auc_entry_above_the_computed_value_is_capped_until_confirmed(self):
-        # G8 (ER-11, ND-M4). Between courses, C1 (Pf 200, Mf 50, Vf 20): computed Auc = 152 634 mm2 in S304-14
-        # (c = 803.34 mm, see above). S304:24 (f'm 9 MPa): 697.68 c - 4 x 68 000 = 200 000 with the bar at
-        # 1300 mm yielding (0.003 x 623.5 / 676.5 = 0.00276 > 0.002) -> c = 472 000 / 697.68 = 676.53 mm,
-        # Auc = 676.53 x 190 = 128 540 mm2. An unconfirmed entry of 0.75 Ae = 712 500 mm2 is not used.
+        # G8 (ER-11, ND-M4). Between courses, C1 at Pf 200, Mf 600, Vf 20 (G8 review: Mf 600 instead of 50, so
+        # that the section has net tension: (Pf/Ae) S = 166.67 kN-m < 600 kN-m, see the test above; at Mf 50 the
+        # computed Auc is Ae and the entry below it is used). Cracked: Auc = Ae within c at Mr(Pf), which
+        # depends on Pf only. S304-14 (f'm 7.5, beta1 0.8, bar at 1300 mm elastic): 581.4 c - 102 000 (1300 -
+        # c)/c - 204 000 = 200 000 -> c = 803.34 mm, Auc = 803.34 x 190 = 152 634 mm2. S304:24 (f'm 9 MPa):
+        # 697.68 c - 4 x 68 000 = 200 000 with the bar at 1300 mm yielding (0.003 x 623.5 / 676.5 = 0.00276 >
+        # 0.002) -> c = 472 000 / 697.68 = 676.53 mm, Auc = 676.53 x 190 = 128 540 mm2. An unconfirmed entry
+        # of 0.75 Ae = 712 500 mm2 is not used.
         wall = replace(self.wall, sliding_plane="Between masonry courses")
-        entry = lc.review_supplement(wall, self.case, lc.CaseSupplement(uncracked_area_fraction=.75))
-        s14, s24 = lc.check_load_cases(wall, [self.case], {"C1": entry}).results
+        case = replace(self.case, actions=lc.Action(200, 600, 20))
+        entry = lc.review_supplement(wall, case, lc.CaseSupplement(uncracked_area_fraction=.75))
+        s14, s24 = lc.check_load_cases(wall, [case], {"C1": entry}).results
         self.assertEqual(s14.supplement_status, "Reviewed")
         for member, computed in ((s14, 152_634.4), (s24, 128_540.3)):
             self.assertAlmostEqual(member.result.sliding.uncracked_area, computed, delta=0.5)
@@ -406,12 +412,12 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(member.additional_status, "OUTSTANDING")
         # The confirmation without an entered fraction is not a supplied input; Auc stays computed.
         bare = lc.CaseSupplement(uncracked_area_confirmed=True)
-        member = lc.check_load_cases(wall, [self.case], {"C1": bare}).results[0]
+        member = lc.check_load_cases(wall, [case], {"C1": bare}).results[0]
         self.assertEqual(member.supplement_status, "Not supplied")
         self.assertAlmostEqual(member.result.sliding.uncracked_area, 152_634.4, delta=0.5)
         # A stale supplement is not used: the case is INCOMPLETE until reviewed again (PR #1 rule kept).
-        confirmed = lc.review_supplement(wall, self.case, replace(entry, uncracked_area_confirmed=True))
-        stale = lc.check_load_cases(replace(wall, length=5100), [self.case], {"C1": confirmed}).results[0]
+        confirmed = lc.review_supplement(wall, case, replace(entry, uncracked_area_confirmed=True))
+        stale = lc.check_load_cases(replace(wall, length=5100), [case], {"C1": confirmed}).results[0]
         self.assertEqual(stale.resistance_status, "INCOMPLETE")
         # The confirmation is case-specific: it does not enter the wall part of the fingerprint.
         self.assertEqual(lc.case_fingerprint(replace(wall, uncracked_area_confirmed=True), self.case),

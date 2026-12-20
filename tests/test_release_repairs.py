@@ -336,10 +336,12 @@ class CalculationSemanticsTests(unittest.TestCase):
     to TAGS and updates PINNED here on purpose (the comment above CALCULATION_SEMANTICS says so)."""
 
     TAGS = ("IP release repairs 2026-11", "G1 (", "G2 (", "G3 (", "G4 (", "G5 (", "G6 (", "G7 (",
-            "G5 review (", "G7 review (", "G8 (", "G9 (", "G11 (")
+            "G5 review (", "G7 review (", "G8 (", "G9 (", "G11 (", "G8 review (")
     # G11: updated on purpose for the loads entry (L-1, L-2, ND-2, ND-M1, L-4, loads M-2): Pd used =
     # min(Pd_case, Pf), N_up in Pd_case, no default D_cnt, legacy principal-only rows, ULS-specified gate.
-    PINNED = "432ec7bbfdfe92992051059b131b08a2343cb889d0aed93b65a27323c7279722"
+    # G8 review: updated on purpose: the computed Auc of a reinforced wall is Ae while the effective section
+    # has no net tension (432ec7bb... -> 23ae25b9...).
+    PINNED = "23ae25b9fbee34d22b837a071f682999c3522f1a2b9a44f3bfe8d4a2bb33d803"
 
     def test_every_port_group_entry_is_present(self):
         for tag in self.TAGS:

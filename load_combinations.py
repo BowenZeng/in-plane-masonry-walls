@@ -71,8 +71,10 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # direct-row D_cnt has no default (loads M-2); the legacy set gains its
 # principal-only rows (L-1); NBC 2025 rows need ULS-specified S and W (L-4).
 # G10, G12, G13 and G14 changed no calculation rule (reporting, status words,
-# verification, texts and docs), so the string below is the final text of the
-# 2026-12 audit port (build 2026-12-20.01).
+# verification, texts and docs). G8 review: the computed Auc of a reinforced
+# wall is Ae while the effective section has no net tension under Pf and Mf
+# (bars ignored, 10.10.5 Note 1 / 11.10.5 Note 1; masonry tension neglected,
+# 10.2.4 / 11.2.4); before, it was always c at Mr(Pf).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -94,7 +96,8 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "G9 (seismic minimum steel and URM limit from IEFaSa(0.2) / Seismic Category, not the E "
                          "factor; ties in mortar joints 12.2.5 / 13.2.5; construction confirmations); "
                          "G11 (Pd used = min(Pd_case, Pf); Pd_case less the uplift of other loads N_up; no default "
-                         "direct-row D_cnt; legacy principal-only rows; NBC 2025 rows need ULS-specified S and W)")
+                         "direct-row D_cnt; legacy principal-only rows; NBC 2025 rows need ULS-specified S and W); "
+                         "G8 review (reinforced computed Auc = Ae while the effective section has no net tension)")
 
 
 @dataclass(frozen=True)
