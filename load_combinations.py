@@ -37,10 +37,13 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # squat walls, S304:24 11.2.8 dew at the area centroid of the bars in tension
 # (ND-1) and no a >= d cut-off (ND-4) (register I-10). G3: full solid and
 # semi-solid units (A3, ND-M3) and a flashing at the checked section (A4,
-# ERV-3: ft = 0, no Auc across it, entered flashing friction).
+# ERV-3: ft = 0, no Auc across it, entered flashing friction). G4: base dowels
+# of unreinforced walls in C at the support joint (B3, ER-6); unreinforced
+# horizontal steel no longer checked against reinforced-wall limits (B2, ER-7).
 CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); audit port 2026-12 G1 (S304:24 8.10.2.3 errata); "
                          "G2 (squat dew at the tension-steel centroid; no a >= d cut-off); "
-                         "G3 (full solid / semi-solid units; flashing at the checked section)")
+                         "G3 (full solid / semi-solid units; flashing at the checked section); "
+                         "G4 (unreinforced base dowels in C; unreinforced horizontal steel per Cl. 7 / 8)")
 
 
 @dataclass(frozen=True)

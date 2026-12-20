@@ -611,7 +611,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertFalse(control(self.app, "number_input", label).disabled)
         self.set_input("number_input", "Area Av at each level (mm2)", 50.0)
         self.set_input("number_input", "Vertical spacing s (mm)", 400.0)
-        self.set_input("checkbox", "Joint reinforcement (or unreinforced-wall steel) anchored at both wall ends", True)
+        self.set_input("checkbox", "Joint reinforcement anchored at both wall ends", True)
         self.set_input("checkbox", "Horizontal reinforcement continuous along wall and at top", True)
         vs = lambda: float(table(self.app, "variable", "value", "equation").set_index("variable").loc["Vs", "value"])
         self.assertEqual(vs(), 0.0)
@@ -788,6 +788,63 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(self.result("F", "S304:24")["Vr sliding (kN)"], 0.5 * pd, places=6)
         self.assertAlmostEqual(self.result("F", "S304-14")["Vr sliding (kN)"], 55.296, places=3)
         self.assertAlmostEqual(self.result("F", "S304:24")["Vr sliding (kN)"], 92.159, places=3)
+
+    def test_unreinforced_base_dowels_reach_the_engine(self):
+        """G4 (B3, ER-6): S304-14 7.10.5.1 / S304:24 8.10.5, C = Pd + phi_s As fy of developed dowels.
+
+        Default wall made unreinforced hollow: 5000 x 5000 x 190, case P 50 / M 30 / V 10 kN, N_lat 0;
+        SW = 5 x 5 x 0.19 x 0.56 x 2100 x 9.81 = 54.799 kN; Pd = 0.9 (150 + 54.799) = 184.3189 kN.
+        Two 15M dowels (vertical-bar size, fy 400), cell min(100, 190 - 72.4) = 100 mm, available 1200 mm:
+        ld = 1.15 x 0.8 x 400 x 200 / (min(50, 40) x sqrt(20)) = 411.4 mm <= 1200, fully developed;
+        phi_s As fy = 0.85 x 400 x 400 = 136.0 kN; C = 184.3189 + 136.0 = 320.3189 kN; mu = 1.0.
+        S304-14: Vr = 0.6 x 1.0 x 320.3189 = 192.191 kN (without dowels 0.6 x 184.3189 = 110.591 kN);
+        S304:24 (no phi_m, register I-4): Vr = 320.319 kN (without dowels 184.319 kN).
+        """
+        label = "Unreinforced wall: base dowels crossing the support joint"
+        self.set_cases([case_row("D", p=50.0, m=30.0, v=10.0)])
+        self.assertTrue(control(self.app, "number_input", label).disabled)
+        self.set_input("selectbox", "Wall type", "Unreinforced masonry")
+        self.assertFalse(control(self.app, "number_input", label).disabled)
+        self.assertTrue(control(self.app, "selectbox", "Vertical bar").disabled)
+        pd = 0.9 * (150.0 + self_weight(5000.0, glf=0.0))
+        self.assertAlmostEqual(self.result("D", "S304-14")["Vr sliding (kN)"], 0.6 * pd, places=6)
+        self.assertAlmostEqual(self.result("D", "S304:24")["Vr sliding (kN)"], pd, places=6)
+        self.set_input("number_input", label, 2)
+        self.assertFalse(control(self.app, "selectbox", "Vertical bar").disabled)
+        self.assertFalse(control(self.app, "number_input", "Steel yield strength fy (MPa)").disabled)
+        self.assertTrue(control(self.app, "number_input", "Number of bars").disabled)
+        c = pd + PHI_S * 2 * AB_15M * FY / 1000.0
+        self.assertAlmostEqual(self.result("D", "S304-14")["Vr sliding (kN)"], 0.6 * c, places=6)
+        self.assertAlmostEqual(self.result("D", "S304:24")["Vr sliding (kN)"], c, places=6)
+        self.assertAlmostEqual(self.result("D", "S304-14")["Vr sliding (kN)"], 192.191, places=3)
+        self.assertAlmostEqual(self.result("D", "S304:24")["Vr sliding (kN)"], 320.319, places=3)
+        for checks in tables(self.app, "Check", "Category", "Clause"):
+            dowels = checks.set_index("Check").loc["Unreinforced-wall base dowels"]
+            self.assertEqual(dowels["Status"], "INFO")
+            self.assertIn("2 x 15M base dowels", dowels["Result"])
+
+    def test_unreinforced_running_bond_steel_is_information_only(self):
+        """G4 (B2, ER-7, UI-2): S304-14 7.1.1 Note / S304:24 8.1.1 Note. Joint reinforcement at 800 mm in a
+        running-bond unreinforced wall is not relied upon; the reinforced-wall 600 mm, 2 % and anchorage
+        limits (10.15 / 11.15) are not applied to it, and the diagonal shear carries no Vs sentence."""
+        anchored = "Joint reinforcement anchored at both wall ends"
+        self.set_cases([case_row("W", p=50.0, m=30.0, v=10.0)])
+        self.set_input("selectbox", "Wall type", "Unreinforced masonry")
+        self.assertTrue(control(self.app, "checkbox", anchored).disabled)
+        self.set_input("selectbox", "Horizontal reinforcement type", "Joint reinforcement")
+        self.assertFalse(control(self.app, "checkbox", anchored).disabled)
+        self.set_input("number_input", "Area Av at each level (mm2)", 21.0)
+        self.set_input("number_input", "Vertical spacing s (mm)", 800.0)
+        for checks in tables(self.app, "Check", "Category", "Clause"):
+            checks = checks.set_index("Check")
+            self.assertEqual(checks.loc["Horizontal reinforcement in unreinforced wall", "Status"], "INFO")
+            self.assertIn("800 mm", checks.loc["Horizontal reinforcement in unreinforced wall", "Result"])
+            for title in ("Horizontal reinforcement spacing", "Maximum horizontal reinforcement",
+                          "Horizontal reinforcement continuity and anchorage"):
+                self.assertNotIn(title, checks.index)
+            self.assertNotIn("Vs not credited", checks.loc["Diagonal shear", "Result"])
+        self.set_input("selectbox", "Horizontal reinforcement type", "Bond beam bars")
+        self.assertTrue(control(self.app, "checkbox", anchored).disabled)
 
     def test_tie_arrangement_checkbox_names_the_review_item(self):
         """F-070: the checkbox confirms the 12.2.6 / 13.2.6 arrangement review item."""

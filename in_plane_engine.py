@@ -133,10 +133,13 @@ INTERPRETATIONS = {
                       "S304:24 outside masonry surface (t/2 for a centred bar, the wall end for vertical bars, 2s/3); "
                       "S304-14 'closest masonry surface' = min(least clear cell / 2, t/2, end_bar_distance); "
                       "clear cover to that same physical surface, with the separate 2s/3 limit on dcs; "
-                      "the 12.4.2.4 / 13.4.2.4 table route offered; 12.4.2.3 with sqrt(f'gr)",
+                      "the 12.4.2.4 / 13.4.2.4 table route offered; 12.4.2.3 with sqrt(f'gr); "
+                      "unreinforced-wall base dowels (G4, B3): one per grouted cell, end distance and 2s/3 not "
+                      "limiting, equation route only (dowel spacing not entered)",
                       "P", "none", "F-038, F-053, F-141"),
     "I-13": _register("Bars developed over less than ld",
-                      "proportional kdev in Mr, Tr and the S304:24 dowel force; S304-14 dowels all-or-nothing",
+                      "proportional kdev in Mr, Tr and the S304:24 dowel force; S304-14 dowels all-or-nothing; "
+                      "the same rule for unreinforced-wall base dowels (G4, B3)",
                       "P", "none", "F-047"),
     "I-14": _register("Face-shell thickness per edition (CSA A165.1 not supplied)",
                       "declared values; reference table UNIT_FACE_SHELL_REFERENCE unverified", "declaration",
@@ -148,7 +151,11 @@ INTERPRETATIONS = {
     "I-16": _register("k1 for bond-beam bars", "declared horizontal_top_bar", "declaration",
                       "required when bond beams are entered", "F-037"),
     "I-17": _register("Horizontal steel beyond the spacing limit; spacing items where no shear steel is needed",
-                      "not credited; items not applicable when Vf <= Vr(Av = 0)", "C + P", "none", "F-046, F-066"),
+                      "not credited; items not applicable when Vf <= Vr(Av = 0); reinforced walls only: "
+                      "unreinforced walls get no 10.15 / 11.15 item (G4, B2: formerly applied by analogy), "
+                      "running-bond steel is information (7.1.1 / 8.1.1 Note) and stack-pattern steel is "
+                      "checked against 7.10.4 / 8.10.4",
+                      "C + P", "none", "F-046, F-066"),
     "I-18": _register("Minimum vertical steel for s <= 4t",
                       "total As >= 0.00125 t lw (C); end-bar tributary rule (P)", "C + P",
                       "none; both named in the detail", "F-075"),
@@ -352,6 +359,13 @@ class WallInput:
     # material; None = not entered, so the sliding check is INCOMPLETE.
     flashing_at_section: bool = False
     flashing_friction: float | None = None
+    # Unreinforced walls only (audit B3, ER-6): vertical dowels, size bar_size
+    # and strength fy, crossing the wall-to-support joint. At that joint C = Pd
+    # plus their factored yield force (S304-14 7.10.5.1 and C in 2.3, PDF p57 /
+    # p29; S304:24 8.10.5 and C in 3.2, PDF p64 / p34), with the edition's
+    # development rule (register I-13) and the bar fit of 12.1.3 / 13.1.3. Never
+    # used between courses or in flexure. Reinforced walls use their own bars.
+    urm_dowel_count: int = 0
     vertical_bars_developed_at_base: bool = True
     developed_vertical_bar_count: int | None = None
     in_situ_grout_strength: float = 20.0
@@ -686,7 +700,8 @@ def _reference_bedded_tf(wall: WallInput) -> float | None:
 
 def _validate_cell(wall: WallInput) -> None:
     """The declared clear cell is one cell inside the unit (F-053, F-152, R06)."""
-    needs_cell = wall.wall_type != "Unreinforced masonry" or wall.horizontal_reinforcement_type == "Bond beam bars"
+    needs_cell = (wall.wall_type != "Unreinforced masonry" or wall.horizontal_reinforcement_type == "Bond beam bars"
+                  or _urm_dowels_entered(wall))
     clear = wall.least_clear_cell_dimension
     if clear is None:
         if needs_cell:
@@ -810,6 +825,11 @@ def _validate(wall: WallInput) -> None:
         raise CalculationError("Vertical-bar count must be a non-negative integer.")
     if wall.developed_vertical_bar_count is not None and type(wall.developed_vertical_bar_count) is not int:
         raise CalculationError("Developed vertical-bar count must be an integer.")
+    if type(wall.urm_dowel_count) is not int or wall.urm_dowel_count < 0:
+        raise CalculationError("The number of unreinforced-wall base dowels must be a non-negative integer.")
+    if wall.urm_dowel_count > 0 and wall.wall_type != "Unreinforced masonry":
+        raise CalculationError("Base dowels (urm_dowel_count) are an unreinforced-wall input; a reinforced wall's "
+                               "dowels are its developed vertical bars (developed_vertical_bar_count).")
     for name, value in {
         "tie diameter": wall.tie_diameter,
         "tie spacing": wall.tie_spacing,
@@ -1340,9 +1360,45 @@ def _ld(
     return DevelopmentLength(length, formula, table, dcs, basis)
 
 
+def _urm_dowels_entered(wall: WallInput) -> bool:
+    return wall.wall_type == "Unreinforced masonry" and wall.urm_dowel_count > 0
+
+
+def _urm_dowel_ld(wall: WallInput) -> DevelopmentLength:
+    """ld of the base dowels of an unreinforced wall (audit B3, ER-6).
+
+    Same equation as the wall bars (12.4.2.3 / 13.4.2.3, not less than 300 mm).
+    The dowel positions are not entered: one dowel per grouted cell, centred in
+    the cell, is taken. The end distance and 2s/3 then do not limit dcs (an end
+    cell centre is about 100 mm from the wall end, and dowels in separate cells
+    are about 200 mm or more apart, 2s/3 >= 133 mm; both exceed the 2.5 db cap
+    of 25M, 63 mm), and the table route of 12.4.2.4 / 13.4.2.4 is not used
+    because the clear spacing of the dowels is not known.
+    """
+    area, diameter = BAR_PROPERTIES[wall.bar_size]
+    if wall.edition == "S304:24":
+        dcs = wall.thickness / 2.0
+        cover = dcs - diameter / 2.0
+        text = ("S304:24 3.1: outside masonry surface, t/2 for a dowel centred in the wall; unreinforced-wall base "
+                "dowels, one per grouted cell (positions not entered: end distance and 2s/3 not limiting; register I-12)")
+    else:
+        cell = wall.least_clear_cell_dimension
+        dcs = min(cell / 2.0, wall.thickness / 2.0)
+        cover = (cell - diameter) / 2.0
+        text = ("S304-14 12.4.2.3 'closest masonry surface' read as the grouted-cell wall: min(least clear cell / 2, "
+                "t/2); unreinforced-wall base dowels, one per grouted cell (positions not entered: end distance and "
+                "2s/3 not limiting; provisional, register I-12)")
+    # k2 for epoxy-coated dowels: the clear spacing is not known, so 1.5.
+    k2 = 1.5 if wall.epoxy_coated_vertical_bars else 1.0
+    k3 = 1.0 if wall.bar_size == "25M" else 0.8
+    return _ld(wall, area=area, diameter=diameter, fy=wall.fy, fgr=wall.in_situ_grout_strength, dcs=dcs,
+               dcs_text=text, clear_cover=cover, clear_spacing=None, k1=1.0, k2=k2, k3=k3)
+
+
 def _vertical_ld(wall: WallInput, section: SectionProperties) -> DevelopmentLength | None:
     if not section.bar_positions:
-        return None
+        # Unreinforced walls: only base dowels, if entered (B3).
+        return _urm_dowel_ld(wall) if _urm_dowels_entered(wall) else None
     area, diameter = BAR_PROPERTIES[wall.bar_size]
     spacing = section.bar_spacing or wall.length
     if wall.edition == "S304:24":
@@ -1534,7 +1590,10 @@ def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[flo
         return 0.0, ""
     reasons: list[str] = []
     limit = _horizontal_spacing_limit(wall)
-    if wall.horizontal_reinforcement_spacing > limit + 1.0e-8:
+    # B2 / ER-7: 10.15.1.4 / 11.15.1.4 are reinforced-wall rules. In an
+    # unreinforced wall this credit serves only the stack-pattern Ch, whose own
+    # spacing rule (800 / 400 mm, 7.10.4 / 8.10.4) is the head-joint check.
+    if wall.wall_type != "Unreinforced masonry" and wall.horizontal_reinforcement_spacing > limit + 1.0e-8:
         reasons.append(f"s = {wall.horizontal_reinforcement_spacing:.0f} mm exceeds the "
                        f"{_edition_clause(wall, '10.15.1.4(b)', '11.15.1.4 b)')} limit {limit:.0f} mm (register I-17)")
     if not wall.horizontal_continuity_confirmed:
@@ -1574,10 +1633,6 @@ def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[flo
     if reasons:
         return 0.0, "Vs not credited: " + "; ".join(reasons)
     return area, f"Av = {area:.1f} mm2 credited at s = {wall.horizontal_reinforcement_spacing:.0f} mm"
-
-
-def _horizontal_area_credited(wall: WallInput, section: SectionProperties) -> float:
-    return _horizontal_credit(wall, section)[0]
 
 
 def section_point_at_c(
@@ -2160,14 +2215,36 @@ def developed_dowel_area(
     credits As,dev x kdev below ld; S304-14 10.10.5.1 credits only bars
     detailed to develop fy (none below ld). One helper serves the in-plane
     and the out-of-plane sliding checks, so the reduction is never applied
-    twice. ``developed_bar_count`` None means every bar.
+    twice. ``developed_bar_count`` None means every bar. Unreinforced walls
+    count their base dowels (urm_dowel_count) at the wall-to-support joint only
+    (B3, ER-6), with the same edition rule.
     """
     section = section if section is not None else section_properties(wall, "Discrete")
     developed = wall.vertical_bars_developed_at_base if bars_developed is None else bars_developed
     count = wall.developed_vertical_bar_count if developed_bar_count is _ALL_BARS else developed_bar_count
     available = wall.available_vertical_development if available_development is None else available_development
     developed_count = 0
-    if wall.wall_type != "Unreinforced masonry" and developed:
+    urm = wall.wall_type == "Unreinforced masonry"
+    urm_text = ""
+    if urm:
+        # B3 / ER-6: the base dowels of an unreinforced wall (urm_dowel_count)
+        # cross the wall-to-support joint only, where C = Pd plus their factored
+        # yield force (S304-14 7.10.5.1 and C in 2.3, PDF p57 / p29; S304:24
+        # 8.10.5 and C in 3.2, PDF p64 / p34). The between-course equation has no
+        # C. A dowel that does not fit its cell (12.1.3 / 13.1.3) is not counted.
+        if _urm_dowels_entered(wall) and bars_developed is not False:
+            diameter = BAR_PROPERTIES[wall.bar_size][1]
+            half_cell = wall.least_clear_cell_dimension / 2.0
+            if wall.sliding_plane != "Base/support joint":
+                urm_text = (f"; the {wall.urm_dowel_count} base dowels cross the wall-to-support joint only and are "
+                            "not counted between courses")
+            elif diameter > half_cell + 1.0e-9:
+                urm_text = (f"; base dowels not counted: db = {diameter:.1f} mm > half the least clear cell, "
+                            f"{half_cell:.1f} mm ({_edition_clause(wall, '12.1.3', '13.1.3')})")
+            else:
+                explicit = None if developed_bar_count is _ALL_BARS else developed_bar_count
+                developed_count = wall.urm_dowel_count if explicit is None else min(explicit, wall.urm_dowel_count)
+    elif developed:
         developed_count = count if count is not None else len(section.bar_positions)
     raw_area = developed_count * BAR_AREAS[wall.bar_size]
     developed_area = raw_area
@@ -2183,11 +2260,12 @@ def developed_dowel_area(
             development_text = (f"; dowels developed over {available:.0f} mm < ld "
                                 f"{ld:.1f} mm: As,dev x kdev = {kdev:.4f} (S304:24 Clause 3 C, register I-13)")
         else:
-            # 10.10.5.1: only bars detailed to develop their yield strength.
+            # 10.10.5.1 / 7.10.5.1: only dowels detailed to develop their yield strength.
             developed_area = 0.0
             development_text = (f"; dowels developed over {available:.0f} mm < ld "
-                                f"{ld:.1f} mm are not counted (10.10.5.1: bars detailed to develop fy; register I-13)")
-    return DowelArea(raw_area, developed_area, kdev, development_text)
+                                f"{ld:.1f} mm are not counted ({'7.10.5.1' if urm else '10.10.5.1'}: "
+                                "dowels detailed to develop fy; register I-13)")
+    return DowelArea(raw_area, developed_area, kdev, urm_text + development_text)
 
 
 def _sliding_result(
@@ -2199,12 +2277,18 @@ def _sliding_result(
     developed_area, kdev, development_text = dowels.effective_area, dowels.kdev, dowels.text
     reinforced = wall.wall_type != "Unreinforced masonry"
     edition_factor = PHI_M if wall.edition == "S304-14" else 1.0
-    if wall.edition == "S304:24":
-        basis = (("Vr = mu C without phi_m, as printed in 11.10.5.1 (p.91)" if reinforced
-                  else "Vr = mu P without phi_m, as printed in 8.10.5 (p.58)") + " (register I-4)")
+    if reinforced:
+        basis = ("Vr = mu C without phi_m, as printed in 11.10.5.1 (p.91) (register I-4)" if wall.edition == "S304:24"
+                 else "Vr = phi_m mu C (10.10.5.1)")
+    elif wall.sliding_plane == "Between masonry courses":
+        basis = ("Vr = 0.16 phi_m sqrt(f'm) Auc + mu Pd, mu Pd without phi_m as printed in 8.10.5 (p.58) "
+                 "(register I-4)" if wall.edition == "S304:24"
+                 else "Vr = 0.16 phi_m sqrt(f'm) Auc + phi_m mu P1 (7.10.5.1), P1 read as Pd (register I-3)")
     else:
-        basis = ("Vr = phi_m mu C (10.10.5.1)" if reinforced
-                 else "Vr = phi_m mu P1 (7.10.5.1), P1 read as Pd (register I-3)")
+        # ER-6: the support-joint equation of an unreinforced wall is mu C, with
+        # C = Pd plus the factored yield force of developed base dowels.
+        basis = ("Vr = mu C without phi_m, as printed in 8.10.5 (p.58) (register I-4)" if wall.edition == "S304:24"
+                 else "Vr = phi_m mu C (7.10.5.1)")
     # The bond route's uncracked area keeps the sign of Pf: a joint under net
     # tension has no uncracked bond area.
     uncracked_area = wall.uncracked_area_fraction * section.area if wall.factored_axial >= 0.0 else 0.0
@@ -2300,6 +2384,44 @@ def _squat_text(wall: WallInput, point: InteractionPoint | None) -> str:
     if point.valid and point.note:
         text += f" Note: {point.note} (ND-4)."
     return text
+
+
+def _sliding_clause(wall: WallInput) -> str:
+    if wall.wall_type != "Unreinforced masonry":
+        return _edition_clause(wall, "10.10.5.1", "11.10.5.1")
+    return _edition_clause(wall, "7.10.5.1", "8.10.5")
+
+
+def _urm_dowel_detail(wall: WallInput, sliding: SlidingResult, detailing: DetailingResult, pd: float | None) -> str:
+    """What the base dowels of an unreinforced wall add to C (B3, ER-6)."""
+    area = wall.urm_dowel_count * BAR_AREAS[wall.bar_size]
+    diameter = BAR_PROPERTIES[wall.bar_size][1]
+    dowels = f"{wall.urm_dowel_count} x {wall.bar_size} base dowels (As = {area:.0f} mm2, fy = {wall.fy:.0f} MPa)"
+    if wall.sliding_plane != "Base/support joint":
+        return (f"{dowels} cross the wall-to-support joint only; they are not credited for sliding between masonry "
+                f"courses, whose equation has no C ({_sliding_clause(wall)}).")
+    half_cell = wall.least_clear_cell_dimension / 2.0
+    if diameter > half_cell + 1.0e-9:
+        return (f"{dowels} are not credited: db = {diameter:.1f} mm exceeds half the least clear cell dimension, "
+                f"{half_cell:.1f} mm ({_edition_clause(wall, '12.1.3', '13.1.3')}). C = Pd only.")
+    ld = detailing.vertical_development_required
+    available = wall.available_vertical_development
+    credited = sliding.developed_vertical_area
+    if credited <= 0.0:
+        return (f"{dowels} are not credited: available development {available:.0f} mm < ld = {ld:.1f} mm on each "
+                "side of the joint (7.10.5.1: dowels detailed to develop yield strength; register I-13). C = Pd only.")
+    steel = PHI_S * credited * wall.fy / 1000.0
+    if credited < area - 1.0e-9:
+        text = (f"{dowels} developed over {available:.0f} mm < ld = {ld:.1f} mm: As,dev = As x kdev = {area:.0f} x "
+                f"{sliding.development_factor:.4f} = {credited:.1f} mm2 (S304:24 3.2 C: the factored tensile force "
+                "that can be developed; register I-13)")
+    else:
+        text = f"{dowels}; ld = {ld:.1f} mm <= available {available:.0f} mm on each side of the joint"
+    if pd is None:
+        text += f"; phi_s As,dev fy = {steel:.2f} kN (C not formed: the case Pd is not supplied)."
+    else:
+        text += f"; C = max(0, Pd + phi_s As,dev fy) = max(0, {pd:.2f} + {steel:.2f}) = {max(0.0, pd + steel):.2f} kN."
+    return text + " The dowels are not used in flexure."
 
 
 def _seismic_gate_active(wall: WallInput) -> bool:
@@ -2425,7 +2547,10 @@ def _checks(
         tolerance=1e-8,
         unresolved="unsupported" if deep_unsupported else "",
     )
-    shear_clause = "7.10 / 10.10" if wall.edition == "S304-14" else "8.10 / 11.10"
+    # C1 / C2: unreinforced walls 7.10.2 (S304-14 PDF p55-56) / 8.10.2 (S304:24
+    # PDF p63); reinforced walls 10.10.2 (PDF p80-81) / 11.10.2 (PDF p95-96).
+    shear_clause = (_edition_clause(wall, "10.10.2", "11.10.2") if reinforced
+                    else _edition_clause(wall, "7.10.2", "8.10.2"))
     shear_detail = (f"Vf = {wall.factored_shear:.2f} kN; "
                     + (f"Vr = {shear.resistance:.2f} kN." if shear.resistance is not None else f"Vr not evaluated: {PD_REQUIRED}."))
     if not reinforced and wall.edition == "S304:24":
@@ -2433,7 +2558,8 @@ def _checks(
         shear_detail += f" {S304_24_URM_VM_NOTE} (register I-5)."
     if reinforced and wall.edition == "S304-14":
         shear_detail += f" dv = {shear.effective_depth:.1f} mm: {shear.effective_depth_basis}."
-    if shear.horizontal_credit_basis.startswith("Vs not credited"):
+    if reinforced and shear.horizontal_credit_basis.startswith("Vs not credited"):
+        # UI-2: an unreinforced wall has no Vs term (7.10.2 / 8.10.2), so no credit text.
         shear_detail += f" {shear.horizontal_credit_basis}."
     add(
         shear.resistance is not None and wall.factored_shear <= shear.resistance + 1.0e-8,
@@ -2456,9 +2582,7 @@ def _checks(
         f"Vf = {wall.factored_shear:.2f} kN; "
         + (f"Vr,slide = {sliding.resistance:.2f} kN ({sliding.method})." if sliding.resistance is not None
            else f"Vr,slide not evaluated ({sliding.method})."),
-        ("10.10.5.1" if wall.edition == "S304-14" else "11.10.5.1")
-        if reinforced
-        else ("7.10.5.1" if wall.edition == "S304-14" else "8.10.5"),
+        _sliding_clause(wall),
         "resistance",
         check_id="ip.sliding_shear",
         kind="numeric",
@@ -2469,6 +2593,11 @@ def _checks(
         tolerance=1e-8,
         unresolved="incomplete" if sliding.resistance is None else "",
     )
+    if _urm_dowels_entered(wall):
+        # B3 / ER-6: information; the sliding check above carries the number.
+        add_check("pass", "Unreinforced-wall base dowels", _urm_dowel_detail(wall, sliding, detailing, pd),
+                  _edition_clause(wall, "7.10.5.1 / 12.4.2.3 / 12.1.3", "8.10.5 / 3.2 (C) / 13.4.2.3 / 13.1.3"),
+                  check_id="ip.unreinforced_base_dowels", kind="info")
     if shear.flexural_reinforcement_distribution_assumed:
         add(
             False,
@@ -2966,56 +3095,35 @@ def _checks(
     )
 
     if wall.wall_type == "Unreinforced masonry" and wall.horizontal_reinforcement_type != "None":
-        unreinforced_horizontal_ratio = wall.horizontal_reinforcement_area / (
-            wall.thickness * min(wall.horizontal_reinforcement_spacing, 4.0 * wall.thickness)
-        )
-        add(
-            unreinforced_horizontal_ratio <= 0.02 + 1.0e-12,
-            "Maximum horizontal reinforcement",
-            f"Horizontal steel ratio = {100.0 * unreinforced_horizontal_ratio:.3f}%; limit = 2.000%.",
-            "10.15.1.3 / 10.15.1.4 applied by analogy" if wall.edition == "S304-14" else "11.15.1.3 / 11.15.1.4 applied by analogy",
-            check_id="ip.maximum_horizontal_reinforcement",
-            kind="numeric",
-            demand=unreinforced_horizontal_ratio,
-            limit=0.02,
-            units="ratio",
-            comparison="<=",
-            tolerance=1e-12,
-        )
-        unreinforced_h_limit = (
-            600.0
-            if wall.horizontal_reinforcement_type == "Joint reinforcement"
-            else min(
-                2400.0,
-                0.5 * wall.length,
-                0.5 * wall.height if wall.edition == "S304:24" else math.inf,
+        # B2 / C2 / ER-7 / UI-2. Clause 7 / 8 set no area, spacing or anchorage
+        # limit for horizontal steel in an unreinforced wall: 10.15.1.3-10.15.1.4
+        # and 10.15.2 (11.15.1.3-11.15.1.4, 11.15.2) are headed for reinforced
+        # walls, and 7.10.1 / 8.10.1 send unreinforced shear to 7.10.2-7.10.5 /
+        # 8.10.2-8.10.5 only. Running bond: the steel is not relied upon (7.1.1
+        # Note, S304-14 PDF p49; 8.1.1 Note, S304:24 PDF p56), one information
+        # item. Stack pattern: the head-joint steel is checked below against
+        # 7.10.4 / 8.10.4 (800 / 400 mm, developed on both sides of the head
+        # joint). Bar fit and wire size (12.1.3 / 12.1.4, 13.1.3 / 13.1.4) apply
+        # to any reinforcement placed in masonry (12.1.6, S304-14 PDF p97).
+        stack = wall.bond_pattern == "Stack pattern"
+        if not stack:
+            add_check(
+                "pass",
+                "Horizontal reinforcement in unreinforced wall",
+                f"{wall.horizontal_reinforcement_type}, Av = {wall.horizontal_reinforcement_area:.1f} mm2 at s = "
+                f"{wall.horizontal_reinforcement_spacing:.0f} mm, is not relied upon: the unreinforced diagonal-shear "
+                f"and sliding resistances ({_edition_clause(wall, '7.10.2 / 7.10.5.1', '8.10.2 / 8.10.5')}) take no "
+                f"horizontal steel (Vs = 0), and Clause {_edition_clause(wall, '7', '8')} sets no area, spacing or "
+                "anchorage limit for it in running bond (the reinforced-wall limits of "
+                f"{_edition_clause(wall, '10.15.1.3-10.15.1.4 and 10.15.2', '11.15.1.3-11.15.1.4 and 11.15.2')} "
+                "do not apply).",
+                _edition_clause(wall, "7.1.1 Note", "8.1.1 Note"),
+                check_id="ip.horizontal_reinforcement_in_unreinforced_wall",
+                kind="info",
             )
-        )
-        add(
-            wall.horizontal_reinforcement_spacing <= unreinforced_h_limit + 1.0e-8,
-            "Horizontal reinforcement spacing",
-            f"Type = {wall.horizontal_reinforcement_type}; s = {wall.horizontal_reinforcement_spacing:.1f} mm; limit = {unreinforced_h_limit:.1f} mm.",
-            "10.15.1.3 / 10.15.1.4 applied by analogy" if wall.edition == "S304-14" else "11.15.1.3 / 11.15.1.4 applied by analogy",
-            check_id="ip.horizontal_reinforcement_spacing",
-            kind="numeric",
-            demand=wall.horizontal_reinforcement_spacing,
-            limit=unreinforced_h_limit,
-            units="mm",
-            comparison="<=",
-            tolerance=1e-8,
-        )
-        add(
-            wall.horizontal_anchorage_confirmed and wall.horizontal_continuity_confirmed,
-            "Horizontal reinforcement continuity and anchorage",
-            "Continuity and anchorage are confirmed." if wall.horizontal_anchorage_confirmed and wall.horizontal_continuity_confirmed else "Confirm continuity and anchorage before relying on horizontal reinforcement.",
-            "10.15.1.3 / 10.15.1.4 applied by analogy" if wall.edition == "S304-14" else "11.15.1.3 / 11.15.1.4 applied by analogy",
-            check_id="ip.horizontal_reinforcement_continuity_and_anchorage",
-            kind="review",
-        )
-        if wall.horizontal_reinforcement_type == "Bond beam bars" and detailing.horizontal_development_required is not None:
+        if wall.horizontal_reinforcement_type == "Bond beam bars" and detailing.horizontal_bar_diameter is not None:
             add(
-                detailing.horizontal_bar_diameter is not None
-                and detailing.horizontal_bar_diameter <= detailing.vertical_clearance_limit + 1.0e-8,
+                detailing.horizontal_bar_diameter <= detailing.vertical_clearance_limit + 1.0e-8,
                 "Bond-beam bar fit in masonry space",
                 f"Bar diameter = {detailing.horizontal_bar_diameter:.1f} mm; limit = {detailing.vertical_clearance_limit:.1f} mm.",
                 "12.1.3" if wall.edition == "S304-14" else "13.1.3",
@@ -3027,21 +3135,24 @@ def _checks(
                 comparison="<=",
                 tolerance=1e-8,
             )
-            add(
-                wall.available_horizontal_development >= detailing.horizontal_development_required - 1.0e-8,
-                "Bond-beam-bar development",
-                f"Available = {wall.available_horizontal_development:.0f} mm; required = "
-                f"{detailing.horizontal_development_required:.1f} mm ({detailing.horizontal_development_basis}); "
-                f"{_k1_text(wall)}.",
-                "12.4.2.3" if wall.edition == "S304-14" else "13.4.2.3",
-                check_id="ip.bond_beam_bar_development",
-                kind="numeric",
-                demand=wall.available_horizontal_development,
-                limit=detailing.horizontal_development_required,
-                units="mm",
-                comparison=">=",
-                tolerance=1e-8,
-            )
+            if stack and detailing.horizontal_development_required is not None:
+                # Ch: yield developed on both sides of the head joint (7.10.4 / 8.10.4).
+                add(
+                    wall.available_horizontal_development >= detailing.horizontal_development_required - 1.0e-8,
+                    "Bond-beam-bar development",
+                    f"Available = {wall.available_horizontal_development:.0f} mm; required = "
+                    f"{detailing.horizontal_development_required:.1f} mm ({detailing.horizontal_development_basis}); "
+                    f"{_k1_text(wall)}; yield developed on both sides of the head joint for Ch "
+                    f"({_edition_clause(wall, '7.10.4', '8.10.4')}).",
+                    "12.4.2.3" if wall.edition == "S304-14" else "13.4.2.3",
+                    check_id="ip.bond_beam_bar_development",
+                    kind="numeric",
+                    demand=wall.available_horizontal_development,
+                    limit=detailing.horizontal_development_required,
+                    units="mm",
+                    comparison=">=",
+                    tolerance=1e-8,
+                )
         if wall.horizontal_reinforcement_type == "Joint reinforcement":
             joint_limit = min(5.0, wall.mortar_joint_thickness / 2.0)
             too_small = wall.joint_wire_diameter < 3.0
@@ -3060,15 +3171,30 @@ def _checks(
             )
 
     if wall.bond_pattern == "Stack pattern":
+        # C1 / UI-3: unreinforced walls 7.10.4 (S304-14 PDF p56-57) / 8.10.4
+        # (S304:24 PDF p64); reinforced walls 10.10.4 (PDF p81) / 11.10.4 (PDF
+        # p98). Same rule: continuous horizontal steel at <= 800 mm (bond beams)
+        # or 400 mm (wire), developed on both sides of the head joint.
+        stack_clause = (_edition_clause(wall, "7.10.4", "8.10.4") if wall.wall_type == "Unreinforced masonry"
+                        else _edition_clause(wall, "10.10.4", "11.10.4"))
         stack_spacing = 800.0 if wall.horizontal_reinforcement_type == "Bond beam bars" else 400.0
-        stack_credited = _horizontal_area_credited(wall, section) > 0.0
+        stack_area, stack_credit_basis = _horizontal_credit(wall, section)
+        stack_credited = stack_area > 0.0
+        if stack_credited:
+            stack_text = (f" Type = {wall.horizontal_reinforcement_type}; s = {wall.horizontal_reinforcement_spacing:.0f} "
+                          f"mm; continuous, anchored and developed Av = {stack_area:.1f} mm2.")
+        elif wall.horizontal_reinforcement_type == "None" or wall.horizontal_reinforcement_area <= 0.0:
+            stack_text = " No horizontal reinforcement is entered."
+        else:
+            stack_text = (f" Type = {wall.horizontal_reinforcement_type}; s = {wall.horizontal_reinforcement_spacing:.0f} "
+                          f"mm; {stack_credit_basis.replace('Vs not credited: ', 'not credited as head-joint steel: ', 1)}.")
         add(
             stack_credited
             and wall.horizontal_reinforcement_spacing <= stack_spacing,
             "Stack-pattern head-joint reinforcement",
-            f"Continuous developed horizontal reinforcement is required; maximum spacing = {stack_spacing:.0f} mm"
-            + ("." if stack_credited else f"; {shear.horizontal_credit_basis or 'no horizontal reinforcement'}."),
-            "10.10.4" if wall.edition == "S304-14" else "11.10.4",
+            f"Continuous developed horizontal reinforcement is required; maximum spacing = {stack_spacing:.0f} mm."
+            + stack_text,
+            stack_clause,
             check_id="ip.stack_pattern_head_joint_reinforcement",
             kind="numeric",
             **(dict(demand=wall.horizontal_reinforcement_spacing, limit=stack_spacing, units="mm", comparison="<=",
@@ -3089,15 +3215,19 @@ def _checks(
                 comparison="<=",
                 tolerance=1e-8,
             )
-        stack_basis = ("Vr = phi_m 0.7 Ch (10.10.4)" if wall.edition == "S304-14"
-                       else "Vr = mu Ch without phi_m, as printed in 11.10.4 (p.91) (register I-4)")
+        if wall.wall_type == "Unreinforced masonry":
+            stack_basis = ("Vr = phi_m mu Ch, mu = 0.7 (7.10.4)" if wall.edition == "S304-14"
+                           else "Vr = mu Ch, mu = 1.0, without phi_m as printed in 8.10.4 (register I-4)")
+        else:
+            stack_basis = ("Vr = phi_m 0.7 Ch (10.10.4)" if wall.edition == "S304-14"
+                           else "Vr = mu Ch without phi_m, as printed in 11.10.4 (p.91) (register I-4)")
         add(
             wall.stack_vertical_shear is not None and wall.stack_joint_area is not None
             and wall.stack_vertical_shear <= (shear.stack_vertical_resistance or 0.0) + 1.0e-8,
             "Stack-pattern vertical joint shear",
             f"Vertical joint demand = {wall.stack_vertical_shear} kN; resistance = {shear.stack_vertical_resistance:.2f} kN "
             f"({stack_basis}). Enter the total area and vertical shear for the same assessed head-joint length.",
-            "10.10.4" if wall.edition == "S304-14" else "11.10.4",
+            stack_clause,
             "resistance",
             check_id="ip.stack_pattern_vertical_joint_shear",
             kind="numeric",
@@ -3509,6 +3639,9 @@ def calculate_wall(wall: WallInput) -> WallResult:
     ) if wall.edition == "S304-14" else (
         "8.10" if wall.wall_type == "Unreinforced masonry" else "11.10"
     )
+    # C1 / C2: the diagonal-shear quantities belong to 7.10.2 / 8.10.2
+    # (unreinforced) or 10.10.2 / 11.10.2 (reinforced), as in ip.diagonal_shear.
+    diagonal_clause = shear_clause + ".2"
     table4_row = "; Table 4 row '30 or more'" if wall.nominal_unit_strength >= 30.0 else ""
     semi_solid = wall.wall_type == "Unreinforced masonry" and wall.unreinforced_condition == URM_SEMI_SOLID
     if not reinforced:
@@ -3547,7 +3680,7 @@ def calculate_wall(wall: WallInput) -> WallResult:
                    "12.1.3" if wall.edition == "S304-14" else "13.1.3"),
         TraceEntry("gamma_g", f"{section.gamma_g:.4f}", "-",
                    "1.0 fully grouted or full solid block; otherwise (hollow, partially grouted, semi-solid) "
-                   "min(Ae/Ag, 0.5)", shear_clause),
+                   "min(Ae/Ag, 0.5)", diagonal_clause),
         TraceEntry("Pr,max", f"{cap:.3f}", "kN", "0.80 [sum(0.85 phi_m f'm,i Ai) + eligible compression-steel net force]", f"{flex_clause}.4"),
         TraceEntry("Mr(Pf)", "-" if moment_resistance is None else f"{moment_resistance:.3f}", "kN-m", mr_equation, f"{flex_clause}.2"),
     ]
@@ -3563,38 +3696,44 @@ def calculate_wall(wall: WallInput) -> WallResult:
             "d (squat)", _fmt(moment_point.reduced_depth if moment_point is not None else None, 1), "mm",
             _squat_text(wall, moment_point), "10.2.8" if wall.edition == "S304-14" else "11.2.8"))
     trace += [
-        TraceEntry("dv", f"{shear.effective_depth:.1f}", "mm", shear.effective_depth_basis, shear_clause),
-        TraceEntry("M/(Vdv)", f"{shear.moment_shear_ratio:.4f}", "-", "limited to 0.25 through 1.0", shear_clause),
+        TraceEntry("dv", f"{shear.effective_depth:.1f}", "mm", shear.effective_depth_basis, diagonal_clause),
+        TraceEntry("M/(Vdv)", f"{shear.moment_shear_ratio:.4f}", "-", "limited to 0.25 through 1.0", diagonal_clause),
         # vm: S304-14 7.10.2.3 (p56) / 10.10.2.3 (p81); S304:24 8.10.2.3 (PDF p63,
         # June 2025 errata); no vm in the S304:24 11.10.2 beta routes.
         TraceEntry("vm", _fmt(shear.masonry_shear_strength, 4), "MPa",
                    S304_24_URM_VM_NOTE if wall.edition == "S304:24" and not reinforced
                    else ("0.16(2 - Mf/(Vf dv)) sqrt(f'm)" if wall.edition == "S304-14"
                          else "not used: S304:24 11.10.2 beta route"),
-                   shear_clause if shear.masonry_shear_strength is None else shear_clause + ".2.3"),
-        TraceEntry("Vm", _fmt(shear.masonry_resistance), "kN", shear.method, shear_clause),
+                   diagonal_clause if shear.masonry_shear_strength is None else diagonal_clause + ".3"),
+        TraceEntry("Vm", _fmt(shear.masonry_resistance), "kN", shear.method, diagonal_clause),
+        # UI-2: an unreinforced wall has no Vs term, so no horizontal-steel credit text.
         TraceEntry("Vs", f"{shear.steel_resistance:.3f}", "kN",
-                   shear.method + (f"; {shear.horizontal_credit_basis}" if shear.horizontal_credit_basis else ""), shear_clause),
-        TraceEntry("Vr", _fmt(shear.resistance), "kN", "min(Vm + Vs, Vr,max)", shear_clause),
+                   shear.method + (f"; {shear.horizontal_credit_basis}" if shear.horizontal_credit_basis and reinforced
+                                   else "; no Vs term for an unreinforced wall" if not reinforced else ""),
+                   diagonal_clause),
+        TraceEntry("Vr", _fmt(shear.resistance), "kN", "min(Vm + Vs, Vr,max)", diagonal_clause),
         TraceEntry("Vr (no horizontal steel)", _fmt(shear.resistance_without_horizontal_steel), "kN",
-                   "Vr with Av = 0: horizontal steel required for in-plane shear when Vf exceeds it "
-                   f"({ {True: 'required', False: 'not required', None: 'undecided'}[shear.horizontal_steel_required]}; "
-                   "register I-17)",
-                   "10.15.1.4" if wall.edition == "S304-14" else "11.15.1.4"),
+                   ("Vr with Av = 0: horizontal steel required for in-plane shear when Vf exceeds it "
+                    f"({ {True: 'required', False: 'not required', None: 'undecided'}[shear.horizontal_steel_required]}; "
+                    "register I-17)") if reinforced else
+                   ("unreinforced wall: Vr has no Vs term, so horizontal steel is not required for diagonal shear "
+                    f"and {_edition_clause(wall, '10.15.1.4', '11.15.1.4')} does not apply (B2); stack-pattern "
+                    f"head-joint steel is checked against {_edition_clause(wall, '7.10.4', '8.10.4')}"),
+                   _edition_clause(wall, "10.15.1.4", "11.15.1.4") if reinforced else diagonal_clause),
         TraceEntry("self-weight", f"{self_weight:.3f}", "kN", self_weight_equation, "wall-level dead load"),
         TraceEntry("bond-beam grout", f"{grout_weight:.3f}", "kN",
                    grout_text or "no bond-beam course grout (no bond beams, or no ungrouted length)",
                    "2.2 (bond beam)" if wall.edition == "S304-14" else "3.1 (bond beam)"),
         TraceEntry("Pd", _fmt(pd), "kN", f"{pd_basis}; Pd_case = {PD_DEAD_LOAD_FACTOR} D_cnt + min(0, N_lat - N_cb) + N_cb, "
-                   "factor 0.9 in every combination (register I-1); Vm uses 0.25 max(0, Pd)", shear_clause),
-        TraceEntry("beta", "-" if shear.beta is None else f"{shear.beta:.6f}", "-", shear.method, shear_clause),
-        TraceEntry("theta", "-" if shear.theta_degrees is None else f"{shear.theta_degrees:.3f}", "deg", shear.method, shear_clause),
+                   "factor 0.9 in every combination (register I-1); Vm uses 0.25 max(0, Pd)", diagonal_clause),
+        TraceEntry("beta", "-" if shear.beta is None else f"{shear.beta:.6f}", "-", shear.method, diagonal_clause),
+        TraceEntry("theta", "-" if shear.theta_degrees is None else f"{shear.theta_degrees:.3f}", "deg", shear.method, diagonal_clause),
         TraceEntry("epsilon_x", "-" if shear.epsilon_x is None else f"{shear.epsilon_x:.7f}", "-",
-                   "S304:24 general shear method" + (f"; {shear.epsilon_x_basis}" if shear.epsilon_x_basis else ""), shear_clause),
+                   "S304:24 general shear method" + (f"; {shear.epsilon_x_basis}" if shear.epsilon_x_basis else ""), diagonal_clause),
         TraceEntry("ze", "-" if shear.ze is None else f"{shear.ze:.3f}", "mm",
-                   "S304:24 general shear method" + (f"; {shear.ze_basis}" if shear.ze_basis else ""), shear_clause),
+                   "S304:24 general shear method" + (f"; {shear.ze_basis}" if shear.ze_basis else ""), diagonal_clause),
         TraceEntry("ft", f"{section.ft:.3f}", "MPa", _ft_basis(wall), _ft_clause(wall)),
-        TraceEntry("Vr,slide", _fmt(sliding.resistance), "kN", sliding.method, shear_clause + ".5"),
+        TraceEntry("Vr,slide", _fmt(sliding.resistance), "kN", sliding.method, _sliding_clause(wall)),
         TraceEntry("Auc", "-" if wall.sliding_plane != "Between masonry courses" else f"{sliding.uncracked_area:.1f}",
                    "mm2",
                    ("between-course shear-bond area: " + sliding.uncracked_area_basis

@@ -237,13 +237,31 @@ def main() -> None:
 
         st.header("Vertical reinforcement")
         reinforced = wall_type != URM
+        # B3 / ER-6: base dowels of an unreinforced wall; their size and fy are the vertical-bar inputs.
+        urm_dowels = int(st.number_input(
+            "Unreinforced wall: base dowels crossing the support joint",
+            min_value=0,
+            value=0,
+            step=1,
+            disabled=reinforced,
+            help="S304-14 7.10.5.1 / S304:24 8.10.5: at the wall-to-support joint C = Pd plus the factored yield force "
+                 "phi_s As fy of vertical dowels developed on both sides of the joint (C in S304-14 2.3 / S304:24 3.2). "
+                 "Size and fy are the vertical-bar inputs; one dowel per grouted cell is assumed. Development uses the "
+                 "available vertical development (Development expander): S304-14 counts only fully developed dowels, "
+                 "S304:24 the force that can be developed (register I-13); a dowel larger than half the clear cell "
+                 "(12.1.3 / 13.1.3) is not counted. Never used between courses or in flexure.",
+        ))
+        dowel_inputs = not reinforced and urm_dowels > 0
         steel = st.columns(2)
-        bar_size = steel[0].selectbox("Vertical bar", list(BAR_AREAS), index=1, disabled=not reinforced)
+        bar_size = steel[0].selectbox("Vertical bar", list(BAR_AREAS), index=1, disabled=not reinforced and not dowel_inputs,
+                                      help="For an unreinforced wall with base dowels: the dowel size.")
         bar_count = int(steel[1].number_input("Number of bars", min_value=2, value=5, step=1, disabled=not reinforced))
         end_distance = st.number_input(
             "End bar to wall end (mm)", min_value=1.0, value=100.0, step=10.0, disabled=not reinforced
         )
-        fy = st.number_input("Steel yield strength fy (MPa)", min_value=200.0, max_value=400.0, value=400.0, step=10.0, disabled=not reinforced)
+        fy = st.number_input("Steel yield strength fy (MPa)", min_value=200.0, max_value=400.0, value=400.0, step=10.0,
+                             disabled=not reinforced and not dowel_inputs,
+                             help="For an unreinforced wall with base dowels: the dowel fy.")
         distribution_choice = st.selectbox(
             "Flexural reinforcement distributed along the length (S304-14 dv)",
             list(DISTRIBUTION_OPTIONS),
@@ -291,6 +309,10 @@ def main() -> None:
         horizontal_type = st.selectbox(
             "Horizontal reinforcement type",
             ["None", "Bond beam bars", "Joint reinforcement"],
+            help="Unreinforced walls: in running bond this steel is not relied upon and Clause 7 / 8 sets no limit for "
+                 "it (S304-14 7.1.1 Note / S304:24 8.1.1 Note); in stack pattern it ties the head joints and must be "
+                 "continuous and developed at no more than 800 mm (bond beams) or 400 mm (wire) (7.10.4 / 8.10.4). "
+                 "Bar fit and wire size follow 12.1.3-12.1.4 / 13.1.3-13.1.4.",
         )
         bond_beams = horizontal_type == "Bond beam bars"
         horizontal = st.columns(2)
@@ -356,11 +378,12 @@ def main() -> None:
                  "needs the declared value. Blank / not declared = no credit (the joint reinforcement is not credited).",
         )
         horizontal_anchored = st.checkbox(
-            "Joint reinforcement (or unreinforced-wall steel) anchored at both wall ends",
+            "Joint reinforcement anchored at both wall ends",
             value=False,
-            disabled=horizontal_type == "None" or (bond_beams and reinforced),
-            help="Joint reinforcement: mechanical anchorage developing fy (12.4.11.2(b) / 13.4.11.2 b)). Bond-beam bars "
-                 "of reinforced walls use the end-anchorage declaration above.",
+            disabled=horizontal_type != "Joint reinforcement",
+            help="Joint reinforcement: mechanical anchorage developing fy (12.4.11.2(b) / 13.4.11.2 b)), for the Vs "
+                 "credit of a reinforced wall and the head-joint steel of a stack-pattern wall. Bond-beam bars use the "
+                 "end-anchorage declaration above (B2: unreinforced running-bond steel needs no declaration).",
         )
         horizontal_continuous = st.checkbox("Horizontal reinforcement continuous along wall and at top", value=False, disabled=horizontal_type == "None", help="For design joint reinforcement, confirm full anchorage, Class B splices and corner/intersection detailing.")
         top_bar_choice = st.selectbox(
@@ -430,7 +453,10 @@ def main() -> None:
                                          help="Prefilled with min(100, t - 2 tf); declare the selected unit's clear cell. "
                                               "An entered value is kept when t or tf change.")
             epoxy = st.checkbox("Vertical bars are epoxy coated", value=False)
-            vertical_development = st.number_input("Available vertical development (mm)", min_value=1.0, value=1200.0, step=50.0)
+            vertical_development = st.number_input("Available vertical development (mm)", min_value=1.0, value=1200.0, step=50.0,
+                                                   help="Embedment available on each side of the critical section: the "
+                                                        "vertical bars of a reinforced wall, or the base dowels of an "
+                                                        "unreinforced wall.")
             horizontal_development = st.number_input("Available horizontal development (mm)", min_value=1.0, value=600.0, step=50.0)
             splice_present = st.checkbox("Vertical tension lap splice present", value=False)
             splice_class = st.selectbox("Splice class", ["B", "A"], disabled=not splice_present)
@@ -490,7 +516,7 @@ def main() -> None:
         horizontal_reinforcement_area=float(av) if horizontal_type != "None" else 0.0,
         horizontal_reinforcement_spacing=float(shear_spacing),
         horizontal_fy=float(horizontal_fy),
-        horizontal_anchorage_confirmed=bool(horizontal_anchored and horizontal_type != "None"),
+        horizontal_anchorage_confirmed=bool(horizontal_anchored and horizontal_type == "Joint reinforcement"),
         horizontal_continuity_confirmed=bool(horizontal_continuous and horizontal_type != "None"),
         horizontal_top_bar=bool(horizontal_top_bar and bond_beams),
         bond_beam_anchorage=BOND_BEAM_ANCHORAGE_OPTIONS[anchorage_choice] if bond_beams else None,
@@ -523,6 +549,7 @@ def main() -> None:
         uncracked_area_fraction=0.0,
         flashing_at_section=bool(flashing),
         flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,
+        urm_dowel_count=urm_dowels if not reinforced else 0,
         vertical_bars_developed_at_base=bool(developed and reinforced),
         developed_vertical_bar_count=((None if developed_count is None else int(developed_count))
                                       if reinforced and developed else 0),

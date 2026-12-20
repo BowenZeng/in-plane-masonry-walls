@@ -2,8 +2,10 @@
 
 G1 ports the S304:24 8.10.2.3 errata class (audit E1/E3 and C4). G3 ports the
 semi-solid units (A3), flashing (A4) and units above 30 MPa (B7) classes and adds
-the PR #1 findings ND-M3 and ERV-3. Later groups add the other audit classes of
-this file (dowels, Auc, horizontal steel) with their items.
+the PR #1 findings ND-M3 and ERV-3. G4 ports the unreinforced base dowels (B3)
+and horizontal steel (B2, C1, C2) classes and adds the PR #1 findings ER-6,
+ER-7, UI-2 and UI-3. Later groups add the other audit classes of this file (Auc)
+with their items.
 
 Every expected number below is worked by hand from the clause text and the CSA
 tables; none is taken from an engine helper. PDF page numbers refer to the
@@ -457,3 +459,315 @@ class UnitStrengthAbove30(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnreinforcedBaseDowels(unittest.TestCase):
+    """B3 and finding ER-6 (audit fcf40a7, final tests 25d2474). S304-14 7.10.5.1
+    (PDF p57) / S304:24 8.10.5 (PDF p64): at the wall-to-support joint
+    Vr = phi_m mu C (2014) or mu C (2024), C = Pd + the factored yield force of the
+    vertical dowels detailed to develop yield on both sides (symbols, S304-14 2.3
+    p29 / S304:24 3.2 p34). ld from 12.4.2.3 (p99) / 13.4.2.3 (p115), not less
+    than 300 mm; 12.1.3 / 13.1.3 (p97 / p107) bar fit; both apply to any
+    reinforcement in masonry (12.1.6). PR #1 port: urm_dowel_count is a new input,
+    the dowel size and fy are the vertical-bar inputs, the result is the INFO check
+    ip.unreinforced_base_dowels, and S304:24 credits a short dowel in proportion
+    (3.2 C "factored tensile force that can be developed", register I-13) while
+    S304-14 is all or nothing (dowels detailed to develop yield).
+
+    Fixture: hollow_3000 with Pd = 40 kN, Vf = 40 kN, cell 100 mm, available
+    vertical development 1200 mm, f'gr = 20 MPa (WallInput default)."""
+
+    def base(self, **changes):
+        return hollow_3000(dead_load_compression=40.0, factored_shear=40.0, factored_moment=20.0, factored_axial=40.0,
+                           **changes)
+
+    def test_developed_dowel_is_added_to_c(self):
+        none = calculate_wall(self.base())
+        # 7.10.5.1: Vr = phi_m mu C = 0.6 x 1.0 x 40 = 24.0 kN < Vf = 40: blocked.
+        self.assertAlmostEqual(none.sliding.resistance, 24.0, places=9)
+        self.assertEqual(status(none, "ip.sliding_shear"), "BLOCKED")
+        # Required dowel area: (40000 / 0.6 - 40000) / (0.85 x 400) = 26666.7 / 340 = 78.431 mm2.
+        self.assertAlmostEqual(none.sliding.required_dowel_area, (40_000 / 0.6 - 40_000) / 340.0, places=9)
+        self.assertFalse(any(c.check_id == "ip.unreinforced_base_dowels" for c in none.checks))
+        for edition, expected in (("S304-14", 44.4), ("S304:24", 74.0)):
+            with self.subTest(edition=edition):
+                one = calculate_wall(self.base(edition=edition, urm_dowel_count=1, bar_size="10M"))
+                # 10M, db = 11.3 mm, Ab = 100 mm2, k3 = 0.8 (not 25M), k1 = k2 = 1, Ktr = 0:
+                # (dcs + Ktr) = min(dcs, 2.5 db) = min(50 (S304-14: cell/2) or 95 (S304:24: t/2), 28.25) = 28.25 mm;
+                # ld = 1.15 x 0.8 x 400 x 100 / (28.25 x sqrt(20)) = 36800 / 126.338 = 291.3 mm -> 300 mm minimum.
+                self.assertAlmostEqual(one.detailing.vertical_development_required, 300.0)
+                self.assertAlmostEqual(one.sliding.developed_vertical_area, 100.0)
+                # C = 40000 + phi_s As fy = 40000 + 0.85 x 100 x 400 = 74000 N.
+                # S304-14: Vr = 0.6 x 1.0 x 74.0 = 44.4 kN; S304:24: Vr = 1.0 x 74.0 = 74.0 kN (ER-6; PR #1: 24.0 / 40.0).
+                self.assertAlmostEqual(one.sliding.resistance, expected, places=9)
+                self.assertEqual(status(one, "ip.sliding_shear"), "PASS")
+                self.assertEqual(status(one, "ip.unreinforced_base_dowels"), "INFO")
+                detail = check(one, "Unreinforced-wall base dowels").detail
+                self.assertIn("C = max(0, Pd + phi_s As,dev fy) = max(0, 40.00 + 34.00) = 74.00 kN", detail)
+                self.assertIn("not used in flexure", detail)
+        # Two 15M (db = 16.0, Ab = 200): (dcs + Ktr) = min(50, 40) = 40 mm;
+        # ld = 1.15 x 0.8 x 400 x 200 / (40 x 4.47214) = 73600 / 178.885 = 411.4 mm <= 1200.
+        # C = 40000 + 0.85 x 400 x 400 = 176000 N; S304-14 Vr = 0.6 x 176.0 = 105.6 kN.
+        two = calculate_wall(self.base(urm_dowel_count=2, bar_size="15M"))
+        self.assertAlmostEqual(two.detailing.vertical_development_required, 73_600 / (40.0 * math.sqrt(20.0)), places=6)
+        self.assertAlmostEqual(two.sliding.resistance, 105.6, places=9)
+
+    def test_sliding_label_names_c(self):
+        # ER-6 label: the support-joint method states phi_m mu C (7.10.5.1) / mu C (8.10.5).
+        method14 = calculate_wall(self.base(urm_dowel_count=1, bar_size="10M")).sliding.method
+        self.assertIn("Vr = phi_m mu C (7.10.5.1)", method14)
+        self.assertNotIn("phi_m mu P1", method14)
+        method24 = calculate_wall(self.base(edition="S304:24", urm_dowel_count=1, bar_size="10M")).sliding.method
+        self.assertIn("Vr = mu C without phi_m", method24)
+        self.assertIn("8.10.5", method24)
+
+    def test_short_dowel_follows_the_edition_rule(self):
+        # Available 250 mm < ld = 300 mm (10M, above).
+        short = self.base(urm_dowel_count=1, bar_size="10M", available_vertical_development=250.0)
+        r14 = calculate_wall(short)
+        # S304-14 7.10.5.1: only dowels detailed to develop yield count: As,dev = 0, Vr = 0.6 x 40 = 24.0 kN.
+        self.assertEqual(r14.sliding.developed_vertical_area, 0.0)
+        self.assertAlmostEqual(r14.sliding.resistance, 24.0, places=9)
+        self.assertEqual(status(r14, "ip.unreinforced_base_dowels"), "INFO")
+        self.assertIn("not credited", check(r14, "Unreinforced-wall base dowels").detail)
+        r24 = calculate_wall(replace(short, edition="S304:24"))
+        # S304:24 3.2 C: kdev = 250 / 300 = 0.83333; As,dev = 100 x 0.83333 = 83.333 mm2;
+        # C = 40000 + 0.85 x 83.333 x 400 = 40000 + 28333.3 = 68333.3 N; Vr = mu C = 68.333 kN
+        # (the audit gave 0 here; the PR #1 proportional rule, register I-13, governs).
+        self.assertAlmostEqual(r24.sliding.developed_vertical_area, 100.0 * 250.0 / 300.0, places=9)
+        self.assertAlmostEqual(r24.sliding.resistance, 40.0 + 0.85 * (100.0 * 250.0 / 300.0) * 400.0 / 1000.0, places=9)
+        self.assertAlmostEqual(r24.sliding.resistance, 68.333333, places=5)
+        self.assertIn("3.2 C", check(r24, "Unreinforced-wall base dowels").detail)
+
+    def test_oversized_dowel_is_not_credited(self):
+        # 12.1.3 / 13.1.3: 25M, db = 25.2 mm > 40 / 2 = 20 mm: not counted; Vr = Pd route only.
+        for edition, clause, expected in (("S304-14", "12.1.3", 24.0), ("S304:24", "13.1.3", 40.0)):
+            with self.subTest(edition=edition):
+                big = calculate_wall(self.base(edition=edition, urm_dowel_count=1, bar_size="25M",
+                                               least_clear_cell_dimension=40.0))
+                self.assertEqual(big.sliding.developed_vertical_area, 0.0)
+                self.assertAlmostEqual(big.sliding.resistance, expected, places=9)
+                self.assertIn(clause, check(big, "Unreinforced-wall base dowels").detail)
+
+    def test_dowels_only_at_the_support_joint_and_never_in_flexure(self):
+        between = calculate_wall(self.base(urm_dowel_count=2, bar_size="15M", sliding_plane="Between masonry courses",
+                                           uncracked_area_fraction=0.0))
+        # 7.10.5.1 between courses: 0.16 phi_m sqrt(f'm) Auc + phi_m mu P1 with Auc = 0 (no C):
+        # Vr = 0.6 x 1.0 x 40 = 24.0 kN.
+        self.assertEqual(between.sliding.developed_vertical_area, 0.0)
+        self.assertAlmostEqual(between.sliding.resistance, 24.0, places=9)
+        self.assertEqual(status(between, "ip.unreinforced_base_dowels"), "INFO")
+        self.assertIn("between masonry courses", check(between, "Unreinforced-wall base dowels").detail)
+        plain = calculate_wall(self.base())
+        doweled = calculate_wall(self.base(urm_dowel_count=2, bar_size="15M"))
+        self.assertEqual(plain.moment_resistance, doweled.moment_resistance)
+        self.assertEqual(plain.axial_cap, doweled.axial_cap)
+        self.assertEqual(doweled.section.bar_positions, ())
+
+    def test_dowel_count_is_validated(self):
+        for value in (-1, 1.5, True):
+            with self.subTest(value=value), self.assertRaises(CalculationError):
+                calculate_wall(self.base(urm_dowel_count=value))
+        # A reinforced wall's dowels are its developed vertical bars: no silent second input.
+        with self.assertRaises(CalculationError):
+            calculate_wall(WallInput(urm_dowel_count=1))
+
+
+class UnreinforcedHorizontalSteel(unittest.TestCase):
+    """B2, C1, C2 and findings ER-7, UI-2, UI-3 (audit 152f030, final tests
+    25d2474). 7.1.1 Note (S304-14 p49) / 8.1.1 Note (S304:24 p56): reinforcement
+    not relied upon may be ignored. 7.10.4 (p56-57) / 8.10.4 (p64): stack pattern
+    needs continuous horizontal steel at <= 800 mm (bond beams) or 400 mm (wire);
+    Vr = phi_m mu Ch, mu = 0.7 (2014) or Vr = mu Ch, mu = 1.0 (2024). The 2 %,
+    600 mm, lw/2 and anchorage limits are reinforced-wall rules (10.15 / 11.15) and
+    do not apply. 12.1.3 / 12.1.4 apply to any reinforcement in masonry (12.1.6,
+    p97). PR #1 port: checks are looked up by check_id; the audit "warning" is an
+    INFO check; bond-beam bars credited as head-joint steel keep PR #1's end
+    anchorage declaration (bond_beam_anchorage)."""
+
+    REINFORCED_WALL_LIMITS = (
+        "ip.maximum_horizontal_reinforcement",
+        "ip.horizontal_reinforcement_spacing",
+        "ip.horizontal_reinforcement_continuity_and_anchorage",
+    )
+
+    def assertNoCheck(self, result, check_id):  # noqa: N802
+        self.assertFalse(any(c.check_id == check_id for c in result.checks), check_id)
+
+    def stack(self, **changes):
+        # 1200 mm long, 3000 mm high stack-pattern wall; one 15M bond-beam bar
+        # (Ab = 200 mm2) per level; development well over the 300 mm minimum.
+        base = urm(
+            length=1200.0,
+            bond_pattern="Stack pattern",
+            factored_shear=20.0,
+            factored_moment=20.0,
+            horizontal_reinforcement_type="Bond beam bars",
+            horizontal_bar_size="15M",
+            horizontal_reinforcement_area=200.0,
+            horizontal_reinforcement_spacing=800.0,
+            horizontal_anchorage_confirmed=True,
+            horizontal_continuity_confirmed=True,
+            available_horizontal_development=2000.0,
+            bond_beam_anchorage="mechanical",
+        )
+        return replace(base, **changes)
+
+    def test_running_bond_wire_at_800_is_information_only(self):
+        # ER-7 / UI-2: PR #1 blocked this wall on the 600 mm limit "applied by analogy".
+        wire = urm(
+            horizontal_reinforcement_type="Joint reinforcement",
+            horizontal_reinforcement_area=21.0,
+            horizontal_reinforcement_spacing=800.0,
+        )
+        for confirmed in (True, False):
+            for edition, note in (("S304-14", "7.1.1 Note"), ("S304:24", "8.1.1 Note")):
+                with self.subTest(edition=edition, confirmed=confirmed):
+                    result = calculate_wall(
+                        replace(
+                            wire,
+                            edition=edition,
+                            horizontal_anchorage_confirmed=confirmed,
+                            horizontal_continuity_confirmed=confirmed,
+                        )
+                    )
+                    for check_id in self.REINFORCED_WALL_LIMITS:
+                        self.assertNoCheck(result, check_id)
+                    info = check(result, "Horizontal reinforcement in unreinforced wall")
+                    self.assertEqual(status(result, "ip.horizontal_reinforcement_in_unreinforced_wall"), "INFO")
+                    self.assertEqual(info.clause, note)
+                    self.assertIn("800 mm", info.detail)
+                    # 3.65 mm wire within 3.0 to min(5, 10/2) = 5 mm (12.1.4 / 13.1.4).
+                    self.assertEqual(status(result, "ip.joint_reinforcement_wire_diameter"), "PASS")
+                    self.assertNoCheck(result, "ip.stack_pattern_head_joint_reinforcement")
+                    self.assertEqual(result.shear.steel_resistance, 0.0)
+                    # UI-2: no reinforced-wall Vs sentence in the unreinforced diagonal shear.
+                    self.assertNotIn("Vs not credited", check(result, "Diagonal shear").detail)
+                    self.assertNotIn("not credited", trace(result, "Vs").equation)
+                    self.assertNotIn("limit 600 mm", trace(result, "Vs").equation)
+
+    def test_running_bond_bond_beam_keeps_fit_but_not_development(self):
+        result = calculate_wall(
+            urm(
+                horizontal_reinforcement_type="Bond beam bars",
+                horizontal_bar_size="15M",
+                horizontal_reinforcement_area=200.0,
+                horizontal_reinforcement_spacing=1600.0,
+                available_horizontal_development=100.0,
+            )
+        )
+        # 15M: db = 16.0 mm <= 100 / 2 = 50 mm (12.1.3).
+        self.assertEqual(status(result, "ip.bond_beam_bar_fit_in_masonry_space"), "PASS")
+        # Not relied upon in running bond: no development gate.
+        self.assertNoCheck(result, "ip.bond_beam_bar_development")
+        self.assertEqual(status(result, "ip.horizontal_reinforcement_in_unreinforced_wall"), "INFO")
+        for check_id in self.REINFORCED_WALL_LIMITS:
+            self.assertNoCheck(result, check_id)
+
+    def test_stack_bond_beams_at_800_pass_and_at_1000_are_blocked(self):
+        # 7.10.4 / 8.10.4: bond beams at <= 800 mm (PR #1 blocked 800 mm on the 600 mm limit by analogy).
+        for edition, clause in (("S304-14", "7.10.4"), ("S304:24", "8.10.4")):
+            with self.subTest(edition=edition):
+                ok = calculate_wall(replace(self.stack(), edition=edition))
+                head = check(ok, "Stack-pattern head-joint reinforcement")
+                self.assertEqual(status(ok, "ip.stack_pattern_head_joint_reinforcement"), "PASS")
+                self.assertEqual(head.clause, clause)
+                self.assertIn("800 mm", head.detail)
+                self.assertIn("200.0 mm2", head.detail)
+                self.assertEqual(status(ok, "ip.bond_beam_bar_development"), "PASS")
+                for check_id in self.REINFORCED_WALL_LIMITS + ("ip.horizontal_reinforcement_in_unreinforced_wall",):
+                    self.assertNoCheck(ok, check_id)
+                wide = calculate_wall(replace(self.stack(horizontal_reinforcement_spacing=1000.0), edition=edition))
+                self.assertEqual(status(wide, "ip.stack_pattern_head_joint_reinforcement"), "BLOCKED")
+
+    def test_stack_bond_beam_development_and_anchorage_are_required(self):
+        # 12.4.2.3 / 13.4.2.3: ld is never less than 300 mm, so 100 mm cannot
+        # develop yield on both sides of the head joint (7.10.4 Ch definition).
+        for edition in ("S304-14", "S304:24"):
+            with self.subTest(edition=edition):
+                result = calculate_wall(replace(self.stack(available_horizontal_development=100.0), edition=edition))
+                self.assertEqual(status(result, "ip.bond_beam_bar_development"), "BLOCKED")
+                self.assertEqual(status(result, "ip.stack_pattern_head_joint_reinforcement"), "BLOCKED")
+                undeclared = calculate_wall(replace(self.stack(bond_beam_anchorage=None), edition=edition))
+                self.assertEqual(status(undeclared, "ip.stack_pattern_head_joint_reinforcement"), "BLOCKED")
+                self.assertIn("end anchorage not declared",
+                              check(undeclared, "Stack-pattern head-joint reinforcement").detail)
+
+    def test_stack_wire_at_400_passes_and_at_500_is_blocked(self):
+        wire = self.stack(
+            horizontal_reinforcement_type="Joint reinforcement",
+            horizontal_reinforcement_area=21.0,
+            horizontal_reinforcement_spacing=400.0,
+            bond_beam_anchorage=None,
+        )
+        for edition in ("S304-14", "S304:24"):
+            with self.subTest(edition=edition):
+                self.assertEqual(status(calculate_wall(replace(wire, edition=edition)),
+                                        "ip.stack_pattern_head_joint_reinforcement"), "PASS")
+                wide = replace(wire, edition=edition, horizontal_reinforcement_spacing=500.0)
+                self.assertEqual(status(calculate_wall(wide), "ip.stack_pattern_head_joint_reinforcement"), "BLOCKED")
+
+    def test_stack_vertical_joint_shear_friction(self):
+        # UI-3: clause 7.10.4 / 8.10.4, not the reinforced-wall 10.10.4 / 11.10.4.
+        # Four levels of one 15M cross the head joint (3000 mm high, s = 800 mm):
+        # As = 4 x 200 = 800 mm2; Ch = phi_s As fy = 0.85 x 800 x 400 = 272 000 N.
+        # S304-14 7.10.4: Vr = phi_m mu Ch = 0.6 x 0.7 x 272 = 114.24 kN < 120: blocked.
+        # S304:24 8.10.4: Vr = mu Ch = 1.0 x 272 = 272 kN >= 120: pass.
+        # (PR #1: 0.0 kN in both, as the 800 mm spacing was refused by analogy to 10.15.1.4.)
+        wall = self.stack(stack_joint_area=800.0, stack_vertical_shear=120.0)
+        for edition, expected, expected_status, clause in (
+            ("S304-14", 114.24, "BLOCKED", "7.10.4"),
+            ("S304:24", 272.0, "PASS", "8.10.4"),
+        ):
+            with self.subTest(edition=edition):
+                result = calculate_wall(replace(wall, edition=edition))
+                self.assertAlmostEqual(result.shear.stack_vertical_resistance, expected, places=9)
+                joint = check(result, "Stack-pattern vertical joint shear")
+                self.assertEqual(status(result, "ip.stack_pattern_vertical_joint_shear"), expected_status)
+                self.assertEqual(joint.clause, clause)
+                self.assertEqual(trace(result, "Vr,vertical joint").clause, clause)
+
+    def test_reinforced_stack_pattern_keeps_its_own_clauses(self):
+        wall = WallInput(
+            bond_pattern="Stack pattern",
+            horizontal_reinforcement_type="Bond beam bars",
+            horizontal_bar_size="15M",
+            horizontal_reinforcement_area=200.0,
+            horizontal_reinforcement_spacing=800.0,
+            horizontal_anchorage_confirmed=True,
+            horizontal_continuity_confirmed=True,
+            bond_beam_anchorage="mechanical",
+            stack_joint_area=800.0,
+            stack_vertical_shear=50.0,
+        )
+        for edition, clause in (("S304-14", "10.10.4"), ("S304:24", "11.10.4")):
+            with self.subTest(edition=edition):
+                result = calculate_wall(replace(wall, edition=edition))
+                self.assertEqual(check(result, "Stack-pattern head-joint reinforcement").clause, clause)
+                self.assertEqual(check(result, "Stack-pattern vertical joint shear").clause, clause)
+                self.assertEqual(trace(result, "Vr,vertical joint").clause, clause)
+
+    def test_diagonal_and_sliding_clause_labels(self):
+        # C1 / C2: the clause of the check and of the trace rows follows the wall type.
+        cases = (
+            (urm(), "S304-14", "7.10.2", "7.10.5.1"),
+            (urm(), "S304:24", "8.10.2", "8.10.5"),
+            (WallInput(), "S304-14", "10.10.2", "10.10.5.1"),
+            (WallInput(), "S304:24", "11.10.2", "11.10.5.1"),
+            (WallInput(wall_type="Partially grouted reinforced masonry"), "S304-14", "10.10.2", "10.10.5.1"),
+        )
+        for wall, edition, clause, sliding_clause in cases:
+            with self.subTest(wall=wall.wall_type, edition=edition):
+                result = calculate_wall(replace(wall, edition=edition))
+                self.assertEqual(check(result, "Diagonal shear").clause, clause)
+                for row in ("Vr", "Vm", "Vs", "gamma_g", "dv", "M/(Vdv)", "Pd"):
+                    self.assertEqual(trace(result, row).clause, clause, row)
+                self.assertEqual(check(result, "Sliding shear").clause, sliding_clause)
+                self.assertEqual(trace(result, "Vr,slide").clause, sliding_clause)
+        # vm row: 7.10.2.3 for the unreinforced S304-14 wall.
+        self.assertEqual(trace(calculate_wall(urm()), "vm").clause, "7.10.2.3")
+        # The no-horizontal-steel row of an unreinforced wall cites its own shear clause, not 10.15.1.4.
+        row = trace(calculate_wall(urm()), "Vr (no horizontal steel)")
+        self.assertEqual(row.clause, "7.10.2")
+        self.assertIn("no Vs term", row.equation)
+        self.assertEqual(trace(calculate_wall(WallInput()), "Vr (no horizontal steel)").clause, "10.15.1.4")
