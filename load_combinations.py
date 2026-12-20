@@ -43,7 +43,9 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); audit port 2026-12 G1 (S304:24 8.10.2.3 errata); "
                          "G2 (squat dew at the tension-steel centroid; no a >= d cut-off); "
                          "G3 (full solid / semi-solid units; flashing at the checked section); "
-                         "G4 (unreinforced base dowels in C; unreinforced horizontal steel per Cl. 7 / 8)")
+                         "G4 (unreinforced base dowels in C; unreinforced horizontal steel per Cl. 7 / 8); "
+                         "G5 (S304-14 dv max(0.9d, 0.72lw) without distributed steel; no end-bar minimum; "
+                         "hooks of any size, no ld with end anchorage, no joint-wire anchorage tick)")
 
 
 @dataclass(frozen=True)

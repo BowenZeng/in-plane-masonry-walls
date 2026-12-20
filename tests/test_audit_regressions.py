@@ -82,7 +82,11 @@ class AuditRegressions(unittest.TestCase):
         # end anchorage (hook) and a declared 40 mm clear spacing inside the beam.
         base = WallInput(edition="S304:24", horizontal_reinforcement_type="Bond beam bars", horizontal_reinforcement_area=200.0, bond_beam_anchorage="standard_hook", bars_per_bond_beam=2, bond_beam_bar_clear_spacing=40.0, horizontal_continuity_confirmed=True)
         self.assertGreater(calculate_wall(base).shear.steel_resistance, 0.0)
-        for changes in ({"available_horizontal_development": 100.0}, {"horizontal_continuity_confirmed": False}):
+        # G5 (ERV-1): the hooked bars need no straight ld (S304:24 11.10.2.1 with
+        # 17.7.5), so a short straight embedment alone no longer removes Vs; it
+        # does where no end anchorage is declared, and discontinuity always does.
+        self.assertGreater(calculate_wall(replace(base, available_horizontal_development=100.0)).shear.steel_resistance, 0.0)
+        for changes in ({"available_horizontal_development": 100.0, "bond_beam_anchorage": None}, {"horizontal_continuity_confirmed": False}):
             result = calculate_wall(replace(base, **changes))
             self.assertEqual(result.shear.steel_resistance, 0.0)
             self.assertTrue(any(c.level == "blocked" for c in result.checks))

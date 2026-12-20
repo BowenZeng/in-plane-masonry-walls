@@ -314,7 +314,8 @@ class InPlaneEngineTests(unittest.TestCase):
             )
         )
         # F-080: bond-beam bars are credited only with a declared end anchorage
-        # (a standard hook anchors 15M and smaller bars, 12.4.11.2 / 13.4.11.2).
+        # (G5, ERV-1: a standard hook of 90 degrees or more, any bar size, or
+        # mechanical anchorage; S304:24 11.10.2.1 with 17.7.5).
         self.assertIsNone(unanchored.wall.bond_beam_anchorage)
         anchored = calculate_wall(
             replace(
@@ -329,7 +330,11 @@ class InPlaneEngineTests(unittest.TestCase):
     def test_bond_beam_development_is_checked(self) -> None:
         # F-066: the item is a requirement only where the steel is needed for
         # in-plane shear; Vf = 300 kN exceeds Vr without horizontal steel
-        # (267.3 kN), so the short development is blocked.
+        # (267.3 kN). G5 (ERV-1): bars hooked at both wall ends (16.7.6 /
+        # 16.8.5.4; textbook 7.4.2) need no straight ld in addition, so 100 mm
+        # of straight embedment does not stop the credit:
+        #   Vs = 0.6 phi_s Av fy dv / s = 0.6 x 0.85 x 200 x 400 x 4000 / 200
+        #      = 816 000 N = 816.0 kN (dv = 0.8 lw = 4000 mm, s = 200 mm).
         wall = replace(
             self.example,
             factored_shear=300.0,
@@ -340,12 +345,22 @@ class InPlaneEngineTests(unittest.TestCase):
             horizontal_continuity_confirmed=True,
             available_horizontal_development=100.0,
         )
-        result = calculate_wall(wall)
-        check = next(c for c in result.checks if c.title == "Bond-beam-bar development")
-        self.assertEqual(check.level, "blocked")
-        self.assertEqual(result.shear.steel_resistance, 0.0)
+        hooked = calculate_wall(wall)
+        check = next(c for c in hooked.checks if c.title == "Bond-beam-bar development")
+        self.assertEqual((check.level, check.kind), ("pass", "info"))
+        self.assertIn("no straight development length is required", check.detail)
+        self.assertAlmostEqual(hooked.shear.steel_resistance, 816.0, places=6)
+        # Where ld is still a credit condition the short development blocks:
+        # no end anchorage declared, and stack-pattern head-joint steel, which
+        # must develop fy on both sides of the joint (10.10.4 / 7.10.4);
+        # required ld = 411.4 mm > 100 mm available.
+        for changes in ({"bond_beam_anchorage": None}, {"bond_pattern": "Stack pattern"}):
+            result = calculate_wall(replace(wall, **changes))
+            check = next(c for c in result.checks if c.title == "Bond-beam-bar development")
+            self.assertEqual(check.level, "blocked", changes)
+            self.assertEqual(result.shear.steel_resistance, 0.0)
         # At Vf = 200 kN <= Vm = 233.96 kN the steel is not required: information only.
-        not_required = calculate_wall(replace(wall, factored_shear=200.0))
+        not_required = calculate_wall(replace(wall, factored_shear=200.0, bond_beam_anchorage=None))
         check = next(c for c in not_required.checks if c.title == "Bond-beam-bar development")
         self.assertEqual((check.level, check.kind), ("pass", "info"))
         self.assertIn("Not required for in-plane shear", check.detail)

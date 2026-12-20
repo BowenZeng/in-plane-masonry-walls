@@ -56,9 +56,15 @@ UNIT_FACE_SHELL_REFERENCE = {
     "minimum": {140.0: 25.0, 190.0: 30.0, 240.0: 35.0, 290.0: 35.0},
 }
 WALL_ROLES = ("loadbearing_shear_wall", "non_loadbearing_shear_wall", "infill_shear_wall")
-# End anchorage of bond-beam shear bars (S304-14 12.4.11.2; S304:24 13.4.11.2):
-# a standard stirrup hook anchors 15M and smaller bars only; mechanical
-# anchorage develops fy for any size (F-080).
+# End anchorage of bond-beam shear bars at the wall ends: a standard hook of
+# 90 degrees or more around the end vertical bar, or mechanical anchorage that
+# develops fy (F-080), for any bar size (ERV-1). The wall clauses name the
+# 90-degree hook for horizontal bars of every size (S304-14 16.7.6 / 16.8.5.4,
+# PDF p119 / p121; S304:24 11.10.2.1 with 17.7.5, PDF p95 / p138; textbook
+# 7.4.2). 12.4.11.2(a) / 13.4.11.2 a) limit the stirrup hook to 15M and
+# smaller bars; that is the beam stirrup rule (S304-14 11.3.2.2), reported as
+# information for larger bond-beam bars. Declared bars need no straight
+# development length in running bond (it is information there).
 BOND_BEAM_ANCHORAGES = ("standard_hook", "mechanical")
 HOOK_ANCHORED_BAR_SIZES = ("10M", "15M")
 # Table route of S304-14 12.4.2.4 / S304:24 13.4.2.4 (Table 10): coefficient for
@@ -116,8 +122,13 @@ INTERPRETATIONS = {
     "I-7": _register("eps_x doubling under net tension",
                      "only when Mf <= |Pf| e_t (compression face cracked)", "P", "none", "F-065"),
     "I-8": _register("S304-14 dv for walls without distributed flexural reinforcement",
-                     "declared flexural_reinforcement_distributed; false -> min(0.8 lw, d)", "P",
-                     "the declaration is required for S304-14 walls with fewer than 3 bars", "F-101"),
+                     "declared flexural_reinforcement_distributed; true -> 0.8 lw (10.10.2.1, PDF p80); false -> "
+                     "max(0.9 d, 0.72 lw) (2.3 dv, PDF p30), d to the centroid of the bars in the tension half "
+                     "(the far bar of a two-bar wall); undeclared: 3 or more evenly spaced bars read as distributed, "
+                     "two bars as not distributed; G5 (ER-5, ND-5) replaced min(0.8 lw, d), which is in neither "
+                     "clause", "P",
+                     "INCOMPLETE for an undeclared two-bar S304-14 wall while max(0.9 d, 0.72 lw) < 0.8 lw",
+                     "F-101, ER-5, ND-5"),
     "I-9": _register("Partially grouted flexure model",
                      "discrete segments (Table 4 Note 3 second option); the smeared value is reported beside it",
                      "P", "none", "F-071"),
@@ -150,15 +161,23 @@ INTERPRETATIONS = {
                       "as stated; the General method raises", "F-034"),
     "I-16": _register("k1 for bond-beam bars", "declared horizontal_top_bar", "declaration",
                       "required when bond beams are entered", "F-037"),
-    "I-17": _register("Horizontal steel beyond the spacing limit; spacing items where no shear steel is needed",
+    "I-17": _register("Horizontal steel beyond the spacing limit; spacing items where no shear steel is needed; "
+                      "end anchorage of horizontal shear steel",
                       "not credited; items not applicable when Vf <= Vr(Av = 0); reinforced walls only: "
                       "unreinforced walls get no 10.15 / 11.15 item (G4, B2: formerly applied by analogy), "
                       "running-bond steel is information (7.1.1 / 8.1.1 Note) and stack-pattern steel is "
-                      "checked against 7.10.4 / 8.10.4",
-                      "C + P", "none", "F-046, F-066"),
+                      "checked against 7.10.4 / 8.10.4; end anchorage (G5, ERV-1, reverses the F-080 hook-size "
+                      "limit and the joint-wire anchorage tick): bond-beam bars of any size with a declared "
+                      "standard hook of 90 degrees or more or mechanical anchorage (S304-14 16.7.6 / 16.8.5.4; "
+                      "S304:24 11.10.2.1 with 17.7.5; textbook 7.4.2), no straight ld in addition in running bond; "
+                      "joint wire needs none (10.15.3 / 11.15.3); 12.4.11.2 / 13.4.11.2 read as the beam stirrup "
+                      "rule (11.3.2.2) and shown as information",
+                      "C + P", "none", "F-046, F-066, F-080, B1, ERV-1"),
     "I-18": _register("Minimum vertical steel for s <= 4t",
-                      "total As >= 0.00125 t lw (C); end-bar tributary rule (P)", "C + P",
-                      "none; both named in the detail", "F-075"),
+                      "total As >= 0.00125 t lw, as printed (S304-14 10.15.1.1, PDF p84; S304:24 11.15.1.1, "
+                      "PDF p101); the end-bar tributary rule 0.00125 t min(e + s/2, 4t) is removed (G5, ND-6: "
+                      "not in either clause)", "C",
+                      "none", "F-075, ND-6"),
     "I-19": _register("Column definition h > 5(t+10) and lw < 3(t+10)",
                       "partially grouted, hollow or ungrouted semi-solid elements blocked (7.1.2 / 8.1.2)", "C",
                       "ip.column_dimension_limits FAIL", "F-089, R08"),
@@ -299,15 +318,19 @@ class WallInput:
     horizontal_reinforcement_area: float = 0.0
     horizontal_reinforcement_spacing: float = 200.0
     horizontal_fy: float = 400.0
-    # Joint reinforcement (and URM) end anchorage confirmation. Bond-beam bars
-    # use the declared bond_beam_anchorage instead (F-080).
+    # Former joint-reinforcement anchorage tick. Not read since G5 (ERV-1):
+    # joint wire needs no end anchorage (S304-14 10.15.3 / S304:24 11.15.3);
+    # bond-beam bars use the declared bond_beam_anchorage (F-080). Kept so
+    # saved inputs and case records still load.
     horizontal_anchorage_confirmed: bool = False
     horizontal_continuity_confirmed: bool = False
     horizontal_top_bar: bool = False
     # Bond-beam declarations (None = not declared; no credit without them):
-    # end anchorage "standard_hook" (10M/15M only) or "mechanical" (F-080);
+    # end anchorage "standard_hook" (90 degrees or more, any size; ERV-1) or
+    # "mechanical" (F-080);
     # bars per bond beam and, for 2 or more, their clear spacing inside the
-    # beam in mm, which sets dcs = 2/3 of the c/c spacing (F-074); the
+    # beam in mm, which sets dcs = 2/3 of the c/c spacing (F-074; needed only
+    # where a straight ld is a credit condition, see _bond_beam_end_anchored); the
     # bond-beam courses above the checked section for the self-weight: a
     # tuple of course elevations (mm above the section, bottom of course) or
     # a course count, with the course height in mm (F-042).
@@ -392,7 +415,8 @@ class WallInput:
     # S304-14 10.10.2.1: dv need not be less than 0.8 lw only for walls with
     # flexural reinforcement distributed along the length. None = not declared:
     # walls with 3 or more bars are read as distributed; two-bar walls use
-    # min(0.8 lw, d) with an INCOMPLETE item (register I-8, F-101).
+    # max(0.9 d, 0.72 lw) of 2.3, with an INCOMPLETE item while that is below
+    # 0.8 lw (register I-8, F-101; G5, ER-5 / ND-5).
     flexural_reinforcement_distributed: bool | None = None
     # Seismic declarations (plan WP3), set by the case layer. earthquake_case:
     # the case has a non-zero E factor (whatever the E vector), or the case
@@ -482,6 +506,9 @@ class ShearResult:
     maximum_resistance: float
     resistance: float | None
     required_horizontal_area: float | None
+    # S304:24 11.10.2.7 Av,min: None unless the wall is fully grouted and has
+    # horizontal steel entered; the simplified-route Vr: None under net axial
+    # tension (11.10.2.4) (audit R4).
     minimum_horizontal_area_2024: float | None
     simplified_resistance: float | None
     general_resistance: float | None
@@ -507,6 +534,11 @@ class ShearResult:
     # (PDF p63, June 2025 errata) for unreinforced walls; None for the S304:24
     # reinforced-wall 11.10.2 beta routes, which have no vm.
     masonry_shear_strength: float | None = None
+    # S304:24 11.10.2.6.3 e) (PDF p97), fully grouted general route under net
+    # tension: True when eps_x was doubled (Mf <= |Pf| e_t, register I-7),
+    # False when a compression zone remains; None otherwise (audit B4).
+    epsilon_x_doubled: bool | None = None
+    epsilon_x_doubling_basis: str = ""
 
 
 @dataclass(frozen=True)
@@ -1578,12 +1610,24 @@ def _horizontal_spacing_limit(wall: WallInput) -> float:
     return math.inf
 
 
+def _bond_beam_end_anchored(wall: WallInput) -> bool:
+    """ERV-1: bond-beam bars of a reinforced running-bond wall anchored at the
+    wall ends by a declared standard hook (90 degrees or more, any bar size) or
+    mechanical anchorage need no straight development length. Stack-pattern
+    head-joint steel must develop fy on both sides of the joint (S304-14 10.10.4
+    / 7.10.4, PDF p81 / p57; S304:24 11.10.4 / 8.10.4), so it keeps ld."""
+    return (wall.horizontal_reinforcement_type == "Bond beam bars" and wall.bond_beam_anchorage is not None
+            and wall.wall_type != "Unreinforced masonry" and wall.bond_pattern != "Stack pattern")
+
+
 def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[float, str]:
     """(Av credited in Vs, basis). Steel spaced beyond the 10.15.1.4 / 11.15.1.4
     limit is not qualifying shear reinforcement (register I-17, F-046); bond-beam
-    bars need a declared end anchorage permitted for their size (F-080), a
-    known layout (F-074) and their development length; joint wire needs its
-    development length in mortar (F-095)."""
+    bars need a declared end anchorage, a standard hook of any size or
+    mechanical anchorage (F-080, ERV-1), and, unless that anchorage serves
+    (_bond_beam_end_anchored), a known layout (F-074) and their development
+    length; joint wire needs no end anchorage (10.15.3 / 11.15.3, ERV-1), only
+    its development length in mortar (F-095)."""
     kind = wall.horizontal_reinforcement_type
     area = wall.horizontal_reinforcement_area
     if kind == "None" or area <= 0.0:
@@ -1603,22 +1647,18 @@ def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[flo
         bar_area, diameter = BAR_PROPERTIES[size]
         if wall.bond_beam_anchorage is None:
             reasons.append("end anchorage not declared (bond_beam_anchorage)")
-        elif wall.bond_beam_anchorage == "standard_hook" and size not in HOOK_ANCHORED_BAR_SIZES:
-            reasons.append(f"a standard stirrup hook anchors 15M and smaller bars only; {size} needs mechanical "
-                           f"anchorage ({_edition_clause(wall, '12.4.11.2(b)', '13.4.11.2 b)')})")
-        ld = _bond_beam_ld(wall)
-        if ld is None:
-            reasons.append(_bond_beam_layout(wall)[2])
-        elif wall.available_horizontal_development < ld.length:
-            reasons.append(f"available development {wall.available_horizontal_development:.0f} mm < ld "
-                           f"{ld.length:.1f} mm ({_edition_clause(wall, '12.4.1.1', '13.4.1.1')})")
+        if not _bond_beam_end_anchored(wall):
+            ld = _bond_beam_ld(wall)
+            if ld is None:
+                reasons.append(_bond_beam_layout(wall)[2])
+            elif wall.available_horizontal_development < ld.length:
+                reasons.append(f"available development {wall.available_horizontal_development:.0f} mm < ld "
+                               f"{ld.length:.1f} mm ({_edition_clause(wall, '12.4.1.1', '13.4.1.1')})")
         if area < bar_area:
             reasons.append(f"Av = {area:.1f} mm2 is less than one {size} bar")
         if diameter > wall.least_clear_cell_dimension / 2.0:
             reasons.append("bar does not fit the bond-beam space")
     elif kind == "Joint reinforcement":
-        if not wall.horizontal_anchorage_confirmed:
-            reasons.append("end anchorage (mechanical, developing fy) not confirmed")
         if not 3.0 <= wall.joint_wire_diameter <= min(5.0, wall.mortar_joint_thickness / 2.0):
             reasons.append("wire diameter outside the joint-reinforcement limits")
         ld = _joint_wire_ld(wall)
@@ -1873,27 +1913,39 @@ def moment_at_axial_load(
 
 
 def _effective_depth(wall: WallInput, section: SectionProperties) -> tuple[float, str, bool]:
-    """(dv, basis, assumed). S304-14 10.10.2.1: dv need not be taken less than
-    0.8 lw for walls with flexural reinforcement distributed along the length;
-    otherwise dv = min(0.8 lw, d) (register I-8, F-101). S304:24 Clause 3 gives
-    0.8 lw for all walls. assumed = a two-bar S304-14 wall whose distribution
-    is not declared and whose d is below 0.8 lw."""
+    """(dv, basis, assumed). S304-14 2.3 (PDF p30): dv is the greater of 0.9d
+    and 0.72 hb (hb = lw in plane), and 10.10.2.1 (PDF p80) lets it be taken as
+    0.8 lw only for walls with flexural reinforcement distributed along the
+    length. Without distributed reinforcement dv = max(0.9 d, 0.72 lw), with d
+    to the centroid of the bars in the tension half (x >= 0.5 lw, the I-6
+    convention): the far bar of a two-bar wall (register I-8; F-101, ER-5,
+    ND-5). S304:24 3.2 (PDF p35) gives 0.8 lw for all walls. assumed = a
+    two-bar S304-14 wall whose distribution is not declared and whose
+    max(0.9 d, 0.72 lw) is below 0.8 lw (a declaration could change dv)."""
     floor = 0.8 * wall.length
     if wall.edition == "S304:24" or wall.wall_type == "Unreinforced masonry" or not section.bar_positions:
         return floor, "0.8 lw" + (" (S304:24 Clause 3)" if wall.edition == "S304:24" else ""), False
-    depth = max(section.bar_positions)
-    reduced = min(floor, depth)
-    text = f"min(0.8 lw = {floor:.1f}, d = {depth:.1f}) = {reduced:.1f} mm"
+    half, tolerance = 0.5 * wall.length, 1.0e-6 * wall.length
+    tension = [x for x in section.bar_positions
+               if ((x >= half - tolerance) if TENSION_HALF_BOUNDARY_BAR == "include" else (x > half + tolerance))]
+    tension = tension or [max(section.bar_positions)]
+    depth = sum(tension) / len(tension)
+    reduced = max(0.9 * depth, 0.72 * wall.length)
+    where = ("the far bar of a two-bar wall" if len(section.bar_positions) == 2 else
+             f"the centroid of the {len(tension)} bars in the tension half (x >= 0.5 lw; register I-6)")
+    text = (f"S304-14 2.3 dv: max(0.9 d = {0.9 * depth:.1f}, 0.72 lw = {0.72 * wall.length:.1f}) = {reduced:.1f} mm, "
+            f"d = {depth:.1f} mm to {where}")
     declared = wall.flexural_reinforcement_distributed
     if declared is True:
         return floor, "0.8 lw: flexural reinforcement declared distributed along the length (10.10.2.1; register I-8)", False
     if declared is False:
-        return reduced, f"{text}: flexural reinforcement declared not distributed (10.10.2.1; register I-8)", False
+        return reduced, (f"{text}; flexural reinforcement declared not distributed, so the 0.8 lw of 10.10.2.1 "
+                         "does not apply (register I-8)"), False
     if len(section.bar_positions) >= 3:
         return floor, ("0.8 lw: 3 or more evenly spaced bars read as distributed along the length (10.10.2.1; "
                        "provisional, register I-8)"), False
-    return reduced, (f"{text}: two-bar wall, distribution not declared, so 0.8 lw is not credited "
-                     "(10.10.2.1; register I-8)"), depth < floor - 1.0e-9
+    return reduced, (f"{text}; two end bars, distribution not declared, so the 0.8 lw of 10.10.2.1 is not "
+                     "credited (register I-8)"), reduced < floor - 1.0e-9
 
 
 def _tension_eccentricity(section: SectionProperties, length: float) -> float:
@@ -1948,8 +2000,14 @@ def _shear_result(
     ze_basis = ""
     epsilon_basis = ""
     doubling_text = ""
+    doubling_basis = ""
+    epsilon_doubled: bool | None = None
     grout_assumed = False
     if wall.edition == "S304:24" and reinforced:
+        # 11.10.2.7 (PDF p97): Av,min = 0.35 t s / fy, used by 11.10.2.5 b) / c)
+        # and 11.10.2.6.2 for fully grouted masonry. It is reported (R4) only
+        # for a fully grouted wall with horizontal steel entered (it needs that
+        # steel's spacing s); the routes below use the internal value.
         minimum_av_2024 = 0.35 * wall.thickness * spacing / horizontal_fy
 
         def capacity(beta_value: float, theta_value: float) -> tuple[float, float, float, float, float]:
@@ -2054,17 +2112,19 @@ def _shear_result(
                 # flexural compression face: Mf <= |Pf| e_t (register I-7, F-065).
                 e_t = _tension_eccentricity(section, wall.length)
                 limit_moment = -wall.factored_axial * e_t / 1000.0
-                if wall.factored_moment <= limit_moment:
+                epsilon_doubled = wall.factored_moment <= limit_moment
+                if epsilon_doubled:
                     epsilon_x = min(0.003, 2.0 * epsilon_x)
                     doubling_text = "eps_x doubled: axial tension cracks the compression face (register I-7)"
-                    epsilon_basis += (f"; eps_x doubled: axial tension cracks the compression face, Mf = "
+                    doubling_basis = (f"eps_x doubled: axial tension cracks the compression face, Mf = "
                                       f"{wall.factored_moment:.2f} <= |Pf| e_t = {limit_moment:.2f} kN-m "
                                       f"(e_t = {e_t:.1f} mm; 11.10.2.6.3(e), register I-7)")
                 else:
                     doubling_text = "eps_x not doubled: a compression zone remains (register I-7)"
-                    epsilon_basis += (f"; eps_x not doubled: a compression zone remains, Mf = "
+                    doubling_basis = (f"eps_x not doubled: a compression zone remains, Mf = "
                                       f"{wall.factored_moment:.2f} > |Pf| e_t = {limit_moment:.2f} kN-m "
                                       f"(e_t = {e_t:.1f} mm; 11.10.2.6.3(e), register I-7)")
+                epsilon_basis += f"; {doubling_basis}"
             beta_general = 0.40 / (1.0 + 1500.0 * epsilon_x) * 1300.0 / (1000.0 + ze)
             theta_general = 29.0 + 7000.0 * epsilon_x
 
@@ -2158,6 +2218,13 @@ def _shear_result(
         stack_resistance = (PHI_M * 0.7 if wall.edition == "S304-14" else 1.0) * ch / 1000.0
     if wall.factored_shear * 1000.0 > maximum + 1.0e-8:
         required = None  # More horizontal steel cannot cure the masonry shear cap.
+    # R4: Av,min only where 11.10.2.7 applies (fully grouted, horizontal steel
+    # entered); the simplified route is not reported under net axial tension,
+    # where 11.10.2.4 (PDF p96) bars it and the general route is used.
+    reported_minimum_av = (minimum_av_2024 if section.grouted_length_fraction >= 1.0 - 1.0e-8
+                           and wall.horizontal_reinforcement_type != "None" else None)
+    if wall.factored_axial < 0.0:
+        simplified_resistance = None
     return ShearResult(
         effective_depth=dv,
         moment_shear_ratio=ratio,
@@ -2169,7 +2236,7 @@ def _shear_result(
         maximum_resistance=maximum / 1000.0,
         resistance=None if resistance is None else resistance / 1000.0,
         required_horizontal_area=required,
-        minimum_horizontal_area_2024=minimum_av_2024,
+        minimum_horizontal_area_2024=reported_minimum_av,
         simplified_resistance=simplified_resistance,
         general_resistance=general_resistance,
         epsilon_x=epsilon_x,
@@ -2184,6 +2251,8 @@ def _shear_result(
         horizontal_credit_basis=credit_basis,
         flexural_reinforcement_distribution_assumed=dv_assumed,
         masonry_shear_strength=vm,
+        epsilon_x_doubled=epsilon_doubled,
+        epsilon_x_doubling_basis=doubling_basis,
     )
 
 
@@ -2602,9 +2671,10 @@ def _checks(
         add(
             False,
             "Flexural reinforcement distribution declared",
-            f"Two-bar wall with d = {max(section.bar_positions):.1f} mm < 0.8 lw = {0.8 * wall.length:.1f} mm: "
-            "declare whether the flexural reinforcement is distributed along the length "
-            "(flexural_reinforcement_distributed); dv = min(0.8 lw, d) is used until then (register I-8).",
+            f"Two-bar wall with d = {max(section.bar_positions):.1f} mm: dv = max(0.9 d, 0.72 lw) = "
+            f"{shear.effective_depth:.1f} mm (S304-14 2.3) < 0.8 lw = {0.8 * wall.length:.1f} mm. Declare whether "
+            "the flexural reinforcement is distributed along the length (flexural_reinforcement_distributed); "
+            "max(0.9 d, 0.72 lw) is used until then (register I-8).",
             "10.10.2.1",
             check_id="ip.flexural_reinforcement_distribution_declared",
             kind="numeric",
@@ -2621,20 +2691,18 @@ def _checks(
             minimum = 0.00125 * wall.thickness * four_t
             minimum_ok = area >= minimum - 1.0e-8
             minimum_numbers = dict(demand=area, limit=minimum)
-            minimum_detail = (f"s = {spacing_v:.1f} mm > 4t = {four_t:.0f} mm: each bar As,bar = {area:.1f} mm2 >= "
-                              f"0.00125 (4t x t) = {minimum:.1f} mm2.")
+            minimum_detail = (f"s = {spacing_v:.1f} mm > 4t = {four_t:.0f} mm: each bar As,bar = {area:.1f} mm2 "
+                              f"{'>=' if minimum_ok else '<'} 0.00125 (4t x t) = {minimum:.1f} mm2.")
         else:
+            # S304-14 10.15.1.1 (PDF p84) / S304:24 11.15.1.1 (PDF p101): total
+            # bar area >= 0.00125 Ag for s <= 4t; no end-bar condition (ND-6,
+            # register I-18).
             total, total_limit = count * area, 0.00125 * wall.thickness * wall.length
-            tributary = min(wall.end_bar_distance + spacing_v / 2.0, four_t)
-            end_limit = 0.00125 * wall.thickness * tributary
-            minimum_ok = total >= total_limit - 1.0e-8 and area >= end_limit - 1.0e-8
-            # Report the condition with the smaller margin.
-            minimum_numbers = (dict(demand=total, limit=total_limit) if total_limit / total >= end_limit / area
-                               else dict(demand=area, limit=end_limit))
-            minimum_detail = (f"s = {spacing_v:.1f} mm <= 4t = {four_t:.0f} mm: total As = {total:.1f} mm2 >= "
-                              f"0.00125 t lw = {total_limit:.1f} mm2 (gross-area minimum, confirmed); end bar "
-                              f"{area:.1f} mm2 >= 0.00125 t min(e + s/2, 4t) = {end_limit:.1f} mm2 over "
-                              f"{tributary:.1f} mm (end-bar tributary rule, provisional reading, register I-18).")
+            minimum_ok = total >= total_limit - 1.0e-8
+            minimum_numbers = dict(demand=total, limit=total_limit)
+            minimum_detail = (f"s = {spacing_v:.1f} mm <= 4t = {four_t:.0f} mm: total As = {total:.1f} mm2 "
+                              f"{'>=' if minimum_ok else '<'} 0.00125 t lw = {total_limit:.1f} mm2 (0.00125 Ag; "
+                              "register I-18).")
         add(
             minimum_ok,
             "Minimum vertical reinforcement",
@@ -2834,6 +2902,15 @@ def _checks(
                          " Vr without horizontal steel cannot be formed from the declared inputs (e.g. the case Pd "
                          f"or the grout type is not declared), so whether {spacing_clause} requires this steel is "
                          "undecided (register I-17).")
+            # B1: say why the rule binds where the steel is required.
+            if not required:
+                required_text = ""
+            elif wall.bond_pattern == "Stack pattern":
+                required_text = (f"Required for in-plane shear: stack pattern, the horizontal steel ties the head joints "
+                                 f"({_edition_clause(wall, '10.10.4', '11.10.4')}).")
+            else:
+                required_text = (f"Required for in-plane shear: Vf = {wall.factored_shear:.2f} kN > Vr without "
+                                 f"horizontal steel = {bare:.2f} kN.")
 
             def requirement(ok: bool, title: str, detail: str, clause: str, *, check_id: str, kind: str = "numeric",
                             unresolved: Unresolved = "", **numbers: object) -> None:
@@ -2845,7 +2922,8 @@ def _checks(
                     add(ok, title, detail + undecided, clause, check_id=check_id, kind=kind,
                         unresolved="incomplete", **numbers)  # type: ignore[arg-type]
                 else:
-                    add(ok, title, detail, clause, check_id=check_id, kind=kind, unresolved=unresolved, **numbers)  # type: ignore[arg-type]
+                    add(ok, title, f"{required_text} {detail}" if required_text else detail, clause, check_id=check_id,
+                        kind=kind, unresolved=unresolved, **numbers)  # type: ignore[arg-type]
 
             add(
                 wall.horizontal_reinforcement_area > 0.0,
@@ -2890,45 +2968,74 @@ def _checks(
                 comparison="<=",
                 tolerance=1e-8,
             )
+            # ERV-1: the wall clauses name a standard hook of 90 degrees or more at
+            # the wall ends for horizontal bars of any size (S304-14 16.7.6 /
+            # 16.8.5.4, PDF p119 / p121; S304:24 11.10.2.1, PDF p95, with 17.7.5,
+            # PDF p138; textbook 7.4.2); 12.4.11.2 / 13.4.11.2 (PDF p103 / p120)
+            # is the beam stirrup rule (S304-14 11.3.2.2), kept as information.
+            # Joint wire needs no end anchorage (10.15.3 / 11.15.3).
+            beam_rule = _edition_clause(wall, "12.4.11.2", "13.4.11.2")
             if horizontal_type == "Bond beam bars":
                 size = wall.horizontal_bar_size
                 anchorage = wall.bond_beam_anchorage
-                hook_too_large = anchorage == "standard_hook" and size not in HOOK_ANCHORED_BAR_SIZES
                 if anchorage is None:
-                    anchorage_text = ("End anchorage of the bond-beam bars not declared (standard stirrup hook for 15M and "
-                                      "smaller, or mechanical anchorage developing fy); Vs is not credited.")
-                elif hook_too_large:
-                    anchorage_text = (f"A standard stirrup hook anchors 15M and smaller bars only; {size} bond-beam bars "
-                                      "need mechanical anchorage developing fy; Vs is not credited.")
+                    anchorage_text = ("End anchorage of the bond-beam bars at the wall ends not declared (standard hook of "
+                                      "90 degrees or more around the end vertical bar, or mechanical anchorage developing "
+                                      "fy); Vs is not credited.")
                 elif anchorage == "standard_hook":
-                    anchorage_text = f"{size} bars anchored by a standard stirrup hook around the end vertical bar (declared)."
+                    anchorage_text = (f"{size} bars anchored at both wall ends by a standard hook of 90 degrees or more "
+                                      "around the end vertical bar (declared).")
+                    if size not in HOOK_ANCHORED_BAR_SIZES:
+                        anchorage_text += (
+                            f" Information: {beam_rule}"
+                            f"{_edition_clause(wall, '(a)', ' a)')} limits the stirrup hook to 15M and smaller bars; "
+                            "that is the beam stirrup rule (S304-14 11.3.2.2). For wall horizontal bars of any size the "
+                            "wall clauses name a standard hook of 90 degrees or more at the wall ends ("
+                            + _edition_clause(wall, "16.7.6 / 16.8.5.4", "11.10.2.1 with 17.7.5 / 17.8.5.4")
+                            + "; textbook 7.4.2), so the bars are credited (ERV-1).")
                 else:
-                    anchorage_text = f"{size} bars anchored by mechanical anchorage developing fy (declared)."
+                    anchorage_text = (f"{size} bars anchored at both wall ends by mechanical anchorage developing fy "
+                                      f"(declared; {beam_rule}{_edition_clause(wall, '(b)', ' b)')}).")
+                if anchorage is not None and _bond_beam_end_anchored(wall):
+                    anchorage_text += " No straight development length is needed in addition (ERV-1)."
                 requirement(
-                    anchorage is not None and not hook_too_large,
+                    anchorage is not None,
                     "Horizontal shear-reinforcement anchorage",
                     anchorage_text,
-                    (_edition_clause(wall, "12.4.11.2(b)", "13.4.11.2 b)") if hook_too_large
-                     else _edition_clause(wall, "12.4.11.2", "13.4.11.2")),
+                    _edition_clause(wall, "16.7.6; 12.4.11.2", "11.10.2.1; 17.7.5; 13.4.11.2"),
                     check_id="ip.horizontal_shear_reinforcement_anchorage",
                     unresolved="incomplete" if anchorage is None else "",
                 )
             else:
-                requirement(
-                    wall.horizontal_anchorage_confirmed,
+                add_check(
+                    "pass",
                     "Horizontal shear-reinforcement anchorage",
-                    "Mechanical anchorage of the joint reinforcement developing fy at both wall ends is confirmed."
-                    if wall.horizontal_anchorage_confirmed else
-                    "Joint reinforcement is not credited until mechanical anchorage developing fy at both wall ends is confirmed.",
-                    _edition_clause(wall, "12.4.11.2(b)", "13.4.11.2 b)"),
+                    f"Joint reinforcement needs no end hook or mechanical anchorage: "
+                    f"{_edition_clause(wall, '10.15.3', '11.15.3')} accepts wire that is continuous, spliced with a "
+                    "Class B lap and fitted with prefabricated corner and intersection pieces (the continuity item); its "
+                    f"development in the mortar is checked separately. {beam_rule}"
+                    f"{_edition_clause(wall, '(b)', ' b)')} is the beam stirrup rule (S304-14 11.3.2.2; ERV-1; textbook "
+                    "7.4.2: joint reinforcement needs no such anchorage).",
+                    _edition_clause(wall, "10.15.3", "11.15.3"),
                     check_id="ip.horizontal_shear_reinforcement_anchorage",
-                    kind="review",
+                    kind="info",
                 )
+            if horizontal_type == "Joint reinforcement":
+                continuity_text = ("Joint reinforcement continuous along the wall and at the top connection, spliced with a "
+                                   "Class B lap and with prefabricated corner and intersection pieces "
+                                   f"({_edition_clause(wall, '10.15.3', '11.15.3')}): "
+                                   + ("confirmed." if wall.horizontal_continuity_confirmed else "not confirmed."))
+                continuity_clause = f"{spacing_clause}; {_edition_clause(wall, '10.15.3', '11.15.3')}"
+            else:
+                continuity_text = ("Continuity along the wall and at the top connection is confirmed."
+                                   if wall.horizontal_continuity_confirmed else
+                                   "Continuity along the wall and at the top connection has not been confirmed.")
+                continuity_clause = spacing_clause
             requirement(
                 wall.horizontal_continuity_confirmed,
                 "Horizontal reinforcement continuity",
-                "Continuity along the wall and at the top connection is confirmed." if wall.horizontal_continuity_confirmed else "Continuity along the wall and at the top connection has not been confirmed.",
-                spacing_clause,
+                continuity_text,
+                continuity_clause,
                 check_id="ip.horizontal_reinforcement_continuity",
                 kind="review",
             )
@@ -2960,7 +3067,25 @@ def _checks(
                     tolerance=1e-8,
                 )
                 ld_horizontal = detailing.horizontal_development_required
-                if ld_horizontal is None:
+                if _bond_beam_end_anchored(wall):
+                    # ERV-1: the declared end anchorage develops the bars; ld is
+                    # shown for information and is not a credit condition.
+                    means = ("a standard hook of 90 degrees or more" if wall.bond_beam_anchorage == "standard_hook"
+                             else "mechanical anchorage developing fy")
+                    add_check(
+                        "pass",
+                        "Bond-beam-bar development",
+                        f"Bars anchored at both wall ends by {means} (declared): no straight development length is "
+                        "required in addition (ERV-1). For information: "
+                        + (f"straight ld = {ld_horizontal:.1f} mm ({detailing.horizontal_development_basis}); "
+                           f"{_k1_text(wall)}; available = {wall.available_horizontal_development:.0f} mm."
+                           if ld_horizontal is not None else
+                           f"straight ld not formed ({_bond_beam_layout(wall)[2]})."),
+                        "12.4.2.3 / 12.4.2.4" if wall.edition == "S304-14" else "13.4.2.3 / 13.4.2.4",
+                        check_id="ip.bond_beam_bar_development",
+                        kind="info",
+                    )
+                elif ld_horizontal is None:
                     requirement(
                         False,
                         "Bond-beam-bar development",
@@ -3752,6 +3877,18 @@ def calculate_wall(wall: WallInput) -> WallResult:
                     + f"; {_k1_text(wall)}"),
                    "12.4.2.3; 12.4.2.5(a)" if wall.edition == "S304-14" else "13.4.2.3; 13.4.2.5(a)"),
     ]
+    if wall.edition == "S304:24" and reinforced:
+        # B4: whether 11.10.2.6.3 e) (PDF p97) doubled eps_x, after the eps_x row.
+        doubled = shear.epsilon_x_doubled
+        trace.insert(
+            next(i for i, row in enumerate(trace) if row.variable == "epsilon_x") + 1,
+            TraceEntry("eps_x doubled", "-" if doubled is None else ("yes" if doubled else "no"), "-",
+                       shear.epsilon_x_doubling_basis if doubled is not None else
+                       "not evaluated: no net axial tension" if wall.factored_axial >= 0.0 else
+                       "not evaluated: no eps_x on this route (partially grouted beta of 11.10.2.6.1)"
+                       if section.grouted_length_fraction < 1.0 - 1.0e-8 else
+                       "not evaluated: the general route is not formed (see the shear method)",
+                       "11.10.2.6.3 e)"))
     if detailing.lap_required is not None:
         trace.append(TraceEntry("lap required", f"{detailing.lap_required:.3f}", "mm", detailing.lap_basis,
                                 "12.5.4.2; 12.5.5.1" if wall.edition == "S304-14" else "13.5.4.2; 13.5.5.1"))

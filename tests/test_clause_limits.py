@@ -13,8 +13,8 @@ rewritten to PR #1 rules that follow the clauses, with the same limit pinned:
   so the test reads the credit and Pr,max, not a blocked level;
 - minimum vertical steel (M16): PR #1 checks the printed total 0.00125 Ag for s <= 4t (S304-14
   10.15.1.1; S304:24 11.15.1.1); the audit's per-bar reading 0.00125 t s is not in the clause. The end-
-  bar tributary rule PR #1 adds (register I-18) is finding ND-6 (port group G5); the case it blocks
-  is kept below as an expected failure.
+  bar tributary rule PR #1 added (register I-18) was finding ND-6; port group G5 removed it, and the
+  case it used to block now passes.
 """
 
 import pathlib
@@ -146,9 +146,8 @@ class MinimumVerticalSteelTests(unittest.TestCase):
         # from the ends: 0.00125 Ag = 0.00125 x 190 x 2000 = 475.0 mm2.
         #   5 bars: s = 1800 / 4 = 450 mm <= 4t = 760 mm; As = 500 mm2 >= 475.0 -> pass.
         #   4 bars: s = 1800 / 3 = 600 mm <= 760 mm; As = 400 mm2 < 475.0 -> blocked.
-        # (0.0010 would give 380 mm2 and pass the 4-bar wall.) The end bars stay inside the
-        # end-bar tributary limit of register I-18 in both walls (77.2 and 95.0 mm2 <= 100 mm2), so
-        # the total decides.
+        # (0.0010 would give 380 mm2 and pass the 4-bar wall.) The total alone decides (the end-bar
+        # tributary rule of register I-18 was removed in G5, ND-6).
         for edition in ("S304-14", "S304:24"):
             for bars, level in ((5, "pass"), (4, "blocked")):
                 with self.subTest(edition=edition, bars=bars):
@@ -159,10 +158,9 @@ class MinimumVerticalSteelTests(unittest.TestCase):
                     self.assertIn("0.00125 t lw = 475.0 mm2", minimum.detail)
                     self.assertIn(f"total As = {100.0 * bars:.1f} mm2", minimum.detail)
 
-    # Port group G5 (finding ND-6): PR #1 adds an end-bar tributary rule, 0.00125 t (e + s/2) =
-    # 0.00125 x 190 x (250 + 187.5) = 103.9 mm2 > 100 mm2, that is not in the clause and blocks this
-    # wall. Remove this decorator in G5.
-    @unittest.expectedFailure
+    # Port group G5 (finding ND-6): PR #1 added an end-bar tributary rule, 0.00125 t (e + s/2) =
+    # 0.00125 x 190 x (250 + 187.5) = 103.9 mm2 > 100 mm2, that is not in the clause and blocked this
+    # wall. G5 removed it.
     def test_end_distance_does_not_add_a_condition(self):
         # Same clauses. 5-10M with the end bars 250 mm from the ends: s = 1500 / 4 = 375 mm <= 760 mm;
         # As = 500 mm2 >= 0.00125 x 190 x 2000 = 475.0 mm2 -> the clause is met (the audit's own per-bar
@@ -172,6 +170,24 @@ class MinimumVerticalSteelTests(unittest.TestCase):
                 result = engine.calculate_wall(wall(edition=edition, length=2000.0, height=3000.0, bar_count=5,
                                                     bar_size="10M", end_bar_distance=250.0))
                 self.assertEqual(check(result, "Minimum vertical reinforcement").level, "pass")
+
+    def test_nd6_wall_passes_on_the_printed_total(self):
+        # ND-6 (G5). 1400 x 3000 x 290 fully grouted, 6-10M with the end bars 200 mm from the ends:
+        # s = (1400 - 2 x 200) / 5 = 200 mm <= 4t = 1160 mm; As = 6 x 100 = 600 mm2 >= 0.00125 Ag =
+        # 0.00125 x 290 x 1400 = 507.5 mm2 -> pass (PR #1's end-bar rule asked 0.00125 x 290 x (200 + 100)
+        # = 108.75 mm2 > 100 mm2 of the end bar and blocked it). 5-10M: s = 250 mm, As = 500 < 507.5 mm2
+        # -> blocked, and the failing detail prints "<".
+        for edition in ("S304-14", "S304:24"):
+            with self.subTest(edition=edition):
+                base = dict(edition=edition, length=1400.0, height=3000.0, thickness=290.0, bar_size="10M",
+                            end_bar_distance=200.0)
+                six = check(engine.calculate_wall(wall(bar_count=6, **base)), "Minimum vertical reinforcement")
+                self.assertEqual(six.level, "pass")
+                self.assertEqual((six.demand, six.limit), (600.0, 507.5))
+                self.assertIn("total As = 600.0 mm2 >= 0.00125 t lw = 507.5 mm2", six.detail)
+                five = check(engine.calculate_wall(wall(bar_count=5, **base)), "Minimum vertical reinforcement")
+                self.assertEqual(five.level, "blocked")
+                self.assertIn("total As = 500.0 mm2 < 0.00125 t lw = 507.5 mm2", five.detail)
 
 
 if __name__ == "__main__":

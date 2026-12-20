@@ -553,12 +553,13 @@ class StreamlitRegressionTests(unittest.TestCase):
     # New engine inputs, F-059 (8.10.2.3 errata, G1), F-070 and the 7.3 floor
 
     def test_bond_beam_anchorage_declaration_controls_the_vs_credit(self):
-        """F-080: no Vs without a declared anchorage; a standard hook credits 15M bond beams.
+        """F-080: no Vs without a declared anchorage. G5 (ERV-1): a standard hook of 90 degrees or more
+        credits bond-beam bars of any size (S304-14 16.7.6 / 16.8.5.4; textbook 7.4.2), so the former
+        15M limit (12.4.11.2(a), the beam stirrup rule) no longer removes the 20M credit.
 
         S304-14 10.10.2.2: Vs = 0.6 phi_s Av fy dv / s = 0.6 x 0.85 x 200 x 400 x
-        4000 / 400 / 1000 = 408.0 kN (dv = 0.8 lw = 4000 mm). Development: k1 1.3
-        (fresh grout not declared), ld = 1.15 x 1.3 x 0.8 x 400 x 200 / (40 x
-        sqrt(20)) = 534.9 mm <= 600 mm available.
+        4000 / 400 / 1000 = 408.0 kN (dv = 0.8 lw = 4000 mm); 20M, Av = 300 mm2:
+        Vs = 0.6 x 0.85 x 300 x 400 x 4000 / 400 / 1000 = 612.0 kN.
         """
         self.set_cases([case_row("C")])
         self.set_input("selectbox", "Horizontal reinforcement type", "Bond beam bars")
@@ -568,17 +569,21 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.set_input("checkbox", "Horizontal reinforcement continuous along wall and at top", True)
         trace = table(self.app, "variable", "value", "equation").set_index("variable")
         self.assertEqual(float(trace.loc["Vs", "value"]), 0.0)
-        self.set_input("selectbox", "Bond-beam bar end anchorage", "Standard stirrup hook (10M and 15M only)")
+        self.set_input("selectbox", "Bond-beam bar end anchorage", "Standard hook (90 degrees or more) around the end vertical bar")
         trace = table(self.app, "variable", "value", "equation").set_index("variable")
-        self.assertAlmostEqual(float(trace.loc["Vs", "value"]), 0.6 * PHI_S * 200.0 * FY * 4000.0 / 400.0 / 1000.0, places=3)
-        # A 20M bar is beyond the hook limit (12.4.11.2(b)): no credit.
+        self.assertAlmostEqual(float(trace.loc["Vs", "value"]), 408.0, places=3)
         self.set_input("selectbox", "Bond-beam bar size", "20M")
         self.set_input("number_input", "Area Av at each level (mm2)", 300.0)
         trace = table(self.app, "variable", "value", "equation").set_index("variable")
-        self.assertEqual(float(trace.loc["Vs", "value"]), 0.0)
+        self.assertAlmostEqual(float(trace.loc["Vs", "value"]), 612.0, places=3)
+        anchorage = table(self.app, "Check", "Category", "Clause").set_index("Check").loc["Horizontal shear-reinforcement anchorage"]
+        self.assertIn("beam stirrup rule", anchorage["Result"])
 
     def test_two_bars_per_bond_beam_need_their_clear_spacing(self):
-        """F-074: Av = 2 x 200 mm2 per level is credited only with the bars per beam and their clear spacing.
+        """F-074: where a straight ld is a credit condition, Av = 2 x 200 mm2 per level is credited only with
+        the bars per beam and their clear spacing. G5 (ERV-1): in running bond the declared mechanical
+        anchorage develops the bars and no ld is needed, so Vs is credited at once; stack-pattern head-joint
+        steel must develop fy on both sides of the joint (10.10.4 / 7.10.4) and keeps the F-074 condition.
 
         Clear spacing 50 mm: c/c 66 mm, dcs = 2/3 x 66 = 44 mm > 2.5 db = 40 mm cap,
         ld = 534.9 mm <= 600 mm; S304-14 Vs = 0.6 x 0.85 x 400 x 400 x 4000 / 400 / 1000 = 816.0 kN.
@@ -591,6 +596,8 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.set_input("checkbox", "Horizontal reinforcement continuous along wall and at top", True)
         self.set_input("selectbox", "Bond-beam bar end anchorage", "Mechanical anchorage developing fy")
         vs = lambda: float(table(self.app, "variable", "value", "equation").set_index("variable").loc["Vs", "value"])
+        self.assertAlmostEqual(vs(), 816.0, places=3)
+        self.set_input("selectbox", "Bond pattern", "Stack pattern")
         self.assertEqual(vs(), 0.0)
         self.set_input("number_input", "Bars per bond beam", 2)
         self.assertEqual(vs(), 0.0)
@@ -611,7 +618,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertFalse(control(self.app, "number_input", label).disabled)
         self.set_input("number_input", "Area Av at each level (mm2)", 50.0)
         self.set_input("number_input", "Vertical spacing s (mm)", 400.0)
-        self.set_input("checkbox", "Joint reinforcement anchored at both wall ends", True)
+        # G5 (ERV-1): no anchorage tick; joint wire needs no end anchorage (10.15.3), only its development.
         self.set_input("checkbox", "Horizontal reinforcement continuous along wall and at top", True)
         vs = lambda: float(table(self.app, "variable", "value", "equation").set_index("variable").loc["Vs", "value"])
         self.assertEqual(vs(), 0.0)
@@ -619,17 +626,22 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(vs(), 0.6 * PHI_S * 50.0 * FY * 4000.0 / 400.0 / 1000.0, places=3)
 
     def test_distributed_flexural_reinforcement_declaration_sets_s304_14_dv(self):
-        """F-101 (register I-8): two bars at e = 1500 mm, d = 3500 mm < 0.8 lw = 4000 mm."""
+        """F-101 (register I-8), G5 (ER-5, ND-5): two bars at e = 1500 mm, d = 5000 - 1500 = 3500 mm.
+
+        S304-14 2.3 (PDF p30): dv = max(0.9 d, 0.72 lw) = max(0.9 x 3500 = 3150, 0.72 x 5000 = 3600)
+        = 3600 mm; 10.10.2.1 (PDF p80) lets it be taken as 0.8 lw = 4000 mm only for walls with the
+        flexural reinforcement distributed along the length. (PR #1 used min(0.8 lw, d) = 3500 mm.)
+        """
         label = "Flexural reinforcement distributed along the length (S304-14 dv)"
         self.set_cases([case_row("C")])
         self.set_input("number_input", "Number of bars", 2)
         self.set_input("number_input", "End bar to wall end (mm)", 1500.0)
         dv = lambda: float(table(self.app, "variable", "value", "equation").set_index("variable").loc["dv", "value"])
-        self.assertEqual(dv(), 3500.0)  # not declared: a two-bar wall gets no 0.8 lw credit
+        self.assertEqual(dv(), 3600.0)  # not declared: a two-bar wall gets no 0.8 lw credit
         self.set_input("selectbox", label, "Yes: distributed along the length")
         self.assertEqual(dv(), 0.8 * 5000.0)
         self.set_input("selectbox", label, "No: not distributed along the length")
-        self.assertEqual(dv(), 3500.0)
+        self.assertEqual(dv(), 3600.0)
 
     def test_unsupported_height_feeds_the_column_test(self):
         """S304:24 3.1 / S304-14 2.2: 500 x 3000 x 190 partially grouted is column-sized (3000 > 5 x 200 = 1000,
@@ -827,12 +839,11 @@ class StreamlitRegressionTests(unittest.TestCase):
         """G4 (B2, ER-7, UI-2): S304-14 7.1.1 Note / S304:24 8.1.1 Note. Joint reinforcement at 800 mm in a
         running-bond unreinforced wall is not relied upon; the reinforced-wall 600 mm, 2 % and anchorage
         limits (10.15 / 11.15) are not applied to it, and the diagonal shear carries no Vs sentence."""
-        anchored = "Joint reinforcement anchored at both wall ends"
         self.set_cases([case_row("W", p=50.0, m=30.0, v=10.0)])
         self.set_input("selectbox", "Wall type", "Unreinforced masonry")
-        self.assertTrue(control(self.app, "checkbox", anchored).disabled)
         self.set_input("selectbox", "Horizontal reinforcement type", "Joint reinforcement")
-        self.assertFalse(control(self.app, "checkbox", anchored).disabled)
+        # G5 (ERV-1): the joint-reinforcement anchorage tick is gone (10.15.3 / 11.15.3 need no end anchorage).
+        self.assertNotIn("Joint reinforcement anchored at both wall ends", [box.label for box in self.app.checkbox])
         self.set_input("number_input", "Area Av at each level (mm2)", 21.0)
         self.set_input("number_input", "Vertical spacing s (mm)", 800.0)
         for checks in tables(self.app, "Check", "Category", "Clause"):
@@ -843,8 +854,6 @@ class StreamlitRegressionTests(unittest.TestCase):
                           "Horizontal reinforcement continuity and anchorage"):
                 self.assertNotIn(title, checks.index)
             self.assertNotIn("Vs not credited", checks.loc["Diagonal shear", "Result"])
-        self.set_input("selectbox", "Horizontal reinforcement type", "Bond beam bars")
-        self.assertTrue(control(self.app, "checkbox", anchored).disabled)
 
     def test_tie_arrangement_checkbox_names_the_review_item(self):
         """F-070: the checkbox confirms the 12.2.6 / 13.2.6 arrangement review item."""

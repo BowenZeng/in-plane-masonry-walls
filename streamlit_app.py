@@ -28,7 +28,7 @@ FULL_GROUT = "Fully grouted reinforced masonry"
 PARTIAL_GROUT = "Partially grouted reinforced masonry"
 BOND_BEAM_ANCHORAGE_OPTIONS = {
     "Not declared (no Vs credit)": None,
-    "Standard stirrup hook (10M and 15M only)": "standard_hook",
+    "Standard hook (90 degrees or more) around the end vertical bar": "standard_hook",
     "Mechanical anchorage developing fy": "mechanical",
 }
 DISTRIBUTION_OPTIONS = {
@@ -267,9 +267,10 @@ def main() -> None:
             list(DISTRIBUTION_OPTIONS),
             disabled=not reinforced,
             help="S304-14 10.10.2.1: dv need not be taken less than 0.8 lw only for walls whose flexural reinforcement "
-                 "is distributed along the length; otherwise dv = min(0.8 lw, d). Not declared: three or more evenly "
-                 "spaced bars are read as distributed (provisional, register I-8); a two-bar wall gets no 0.8 lw "
-                 "credit and the item is INCOMPLETE.",
+                 "is distributed along the length; otherwise dv = max(0.9 d, 0.72 lw) (2.3 dv), d to the centroid of "
+                 "the bars in the tension half (the far bar of a two-bar wall). Not declared: three or more evenly "
+                 "spaced bars are read as distributed (provisional, register I-8); a two-bar wall uses max(0.9 d, "
+                 "0.72 lw) and the item is INCOMPLETE while that is below 0.8 lw. S304:24 uses 0.8 lw (3.2).",
         )
         compression_tied = st.checkbox("Credit tied compression reinforcement", value=False, disabled=not reinforced)
         ties = st.columns(2)
@@ -324,9 +325,12 @@ def main() -> None:
             "Bond-beam bar end anchorage",
             list(BOND_BEAM_ANCHORAGE_OPTIONS),
             disabled=not bond_beams,
-            help="S304-14 12.4.11.2 / S304:24 13.4.11.2: a standard stirrup hook around the end vertical bar anchors "
-                 "15M and smaller bars only; mechanical anchorage develops fy for any size. Blank / not declared = no "
-                 "credit: the bond-beam Vs is not credited (F-080).",
+            help="End anchorage of the bond-beam bars at both wall ends, any bar size (ERV-1): a standard hook of 90 "
+                 "degrees or more around the end vertical bar, as the wall clauses name it (S304-14 16.7.6 / 16.8.5.4; "
+                 "S304:24 11.10.2.1 with 17.7.5; textbook 7.4.2), or mechanical anchorage developing fy. "
+                 "12.4.11.2 / 13.4.11.2 (stirrup hook for 15M and smaller) is the beam rule and is shown as information. "
+                 "In running bond a declared anchorage needs no straight development length. Blank / not declared = "
+                 "no credit: the bond-beam Vs is not credited (F-080).",
         )
         beam_layout = st.columns(2)
         bars_per_beam = beam_layout[0].number_input(
@@ -377,15 +381,16 @@ def main() -> None:
             help="S304-14 12.4.1.3 / S304:24 13.4.1.3: wire in Type S mortar develops with f'gr = 10 MPa; Type N mortar "
                  "needs the declared value. Blank / not declared = no credit (the joint reinforcement is not credited).",
         )
-        horizontal_anchored = st.checkbox(
-            "Joint reinforcement anchored at both wall ends",
+        # ERV-1: joint reinforcement needs no end anchorage (S304-14 10.15.3 / S304:24 11.15.3), so there is no
+        # anchorage tick; its 10.15.3 conditions are part of the continuity confirmation below.
+        horizontal_continuous = st.checkbox(
+            "Horizontal reinforcement continuous along wall and at top",
             value=False,
-            disabled=horizontal_type != "Joint reinforcement",
-            help="Joint reinforcement: mechanical anchorage developing fy (12.4.11.2(b) / 13.4.11.2 b)), for the Vs "
-                 "credit of a reinforced wall and the head-joint steel of a stack-pattern wall. Bond-beam bars use the "
-                 "end-anchorage declaration above (B2: unreinforced running-bond steel needs no declaration).",
+            disabled=horizontal_type == "None",
+            help="Joint reinforcement: continuous, spliced with a Class B lap and with prefabricated corner and "
+                 "intersection pieces (S304-14 10.15.3 / S304:24 11.15.3); no end hook or mechanical anchorage is "
+                 "needed. Bond-beam bars: continuous along the wall and at the top connection (10.15.1.4 / 11.15.1.4).",
         )
-        horizontal_continuous = st.checkbox("Horizontal reinforcement continuous along wall and at top", value=False, disabled=horizontal_type == "None", help="For design joint reinforcement, confirm full anchorage, Class B splices and corner/intersection detailing.")
         top_bar_choice = st.selectbox(
             "Fresh grout below the bond-beam bars (bar-location factor k1)",
             ["Not declared (k1 = 1.3 used)", "More than 300 mm: k1 = 1.3", "300 mm or less: k1 = 1.0"],
@@ -457,7 +462,12 @@ def main() -> None:
                                                    help="Embedment available on each side of the critical section: the "
                                                         "vertical bars of a reinforced wall, or the base dowels of an "
                                                         "unreinforced wall.")
-            horizontal_development = st.number_input("Available horizontal development (mm)", min_value=1.0, value=600.0, step=50.0)
+            horizontal_development = st.number_input(
+                "Available horizontal development (mm)", min_value=1.0, value=600.0, step=50.0,
+                help="Straight embedment of the horizontal steel available on each side of the critical section: "
+                     "joint wire, stack-pattern head-joint steel, and bond-beam bars without a declared end anchorage. "
+                     "Bond-beam bars of a running-bond reinforced wall anchored at both ends by a standard hook or "
+                     "mechanical anchorage do not need it; their ld is then shown for information (ERV-1).")
             splice_present = st.checkbox("Vertical tension lap splice present", value=False)
             splice_class = st.selectbox("Splice class", ["B", "A"], disabled=not splice_present)
             class_a_confirmed = st.checkbox("Class A: As provided/required >= 2 and at most 50% spliced", value=False, disabled=not splice_present or splice_class != "A")
@@ -516,7 +526,6 @@ def main() -> None:
         horizontal_reinforcement_area=float(av) if horizontal_type != "None" else 0.0,
         horizontal_reinforcement_spacing=float(shear_spacing),
         horizontal_fy=float(horizontal_fy),
-        horizontal_anchorage_confirmed=bool(horizontal_anchored and horizontal_type == "Joint reinforcement"),
         horizontal_continuity_confirmed=bool(horizontal_continuous and horizontal_type != "None"),
         horizontal_top_bar=bool(horizontal_top_bar and bond_beams),
         bond_beam_anchorage=BOND_BEAM_ANCHORAGE_OPTIONS[anchorage_choice] if bond_beams else None,

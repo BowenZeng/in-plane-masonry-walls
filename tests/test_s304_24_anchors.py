@@ -11,7 +11,7 @@ The arithmetic is written out in each test so a reader can check it with a calcu
 Ported onto PR #1 in port group G2 (audit commit e7ff46c, final text at 25d2474). Only the imports
 changed: WallInput comes from tests/audit_fixture.py, which declares the inputs PR #1 no longer
 defaults (least clear cell, face shells 36.2 mm for both editions, coarse grout, case Pd, bond-beam
-anchorage) the way these hand values assume. The 11.10.2.7 display test waits for port group G5 (R4).
+anchorage) the way these hand values assume. The 11.10.2.7 display test passes since port group G5 (R4).
 """
 
 import pathlib
@@ -99,9 +99,8 @@ class FullyGroutedSimplifiedTests(unittest.TestCase):
         self.assertAlmostEqual(shear.maximum_resistance, 1094.400, places=3)
         self.assertAlmostEqual(shear.resistance, 831.640, places=3)
 
-    # Port group G5 (audit R4): PR #1 still reports Av,min with the default spacing when no horizontal
-    # steel is entered and for partially grouted walls. Remove this decorator in G5.
-    @unittest.expectedFailure
+    # Port group G5 (audit R4): PR #1 reported Av,min with the default spacing when no horizontal
+    # steel was entered and for partially grouted walls; G5 reports it only where 11.10.2.7 applies.
     def test_minimum_shear_steel_is_reported_only_where_11_10_2_7_applies(self) -> None:
         # Review 2026-12-03. 11.10.2.7 (p97) is headed "Minimum area of shear reinforcement for
         # fully-grouted walls": Av = 0.35 t s / fy "for fully-grouted masonry". It needs the spacing s
