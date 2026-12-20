@@ -316,7 +316,7 @@ class BatchTests(unittest.TestCase):
         missing = lc.check_load_cases(self.wall, [case])
         self.assertEqual(oop_limits(missing), {("S304-14", "Concurrent minor-axis/OOP check supplied"): "INCOMPLETE",
                                                ("S304:24", "Concurrent minor-axis/OOP check supplied"): "INCOMPLETE"})
-        self.assertEqual({row["OOP interaction (10.8 / 11.8) status"] for row in reports.result_rows(missing)},
+        self.assertEqual({row["OOP interaction (7.8 / 10.8; 8.8 / 11.8) status"] for row in reports.result_rows(missing)},
                          {"INCOMPLETE"})
         self.assertFalse([r for r in reports.outstanding_items(missing) if "OOP" in r["Check"]])
         self.assertTrue(all(c.kind == "numeric" for m in missing.results for c in m.result.checks
@@ -329,17 +329,18 @@ class BatchTests(unittest.TestCase):
         self.assertAlmostEqual(s14.stability.combined_utilization, 1.1717, places=4)
         screen = next(c for c in s14.checks if c.check_id == "ip.conservative_major_minor_interaction_screen")
         self.assertIn("1.172 > 1.000: 10.8 (c) is not shown by the linear screen", screen.detail)
-        self.assertEqual(screen.clause, "7.8 / 10.8; 10.9.3 form")
+        # G12 review: a reinforced wall cites 10.8 alone (S304-14 PDF p79; 7.8 is the unreinforced clause).
+        self.assertEqual(screen.clause, "10.8; 10.9.3 form")
         self.assertEqual(oop_limits(failed), {("S304-14", "Conservative major/minor interaction screen"): "BLOCKED",
                                               ("S304:24", "Weak-axis slenderness and stability"): "BLOCKED"})
-        self.assertEqual([row["OOP interaction (10.8 / 11.8) status"] for row in reports.result_rows(failed)],
+        self.assertEqual([row["OOP interaction (7.8 / 10.8; 8.8 / 11.8) status"] for row in reports.result_rows(failed)],
                          ["BLOCKED", "BLOCKED"])
         self.assertTrue(failed.all_ip_pass)   # the IP resistance status stays the in-plane checks
         passing = lc.review_supplement(self.wall, case, lc.CaseSupplement(oop={
             "S304-14": lc.LinkedOOP(.10, True), "S304:24": lc.LinkedOOP(.10, True)}))
         clear = lc.check_load_cases(self.wall, [case], {"C1": passing})
         self.assertEqual(oop_limits(clear), {})
-        self.assertEqual({row["OOP interaction (10.8 / 11.8) status"] for row in reports.result_rows(clear)}, {"PASS"})
+        self.assertEqual({row["OOP interaction (7.8 / 10.8; 8.8 / 11.8) status"] for row in reports.result_rows(clear)}, {"PASS"})
 
     def test_oop_is_specific_to_case_and_edition_and_stale_on_changed_actions(self):
         supplement = lc.review_supplement(self.wall, self.case, lc.CaseSupplement(oop={

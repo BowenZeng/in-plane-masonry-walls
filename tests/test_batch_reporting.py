@@ -345,7 +345,9 @@ class CheckStatusMapping(unittest.TestCase):
         """G13 (mutant BRX-03): the 10.8 / 11.8 column (G12, BXV-1) reads BLOCKED before INCOMPLETE. The engine
         never gives both today (the stability and screen items exist only with a linked OOP result, which
         passes the 'supplied' item), so the order is pinned on synthetic items."""
-        supplied, stability, screen = reports.OOP_INTERACTION_CHECK_IDS
+        # G12 review: a fourth item, the unreinforced 7.8.2 / 8.8.2 tension-zone review.
+        supplied, stability, screen, tension_zone = reports.OOP_INTERACTION_CHECK_IDS
+        self.assertEqual(tension_zone, "ip.urm_tension_zone_stress")
 
         def result(*checks):
             return type("Result", (), {"checks": checks})()
@@ -357,6 +359,8 @@ class CheckStatusMapping(unittest.TestCase):
         self.assertEqual(reports.interaction_status(result(blocked, incomplete)), "BLOCKED")
         self.assertEqual(reports.interaction_status(result(incomplete, passed)), "INCOMPLETE")
         self.assertEqual(reports.interaction_status(result(passed)), "PASS")
+        review = engine.Check("blocked", "t", "d", "c", check_id=tension_zone, kind="review")
+        self.assertEqual(reports.interaction_status(result(passed, review)), "BLOCKED")
         self.assertEqual(reports.interaction_status(result()), "Not evaluated")
 
 

@@ -230,8 +230,11 @@ checks with no blocked code limit and no outstanding review or diagnostic item;
 it is not a wall-level CSA compliance certificate. The additive IP/OOP utilization is the app's
 S304-14 10.8 / S304:24 11.8 check (the linear form of 10.9.3 / 11.9.3, textbook Eq. 7.12): a case
 without a linked OOP result is INCOMPLETE, and a failed linked stability result or a sum above 1 (not
-shown by the screen) is a blocked code limit; the column "OOP interaction (10.8 / 11.8) status" shows it
-per case and edition.
+shown by the screen) is a blocked code limit; the column "OOP interaction (7.8 / 10.8; 8.8 / 11.8)
+status" shows it per case and edition. An unreinforced wall is checked to S304-14 7.8.1 (c) / S304:24
+8.8.1 c) with the 7.9.3.2 / 8.9.3.2 form; where its in-plane resistance is uncracked (linear elastic
+analysis) and a linked OOP utilization is above 0, the 7.8.2 / 8.8.2 tension-zone rule (tensile
+stresses of both axes below phi_m ft) is a review item until confirmed.
 
 The governing table identifies maximum utilization and all tied case IDs for each
 check and edition. Undefined or unevaluated cases appear in the unranked column

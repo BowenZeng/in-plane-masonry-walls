@@ -38,6 +38,8 @@ def complete_wall(**changes: object) -> WallInput:
         # low hazard (IEFaSa(0.2) = 0.20, SC2: no hazard-driven seismic item),
         # URM walls not combined with reinforced shear walls, no toothed
         # joints and the A371 requirements confirmed (register I-21, I-22).
+        # G12 review: the 7.8.2 / 8.8.2 tension-zone sum confirmed for the
+        # uncracked URM walls that link an OOP result (register I-38).
         sfrs_wall=False,
         wall_role="loadbearing_shear_wall",
         urm_seismic_permitted=True,
@@ -46,6 +48,7 @@ def complete_wall(**changes: object) -> WallInput:
         urm_not_combined_confirmed=True,
         no_toothed_joints_confirmed=True,
         a371_confirmed=True,
+        urm_tension_zone_confirmed=True,
     )
     return replace(base, **changes)
 

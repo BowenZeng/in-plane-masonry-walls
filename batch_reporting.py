@@ -49,15 +49,17 @@ def check_status(check) -> str:
     return "BLOCKED"
 
 
-# G12 (BXV-1; register I-38): the out-of-plane items of S304-14 7.8 / 10.8 and S304:24 8.8 / 11.8.
+# G12 (BXV-1; register I-38): the out-of-plane items of S304-14 7.8 / 10.8 and S304:24 8.8 / 11.8;
+# G12 review: with the unreinforced tension-zone review of 7.8.2 / 8.8.2.
 OOP_INTERACTION_CHECK_IDS = ("ip.concurrent_minor_axis_oop_check_supplied", "ip.weak_axis_slenderness_and_stability",
-                             "ip.conservative_major_minor_interaction_screen")
+                             "ip.conservative_major_minor_interaction_screen", "ip.urm_tension_zone_stress")
 
 
 def interaction_status(result) -> str:
-    """One status for the 10.8 / 11.8 items of a case (G12, BXV-1): BLOCKED when a linked
-    stability check fails or the linear screen does not show the interaction, INCOMPLETE
-    without a linked OOP result, PASS when every item passes."""
+    """One status for the 10.8 / 11.8 items of a case (G12, BXV-1; 7.8 / 8.8 for unreinforced
+    walls): BLOCKED when a linked stability check fails, the linear screen does not show the
+    interaction or the unreinforced tension-zone review is open, INCOMPLETE without a linked
+    OOP result, PASS when every item passes."""
     statuses = [check_status(c) for c in result.checks if c.check_id in OOP_INTERACTION_CHECK_IDS]
     for word in ("BLOCKED", "INCOMPLETE"):
         if word in statuses:
@@ -137,8 +139,9 @@ def result_rows(batch: BatchResult) -> list[dict[str, object]]:
                "Vr stack joint (kN)": result.shear.stack_vertical_resistance if result else None,
                "Flexural method at Pf": result.curve_method if result else None,
                "Combined IP/OOP interaction screen": result.stability.combined_utilization if result else None,
-               # G12 (BXV-1): the 10.8 / 11.8 items in one column (INCOMPLETE without a linked OOP result).
-               "OOP interaction (10.8 / 11.8) status": interaction_status(result) if result else None}
+               # G12 (BXV-1): the 10.8 / 11.8 items in one column (INCOMPLETE without a linked OOP result);
+               # G12 review: 7.8 / 8.8 for an unreinforced wall, so the header names both.
+               "OOP interaction (7.8 / 10.8; 8.8 / 11.8) status": interaction_status(result) if result else None}
         for name in ("Axial compression", "Axial tension", "P-M", "Diagonal shear", "Sliding", "Stack-joint shear"):
             check = next((c for c in member.resistance_checks if c.check == name), None)
             row[f"{name} utilization"] = check.utilization if check else None

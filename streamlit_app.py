@@ -185,6 +185,14 @@ def main() -> None:
                  "allows, which gives the smallest Ae; enter the unit's value.",
         )
         precracked = st.checkbox("Treat unreinforced wall as cracked under all combinations", value=False, disabled=wall_type != URM)
+        # G12 review: S304-14 7.8.2 / S304:24 8.8.2 tension zone (review item ip.urm_tension_zone_stress).
+        tension_zone = st.checkbox(
+            "Unreinforced tension zone: in-plane + out-of-plane tensile stresses below phi_m ft confirmed",
+            value=False, disabled=wall_type != URM,
+            help="S304-14 7.8.2 / S304:24 8.8.2: where the in-plane resistance uses linear elastic analysis "
+                 "(uncracked), the tensile stresses from major-axis and concurrent minor-axis bending, with "
+                 "secondary effects, sum to less than phi_m ft. A linked OOP result is a utilization, not a stress, "
+                 "so this is a confirmation; it is asked when a linked OOP utilization is above 0.")
         flashing = st.checkbox(
             "Flashing goes through the wall at the checked section",
             value=False,
@@ -679,6 +687,7 @@ def main() -> None:
         free_standing=bool(free_standing),
         unreinforced_condition=unreinforced_condition,
         unreinforced_precracked=bool(precracked and not reinforced),
+        urm_tension_zone_confirmed=bool(tension_zone and not reinforced),
         partial_grout_method=partial_method,
         unit_geometry_confirmed=bool(unit_geometry_confirmed),
         face_shell_thickness=float(face_shell) if face_shell_declared else None,

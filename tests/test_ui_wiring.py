@@ -55,6 +55,7 @@ DEFAULTS = dict(
     wall_type=FULL, length=5000.0, height=5000.0, unsupported_height=None, thickness=190.0,
     nominal_unit_strength=15.0, mortar_type="Type S", bond_pattern="Running bond", free_standing=False,
     unreinforced_condition=engine.URM_HOLLOW, unreinforced_precracked=False, partial_grout_method="Discrete",
+    urm_tension_zone_confirmed=False,
     unit_geometry_confirmed=False, face_shell_thickness=None, minimum_face_shell_thickness=None,
     grouted_cell_width=200.0, bar_size="15M", bar_count=5, end_bar_distance=100.0, fy=400.0,
     flexural_reinforcement_distributed=None, compression_reinforcement_tied=False, tie_arrangement_confirmed=False,
@@ -100,6 +101,10 @@ SIDEBAR_CASES = [
      "Semi-solid unit net-area fraction", 0.8, {"unit_solid_fraction": 0.8}),
     ([(SB, "Wall type", URM)], CB, "Treat unreinforced wall as cracked under all combinations", True,
      {"unreinforced_precracked": True}),
+    # G12 review: the S304-14 7.8.2 / S304:24 8.8.2 tension-zone confirmation (unreinforced walls only).
+    ([(SB, "Wall type", URM)], CB,
+     "Unreinforced tension zone: in-plane + out-of-plane tensile stresses below phi_m ft confirmed", True,
+     {"urm_tension_zone_confirmed": True}),
     ([], CB, "Flashing goes through the wall at the checked section", True, {"flashing_at_section": True}),
     ([(SB, "Wall type", PARTIAL)], SB, "Partial-grout flexural method", "Smeared",
      {"partial_grout_method": "Smeared"}),

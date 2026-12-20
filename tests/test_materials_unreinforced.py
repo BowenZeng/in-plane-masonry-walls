@@ -315,6 +315,80 @@ def hollow_3000(**changes):
     return replace(base, **changes)
 
 
+class UnreinforcedOutOfPlaneClauses(unittest.TestCase):
+    """G12 review: an unreinforced wall cites its own biaxial clauses, not the reinforced 10.8 / 11.8.
+
+    S304-14 7.8.1 (c) and 7.8.2 (PDF p54), 7.9.3.2 (PDF p55, "shall be designed to satisfy Clause 7.2");
+    S304:24 8.8.1 c), 8.8.2 and 8.9.3.2 with its Note (PDF p62). 7.8.2 / 8.8.2: "For linear elastic
+    analysis" the tensile stresses of minor- and major-axis bending sum to less than phi_m ft.
+
+    hollow_3000 at Pf 20 kN, Mf 30 kN-m: Pf/Ae = 20 000 / 217 200 = 0.0921 MPa, Mf/S = 30e6 / 108.6e6
+    = 0.2762 MPa; in-plane tension 0.2762 - 0.0921 = 0.184 MPa < phi_m ft = 0.6 x 0.40 = 0.240 MPa, so
+    the section is uncracked and Mr = (0.240 + 0.0921) x 108.6e6 = 36.06 kN-m (7.2.4 / 8.2.4), P-M
+    utilization 30 / 36.06 = 0.832. Linked OOP utilization 0.10: 0.832 + 0.10 = 0.932 <= 1."""
+
+    ids = batch_reporting.OOP_INTERACTION_CHECK_IDS
+
+    def items(self, result):
+        return {c.check_id: c for c in result.checks if c.check_id in self.ids}
+
+    def test_unreinforced_wall_cites_7_8_and_8_8(self):
+        cases = (("S304-14", "7.8", "7.8.1 (c)", "7.8.2", "7.9.3.2", "7.2.4"),
+                 ("S304:24", "8.8", "8.8.1 c)", "8.8.2", "8.9.3.2", "8.2.4"))
+        for edition, clause, item, tension, form, elastic in cases:
+            with self.subTest(edition=edition):
+                missing = self.items(calculate_wall(hollow_3000(edition=edition)))
+                supplied = missing["ip.concurrent_minor_axis_oop_check_supplied"]
+                self.assertEqual(supplied.clause, clause)
+                self.assertIn(f"secondary effects of {item} are not evaluated", supplied.detail)
+                self.assertIn(f"the {tension} tension-zone stresses", supplied.detail)
+                self.assertEqual(batch_reporting.check_status(supplied), "INCOMPLETE")
+                wall = hollow_3000(edition=edition, oop_check_provided=True, oop_utilization=0.10,
+                                   oop_stability_passed=True)
+                linked = calculate_wall(wall)
+                found = self.items(linked)
+                self.assertAlmostEqual(linked.stability.combined_utilization, 30 / 36.064 + 0.10, places=3)
+                screen = found["ip.conservative_major_minor_interaction_screen"]
+                self.assertEqual(screen.clause, f"{clause}; {form} form")
+                self.assertIn(f"<= 1.000 (linear form of {form}).", screen.detail)
+                self.assertEqual(found["ip.weak_axis_slenderness_and_stability"].clause, clause)
+                zone = found["ip.urm_tension_zone_stress"]
+                self.assertEqual((zone.clause, zone.kind), (tension, "review"))
+                self.assertIn(f"uncracked, {elastic}", zone.detail)
+                self.assertIn(f"phi_m ft = 0.240 MPa ({tension})", zone.detail)
+                self.assertIn("In-plane: Mf/S - Pf/Ae = 0.184 MPa.", zone.detail)
+                self.assertIn("utilization (0.100), not a stress", zone.detail)
+                self.assertEqual(batch_reporting.check_status(zone), "BLOCKED")
+                self.assertEqual(batch_reporting.interaction_status(linked), "BLOCKED")
+                for c in (*missing.values(), *found.values()):
+                    for text in ("10.8", "11.8", "10.9.3", "11.9.3", "Eq. 7.12"):
+                        self.assertNotIn(text, c.clause + " " + c.detail)
+                confirmed = calculate_wall(replace(wall, urm_tension_zone_confirmed=True))
+                self.assertEqual(status(confirmed, "ip.urm_tension_zone_stress"), "PASS")
+                self.assertEqual(batch_reporting.interaction_status(confirmed), "PASS")
+                # Not linear elastic (declared cracked, 7.2.1 Note 3): 7.8.2 / 8.8.2 does not apply.
+                cracked = calculate_wall(replace(wall, unreinforced_precracked=True))
+                self.assertNotIn("ip.urm_tension_zone_stress", self.items(cracked))
+                # No concurrent minor-axis bending (linked utilization 0): no item.
+                self.assertNotIn("ip.urm_tension_zone_stress",
+                                 self.items(calculate_wall(replace(wall, oop_utilization=0.0))))
+
+    def test_reinforced_wall_keeps_10_8_and_11_8(self):
+        for edition, clause, form in (("S304-14", "10.8", "10.9.3"), ("S304:24", "11.8", "11.9.3")):
+            with self.subTest(edition=edition):
+                result = calculate_wall(WallInput(edition=edition, factored_axial=300.0, factored_moment=300.0,
+                                                  oop_check_provided=True, oop_utilization=0.10,
+                                                  oop_stability_passed=True,
+                                                  urm_tension_zone_confirmed=False))
+                found = self.items(result)
+                self.assertEqual(found["ip.concurrent_minor_axis_oop_check_supplied"].clause, clause)
+                self.assertEqual(found["ip.conservative_major_minor_interaction_screen"].clause,
+                                 f"{clause}; {form} form")
+                self.assertIn(f"(linear form of {form}; textbook Eq. 7.12)",
+                              found["ip.conservative_major_minor_interaction_screen"].detail)
+                self.assertNotIn("ip.urm_tension_zone_stress", found)
+
+
 class FlashingAtSection(unittest.TestCase):
     """A4 (audit e7d3bf6, final tests 25d2474). S304-14 5.2.1(a) (PDF p47) /
     S304:24 6.2.1 a) (PDF p54): ft = 0 where flashings go through the wall.

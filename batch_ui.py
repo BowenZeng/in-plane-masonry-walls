@@ -731,12 +731,20 @@ def _selected_details(batch: lc.BatchResult, selected_id: str | None) -> None:
                                         "Check": c.title, "Result": c.detail, "Clause": c.clause}
                                        for c in result.checks]), hide_index=True, width="stretch",
                          key=f"selected_checks_{member.edition}")
-            # G12 (BXV-1, BX-4; register I-38): the linear screen is the app's 10.8 / 11.8 check.
+            # G12 (BXV-1, BX-4; register I-38): the linear screen is the app's 10.8 / 11.8 check
+            # (G12 review: 7.9.3.2 / 8.9.3.2 form and the 7.8.2 / 8.8.2 tension zone for unreinforced walls).
+            urm = result.wall.wall_type == "Unreinforced masonry"
             st.caption(f"Combined IP/OOP interaction screen: {result.stability.combined_utilization if result.stability.combined_utilization is not None else 'not evaluated'}. "
-                       "In-plane + OOP utilization <= 1.0 is the linear form of S304-14 10.9.3 / S304:24 11.9.3 "
-                       "(textbook Eq. 7.12). A sum above 1 is not shown by this screen and is listed as a blocked code "
-                       "limit; a more detailed analysis can still pass the wall (S304:24 11.9.3 Note) but this app "
-                       "does not run one.")
+                       + ("In-plane + OOP utilization <= 1.0 is the linear form of S304-14 7.9.3.2 / S304:24 8.9.3.2 "
+                          "for the compression zone (7.8.1 (c) / 8.8.1 c)); where the in-plane resistance uses linear "
+                          "elastic analysis, the tension-zone stresses of both axes sum to less than phi_m ft (7.8.2 / "
+                          "8.8.2), a review item. A sum above 1 is not shown by this screen and is listed as a blocked "
+                          "code limit; a more detailed analysis can still pass the wall (S304:24 8.9.3.2 Note) but this "
+                          "app does not run one." if urm else
+                          "In-plane + OOP utilization <= 1.0 is the linear form of S304-14 10.9.3 / S304:24 11.9.3 "
+                          "(textbook Eq. 7.12). A sum above 1 is not shown by this screen and is listed as a blocked "
+                          "code limit; a more detailed analysis can still pass the wall (S304:24 11.9.3 Note) but this "
+                          "app does not run one."))
             with st.expander("Section model and reinforcement layout"):
                 st.write({"Effective area (mm2)": result.section.area,
                           "Gross area (mm2)": result.section.gross_area,
@@ -806,7 +814,7 @@ def render_batch(wall: engine.WallInput) -> None:
                            "Computed Auc (mm2)",
                            "Vr stack joint (kN)", "Axial compression utilization", "Axial tension utilization",
                            "P-M utilization", "Diagonal shear utilization", "Sliding utilization", "Stack-joint shear utilization",
-                           "IP resistance", "OOP interaction (10.8 / 11.8) status", "Additional checks",
+                           "IP resistance", "OOP interaction (7.8 / 10.8; 8.8 / 11.8) status", "Additional checks",
                            "Supplement review", "Issues"]
         st.dataframe(frame[display_columns], hide_index=True, width="stretch", key="case_results")
         # G11 (L-4): both editions are checked with the same cases; the load basis is the chosen set's.

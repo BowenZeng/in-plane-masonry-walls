@@ -291,11 +291,17 @@ INTERPRETATIONS = {
     # G12 (BX-4, UI-8, BXV-1): 10.8 / 11.8 (S304-14 PDF p79, S304:24 PDF p94) give no wall equation;
     # the linear form of 10.9.3 / 11.9.3 (PDF p80 / p94-95) is the textbook's method for walls (Eq. 7.12)
     # and the conservative side of the 11.9.3 Note, so the app keeps it as its 10.8 / 11.8 check.
-    "I-38": _register("10.8 / 11.8 for walls (no wall equation; 10.9.3 / 11.9.3 is the column form)",
+    "I-38": _register("10.8 / 11.8 for walls (no wall equation; 10.9.3 / 11.9.3 is the column form); 7.8 / 8.8 "
+                      "for unreinforced walls (7.9.3.2 / 8.9.3.2 column form)",
                       "the app checks the linear screen in-plane utilization + OOP utilization <= 1.0 (the 10.9.3 / "
                       "11.9.3 form, used for walls by the textbook, Eq. 7.12) with the linked OOP result; a sum above "
                       "1 is not shown by the screen (a more detailed analysis can still pass the wall, S304:24 11.9.3 "
-                      "Note; S304-14 10.1.1) and the app runs no such analysis. biaxial_section.biaxial_resistance "
+                      "Note; S304-14 10.1.1) and the app runs no such analysis. G12 review: an unreinforced wall gets "
+                      "its own clauses, 7.8.1 (c) / 8.8.1 c) with the 7.9.3.2 / 8.9.3.2 form (S304-14 PDF p54-55; "
+                      "S304:24 PDF p62, 8.9.3.2 Note), and, where its in-plane Mr at Pf uses linear elastic analysis "
+                      "(uncracked) and a linked OOP utilization is above 0, the 7.8.2 / 8.8.2 tension-zone rule (sum "
+                      "of the tensile stresses of both axes < phi_m ft) as a review item: the linked result is a "
+                      "utilization, not a stress. biaxial_section.biaxial_resistance "
                       "(plane sections at fixed P along the applied moment direction: rotated axis, eps_mu 0.003, "
                       "0.85 phi_m f'm,k blocks of depth beta_1,k c, kdev fy tension, tied compression steel only) is "
                       "a library function that the app does not call (G12, BX-4, UI-8). G12 (BXV-1) makes the three "
@@ -304,7 +310,8 @@ INTERPRETATIONS = {
                       "P",
                       "ip.concurrent_minor_axis_oop_check_supplied INCOMPLETE without a linked OOP result; "
                       "ip.weak_axis_slenderness_and_stability and ip.conservative_major_minor_interaction_screen "
-                      "BLOCKED when not met; all three are listed as blocked code limits. biaxial_resistance: "
+                      "BLOCKED when not met; all three are listed as blocked code limits; ip.urm_tension_zone_stress "
+                      "(unreinforced, review) BLOCKED until urm_tension_zone_confirmed. biaxial_resistance: "
                       "unsupported_unreinforced (BX-3), unsupported_effective_width where the 10.6.1 / 11.6.1 width "
                       "(4t / 6t, unit length in stack pattern) centred on each bar leaves masonry uncounted (BX-2), "
                       "unsupported_squat (I-40), net_tension, no_root and incomplete_demand (I-39)",
@@ -655,6 +662,12 @@ class WallInput:
     # S304-14 4.5.3 / 16.2.2; S304:24 5.5.3 / 17.2.2: a URM shear wall does not
     # share lateral load by rigidity with reinforced shear walls.
     urm_not_combined_confirmed: bool = False
+    # G12 review: S304-14 7.8.2 (PDF p54) / S304:24 8.8.2 (PDF p62). Where the
+    # unreinforced in-plane resistance uses linear elastic analysis, the
+    # designer confirms that the tensile stresses from major- and concurrent
+    # minor-axis bending sum to less than phi_m ft; the linked OOP result is a
+    # utilization, not a stress (review item ip.urm_tension_zone_stress).
+    urm_tension_zone_confirmed: bool = False
     # G9 (A11, ERV-4) construction confirmations: no toothed joints (7.1.4 /
     # 10.1.3; 8.1.4 / 11.1.3); non-contact lapped bars in one cell within
     # min(lap / 5, 150) (12.5.2.2 / 13.5.2.2); ties placed in mortar joints
@@ -5036,15 +5049,32 @@ def _checks(
     # status counted). 10.8 / 11.8 (S304-14 PDF p79, S304:24 PDF p94) give no wall equation; the screen is
     # the linear form of 10.9.3 / 11.9.3 (PDF p80 / p94-95), which the textbook uses for walls (Eq. 7.12).
     # A sum above 1 is "not shown", not FAIL: a more detailed analysis can pass the wall (11.9.3 Note).
+    # G12 review: the items follow the wall type. Unreinforced walls: S304-14 7.8.1 (c) with the 7.8.2
+    # tension-zone rule (PDF p54) and the 7.9.3.2 column form (PDF p55); S304:24 8.8.1 c), 8.8.2 and
+    # 8.9.3.2 with its Note (PDF p62). Reinforced walls keep 10.8 (c) / 11.8 c) and 10.9.3 / 11.9.3.
     s14_oop = wall.edition == "S304-14"
-    oop_clause = "7.8 / 10.8" if s14_oop else "8.8 / 11.8"
-    oop_item = "10.8 (c)" if s14_oop else "11.8 c)"
+    if reinforced:
+        oop_clause = "10.8" if s14_oop else "11.8"
+        oop_item = "10.8 (c)" if s14_oop else "11.8 c)"
+        screen_form = "10.9.3" if s14_oop else "11.9.3"
+        screen_basis = f"linear form of {screen_form}; textbook Eq. 7.12"
+        detailed_basis = "10.1.1" if s14_oop else "11.9.3 Note"
+        tension_text = ""
+    else:
+        oop_clause = "7.8" if s14_oop else "8.8"
+        oop_item = "7.8.1 (c)" if s14_oop else "8.8.1 c)"
+        screen_form = "7.9.3.2" if s14_oop else "8.9.3.2"
+        screen_basis = f"linear form of {screen_form}"
+        detailed_basis = "7.2" if s14_oop else "8.9.3.2 Note"
+        tension_text = (f", nor, where the in-plane resistance uses linear elastic analysis, the "
+                        f"{'7.8.2' if s14_oop else '8.8.2'} tension-zone stresses")
     add(
         stability.oop_check_provided,
         "Concurrent minor-axis/OOP check supplied",
         ("OOP utilization is linked to this wall-level result." if stability.oop_check_provided else
          f"No out-of-plane result is linked: the concurrent minor-axis bending and secondary effects of {oop_item} "
-         "are not evaluated. Run the OOP wall tool for the same axial load and section, then enter its utilization."),
+         f"are not evaluated{tension_text}. Run the OOP wall tool for the same axial load and section, then enter "
+         "its utilization."),
         oop_clause,
         "external",
         check_id="ip.concurrent_minor_axis_oop_check_supplied",
@@ -5061,17 +5091,15 @@ def _checks(
             check_id="ip.weak_axis_slenderness_and_stability",
             kind="numeric",
         )
-        screen_form = "10.9.3" if s14_oop else "11.9.3"
         if stability.combined_utilization is None:
             screen_text = "No combined resistance is available at the entered axial load and moment."
         elif stability.combined_utilization <= 1.0 + 1.0e-8:
             screen_text = (f"In-plane utilization + OOP utilization = {stability.combined_utilization:.3f} <= 1.000 "
-                           f"(linear form of {screen_form}; textbook Eq. 7.12).")
+                           f"({screen_basis}).")
         else:
             screen_text = (f"In-plane utilization + OOP utilization = {stability.combined_utilization:.3f} > 1.000: "
-                           f"{oop_item} is not shown by the linear screen (linear form of {screen_form}; textbook "
-                           f"Eq. 7.12). A more detailed analysis of the compression zone ("
-                           f"{'10.1.1' if s14_oop else '11.9.3 Note'}) can give a sum above 1 and is needed; "
+                           f"{oop_item} is not shown by the linear screen ({screen_basis}). A more detailed analysis "
+                           f"of the compression zone ({detailed_basis}) can give a sum above 1 and is needed; "
                            "this app does not run one (register I-38).")
         add(
             stability.combined_utilization is not None
@@ -5083,6 +5111,32 @@ def _checks(
             check_id="ip.conservative_major_minor_interaction_screen",
             kind="numeric",
         )
+        point = flexure.point
+        if (not reinforced and point is not None and point.branch == "uncracked"
+                and wall.oop_utilization > 0.0):
+            # 7.8.2 / 8.8.2 "For linear elastic analysis": the in-plane Mr at Pf
+            # is the uncracked (linear elastic) one, so the tension-zone stresses
+            # of both axes add; the linked result gives no stress (register I-38).
+            tension_clause = "7.8.2" if s14_oop else "8.8.2"
+            in_plane = (wall.factored_moment * 1.0e6 / section.section_modulus
+                        - wall.factored_axial * 1000.0 / section.area)
+            confirmed = wall.urm_tension_zone_confirmed
+            add(
+                confirmed,
+                "Unreinforced tension zone with concurrent minor-axis bending",
+                (f"The in-plane Mr at Pf uses linear elastic analysis (uncracked, "
+                 f"{_edition_clause(wall, '7.2.4', '8.2.4')}): the sum of the tensile stresses from major-axis and "
+                 f"concurrent minor-axis bending, with secondary effects, shall be less than phi_m ft = "
+                 f"{PHI_M * section.ft:.3f} MPa ({tension_clause}). In-plane: Mf/S - Pf/Ae = "
+                 f"{in_plane:.3f} MPa{' (compression)' if in_plane < 0.0 else ''}. The linked OOP result gives a "
+                 f"utilization ({wall.oop_utilization:.3f}), not a stress, so the sum is not computed here. "
+                 + ("Confirmed." if confirmed else
+                    "Confirm that the sum is below phi_m ft (urm_tension_zone_confirmed).")),
+                tension_clause,
+                "external",
+                check_id="ip.urm_tension_zone_stress",
+                kind="review",
+            )
 
     # G9 (A1, R1, R2, A11, ER-1, ER-8, L-3, M-1, UI M-2; register I-22): the
     # seismic items follow the site hazard and the SFRS declaration, never the
