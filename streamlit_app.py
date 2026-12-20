@@ -343,12 +343,34 @@ def main() -> None:
             "Bond-beam bar end anchorage",
             list(BOND_BEAM_ANCHORAGE_OPTIONS),
             disabled=not bond_beams,
-            help="End anchorage of the bond-beam bars at both wall ends, any bar size (ERV-1): a standard hook of 90 "
-                 "degrees or more around the end vertical bar, as the wall clauses name it (S304-14 16.7.6 / 16.8.5.4; "
-                 "S304:24 11.10.2.1 with 17.7.5; textbook 7.4.2), or mechanical anchorage developing fy. "
-                 "12.4.11.2 / 13.4.11.2 (stirrup hook for 15M and smaller) is the beam rule and is shown as information. "
-                 "In running bond a declared anchorage needs no straight development length. Blank / not declared = "
-                 "no credit: the bond-beam Vs is not credited (F-080).",
+            help="End anchorage of the bond-beam bars at both wall ends. Mechanical anchorage developing fy, or a "
+                 "standard hook of 90 degrees or more around the end vertical bar on 10M and 15M bars, needs no "
+                 "development length (S304-14 12.4.11.2 / S304:24 13.4.11.2). A hook on a 20M or 25M bar: S304-14 "
+                 "accepts it with the hook development length ldh of 12.4.5 (register I-17; textbook 7.4.2); S304:24 "
+                 "does not (11.10.2.1 names Clause 13.4, and 13.4.11.2 a) is for 15M and smaller), so those bars get "
+                 "no Vs there. Stack-pattern head-joint steel also needs its straight ld. Blank / not declared = no "
+                 "credit: the bond-beam Vs is not credited (F-080).",
+        )
+        # G5 review: S304-14 ldh factors (12.4.5.3 (b) / (c)) of a 20M / 25M hooked bond-beam bar.
+        hook_ldh = (bond_beams and BOND_BEAM_ANCHORAGE_OPTIONS[anchorage_choice] == "standard_hook"
+                    and horizontal_bar_size not in engine.HOOK_ANCHORED_BAR_SIZES)
+        hook_factors = st.columns(2)
+        hook_cover = hook_factors[0].checkbox(
+            "20M/25M hook: side cover >= 60 mm, extension cover >= 50 mm (ldh x 0.7)",
+            value=False,
+            disabled=not hook_ldh,
+            help="S304-14 12.4.5.3(b): ldh x 0.7 where the side cover normal to the plane of the hook is at least 60 mm "
+                 "and, for a 90-degree hook, the cover on the bar extension beyond the hook is at least 50 mm. Used "
+                 "only for the S304-14 ldh of a 20M or 25M bar hooked at the wall end.",
+        )
+        hook_ties = hook_factors[1].checkbox(
+            "20M/25M hook: enclosed by 3 ties at <= 3 db (ldh x 0.8)",
+            value=False,
+            disabled=not hook_ldh,
+            help="S304-14 12.4.5.3(c): ldh x 0.8 where the hook is enclosed by at least three ties spaced at no more "
+                 "than 3 db along a length at least equal to the inside diameter of the hook. Not where both the side "
+                 "cover and the top (bottom) cover over the hook are under 60 mm: 12.4.5.4 then requires those ties "
+                 "and the 0.8 factor does not apply.",
         )
         beam_layout = st.columns(2)
         bars_per_beam = beam_layout[0].number_input(
@@ -512,11 +534,14 @@ def main() -> None:
                                                         "vertical bars of a reinforced wall, or the base dowels of an "
                                                         "unreinforced wall.")
             horizontal_development = st.number_input(
-                "Available horizontal development (mm)", min_value=1.0, value=600.0, step=50.0,
-                help="Straight embedment of the horizontal steel available on each side of the critical section: "
-                     "joint wire, stack-pattern head-joint steel, and bond-beam bars without a declared end anchorage. "
-                     "Bond-beam bars of a running-bond reinforced wall anchored at both ends by a standard hook or "
-                     "mechanical anchorage do not need it; their ld is then shown for information (ERV-1).")
+                "Available horizontal development (mm): straight, or to the outside of a hook", min_value=1.0,
+                value=600.0, step=50.0,
+                help="What this length measures depends on the steel. Joint wire, stack-pattern head-joint steel and "
+                     "bond-beam bars without a declared end anchorage: straight embedment on each side of the critical "
+                     "section (ld). S304-14 bond-beam bars of 20M or 25M hooked at the wall end: length from the "
+                     "critical section to the outside of the hook (ldh, 12.4.5). Running-bond bond-beam bars with "
+                     "mechanical anchorage or a 10M / 15M hook do not need it (12.4.11.2 / 13.4.11.2); their ld is "
+                     "then shown for information.")
             splice_present = st.checkbox("Vertical tension lap splice present", value=False)
             splice_class = st.selectbox("Splice class", ["B", "A"], disabled=not splice_present)
             class_a_confirmed = st.checkbox("Class A: As provided/required >= 2 and at most 50% spliced", value=False, disabled=not splice_present or splice_class != "A")
@@ -604,6 +629,8 @@ def main() -> None:
         horizontal_continuity_confirmed=bool(horizontal_continuous and horizontal_type != "None"),
         horizontal_top_bar=horizontal_top_bar if bond_beams else False,
         bond_beam_anchorage=BOND_BEAM_ANCHORAGE_OPTIONS[anchorage_choice] if bond_beams else None,
+        hook_cover_factor_declared=bool(hook_cover and hook_ldh),
+        hook_ties_factor_declared=bool(hook_ties and hook_ldh),
         bars_per_bond_beam=int(bars_per_beam) if bond_beams and bars_per_beam is not None else None,
         bond_beam_bar_clear_spacing=(float(beam_clear_spacing)
                                      if bond_beams and beam_clear_spacing is not None else None),

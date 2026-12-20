@@ -56,15 +56,25 @@ UNIT_FACE_SHELL_REFERENCE = {
     "minimum": {140.0: 25.0, 190.0: 30.0, 240.0: 35.0, 290.0: 35.0},
 }
 WALL_ROLES = ("loadbearing_shear_wall", "non_loadbearing_shear_wall", "infill_shear_wall")
-# End anchorage of bond-beam shear bars at the wall ends: a standard hook of
-# 90 degrees or more around the end vertical bar, or mechanical anchorage that
-# develops fy (F-080), for any bar size (ERV-1). The wall clauses name the
-# 90-degree hook for horizontal bars of every size (S304-14 16.7.6 / 16.8.5.4,
-# PDF p119 / p121; S304:24 11.10.2.1 with 17.7.5, PDF p95 / p138; textbook
-# 7.4.2). 12.4.11.2(a) / 13.4.11.2 a) limit the stirrup hook to 15M and
-# smaller bars; that is the beam stirrup rule (S304-14 11.3.2.2), reported as
-# information for larger bond-beam bars. Declared bars need no straight
-# development length in running bond (it is information there).
+# End anchorage of bond-beam shear bars at the wall ends (F-080, ERV-1, G5
+# review). Mechanical anchorage developing fy (12.4.11.2(b) / 13.4.11.2 b)) and,
+# for 10M and 15M bars, a standard (stirrup) hook of 90 degrees or more around
+# the end vertical bar (12.4.11.2(a) / 13.4.11.2 a); S304-14 PDF p103, S304:24
+# PDF p120) anchor the bars with no development length: 12.4.5.1 / 13.4.5.1
+# apply "except as provided in" 12.4.11 / 13.4.11, and 12.4.7.1 / 13.4.7.1 take
+# the device as tested. A hook on a 20M or 25M bar:
+# - S304-14 (register I-17, a reading): 10.10.2.1 (PDF p80) does not call up
+#   12.4.11 and the textbook (7.4.2, printed p449) reads 12.4.11.2 as the beam
+#   rule, so the hook is accepted at a wall end (ERV-1); without the 12.4.11
+#   exception it is a hooked bar in tension, developed by ldh (12.4.1.1,
+#   12.4.5.1-12.4.5.3, PDF p98 / p100-101) between the critical section and the
+#   outside of the hook (available_horizontal_development);
+# - S304:24: 11.10.2.1 (PDF p95) credits Vs only for steel anchored in
+#   accordance with Clause 13.4 (17.7.5 / 17.8.5.4 / 17.9.5.4 add hooks for SFRS
+#   walls of those classes, which this engine does not design), so 13.4.11.2
+#   governs and the hooked bar is not anchored (Vs = 0).
+# Running-bond bars so anchored need no straight ld (it is information there);
+# stack-pattern head-joint steel and unreinforced walls keep ld.
 BOND_BEAM_ANCHORAGES = ("standard_hook", "mechanical")
 HOOK_ANCHORED_BAR_SIZES = ("10M", "15M")
 # Table route of S304-14 12.4.2.4 / S304:24 13.4.2.4 (Table 10): coefficient for
@@ -178,15 +188,20 @@ INTERPRETATIONS = {
                       "not credited; items not applicable when Vf <= Vr(Av = 0); reinforced walls only: "
                       "unreinforced walls get no 10.15 / 11.15 item (G4, B2: formerly applied by analogy), "
                       "running-bond steel is information (7.1.1 / 8.1.1 Note) and stack-pattern steel is "
-                      "checked against 7.10.4 / 8.10.4; end anchorage (G5, ERV-1, reverses the F-080 hook-size "
-                      "limit and the joint-wire anchorage tick): bond-beam bars of any size with a declared "
-                      "standard hook of 90 degrees or more or mechanical anchorage (S304-14 16.7.6 / 16.8.5.4; "
-                      "S304:24 11.10.2.1 with 17.7.5; textbook 7.4.2), no straight ld in addition in running bond; "
-                      "joint wire needs none (10.15.3 / 11.15.3); 12.4.11.2 / 13.4.11.2 read as the beam stirrup "
-                      "rule (11.3.2.2) and shown as information; joint wire (G6, A10, ER-2, reverses PR #1's "
+                      "checked against 7.10.4 / 8.10.4; end anchorage of bond-beam bars (G5, ERV-1, reverses "
+                      "the F-080 hook-size limit for S304-14 only; G5 review): mechanical anchorage, or a standard "
+                      "hook of 90 degrees or more on 10M / 15M bars, needs no development length (12.4.11.2 / "
+                      "13.4.11.2, S304-14 PDF p103, S304:24 PDF p120; 12.4.5.1 / 13.4.5.1 'except as provided in' "
+                      "12.4.11 / 13.4.11); S304-14 reading: a hook on a 20M / 25M bar is accepted (10.10.2.1 does "
+                      "not call up 12.4.11; textbook 7.4.2) with ldh of 12.4.5 from the critical section to the "
+                      "outside of the hook (12.4.1.1); S304:24: 11.10.2.1 (PDF p95) names Clause 13.4, so a hook "
+                      "does not anchor a 20M / 25M bar and Vs = 0 (the 17.7.5 / 17.8.5.4 / 17.9.5.4 hooks belong "
+                      "to SFRS walls of those classes, not designed here); no straight ld in addition in running "
+                      "bond; joint wire needs no end anchorage (10.15.3 / 11.15.3; ERV-1 also dropped its "
+                      "anchorage tick); joint wire (G6, A10, ER-2, reverses PR #1's "
                       "reliance on the continuity tick for the lap): credited only with an entered Class B lap "
                       "max(300, 1.3 ld), smooth wire ld doubled (12.4.2.2 / 13.4.2.2), wire fy <= 485 MPa (5.5 / 6.5)",
-                      "C + P", "none", "F-046, F-066, F-080, B1, ERV-1, A9, A10"),
+                      "C + P", "none", "F-046, F-066, F-080, B1, ERV-1, A9, A10, G5 review"),
     "I-18": _register("Minimum vertical steel for s <= 4t",
                       "total As >= 0.00125 t lw, as printed (S304-14 10.15.1.1, PDF p84; S304:24 11.15.1.1, "
                       "PDF p101); the end-bar tributary rule 0.00125 t min(e + s/2, 4t) is removed (G5, ND-6: "
@@ -362,7 +377,8 @@ class WallInput:
     # (1.0); None = not declared, 1.3 is used and the text says so (UI-6).
     horizontal_top_bar: bool | None = False
     # Bond-beam declarations (None = not declared; no credit without them):
-    # end anchorage "standard_hook" (90 degrees or more, any size; ERV-1) or
+    # end anchorage "standard_hook" (90 degrees or more; 10M / 15M in both
+    # editions, 20M / 25M in S304-14 with ldh; see BOND_BEAM_ANCHORAGES) or
     # "mechanical" (F-080);
     # bars per bond beam and, for 2 or more, their clear spacing inside the
     # beam in mm, which sets dcs = 2/3 of the c/c spacing (F-074; needed only
@@ -371,6 +387,16 @@ class WallInput:
     # tuple of course elevations (mm above the section, bottom of course) or
     # a course count, with the course height in mm (F-042).
     bond_beam_anchorage: str | None = None
+    # Factors of the hook development length ldh, used only for an S304-14 20M
+    # or 25M bond-beam bar hooked at the wall end (12.4.5.3, PDF p101; register
+    # I-17). hook_cover_factor_declared: side cover normal to the plane of the
+    # hook >= 60 mm and, for a 90-degree hook, cover on the extension >= 50 mm
+    # (b), 0.7. hook_ties_factor_declared: the hook enclosed by at least three
+    # ties at <= 3 db along its inside diameter, and not the 12.4.5.4 case (side
+    # and top or bottom cover both under 60 mm, where those ties are required
+    # and (c) does not apply) (c), 0.8. Not declared: the factor is not applied.
+    hook_cover_factor_declared: bool = False
+    hook_ties_factor_declared: bool = False
     bars_per_bond_beam: int | None = None
     bond_beam_bar_clear_spacing: float | None = None
     bond_beam_levels_above_section: tuple[float, ...] | int | None = None
@@ -437,6 +463,12 @@ class WallInput:
     epoxy_coated_vertical_bars: bool = False
     epoxy_coated_horizontal_bars: bool = False
     available_vertical_development: float = 1200.0
+    # What it measures depends on the steel (G5 review): straight embedment
+    # beyond the critical section (ld) for joint wire, stack-pattern head-joint
+    # steel and unanchored bond-beam bars; the length from the critical section
+    # to the outside of the hook (ldh) for an S304-14 20M / 25M hooked bond-beam
+    # bar. Not used for running-bond bars with mechanical anchorage or a
+    # 10M / 15M hook (12.4.11.2 / 13.4.11.2).
     available_horizontal_development: float = 600.0
     splice_present: bool = False
     splice_class: str = "B"
@@ -653,6 +685,9 @@ class DetailingResult:
     # continuing bars; None when the vertical bars are continuous or the wall
     # is unreinforced.
     continuing_embedment_required: float | None = None
+    # G5 review: ldh of an S304-14 20M / 25M bond-beam bar hooked at the wall
+    # end (12.4.5; register I-17); None where no hook development is checked.
+    horizontal_hook_development: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1915,6 +1950,7 @@ def _detailing_result(
         joint_wire_development=None if joint_wire is None else joint_wire.length,
         joint_wire_lap_required=joint_lap,
         continuing_embedment_required=continuing_embedment,
+        horizontal_hook_development=_hook_development(wall)[0] if _bond_beam_hook_needs_ldh(wall) else None,
     )
 
 
@@ -1932,24 +1968,91 @@ def _horizontal_spacing_limit(wall: WallInput) -> float:
     return math.inf
 
 
+def _bond_beam_hooked_large_bar(wall: WallInput) -> bool:
+    """A declared standard hook on 20M or 25M bond-beam bars of a reinforced
+    wall, outside 12.4.11.2(a) / 13.4.11.2 a) (15M and smaller; G5 review)."""
+    return (wall.horizontal_reinforcement_type == "Bond beam bars" and wall.wall_type != "Unreinforced masonry"
+            and wall.bond_beam_anchorage == "standard_hook"
+            and wall.horizontal_bar_size not in HOOK_ANCHORED_BAR_SIZES)
+
+
+def _bond_beam_hook_not_permitted(wall: WallInput) -> bool:
+    """S304:24 11.10.2.1 (PDF p95) credits Vs only for steel anchored in
+    accordance with Clause 13.4; 13.4.11.2 (PDF p120) allows the hook for 15M
+    and smaller bars only, and b) mechanical anchorage otherwise. The 17.7.5 /
+    17.8.5.4 / 17.9.5.4 hooks belong to SFRS walls of those classes, which this
+    engine does not design (Clause 17 gate). G5 review, reverses ERV-1 for
+    S304:24."""
+    return wall.edition == "S304:24" and _bond_beam_hooked_large_bar(wall)
+
+
+def _bond_beam_hook_needs_ldh(wall: WallInput) -> bool:
+    """S304-14 reading (register I-17, ERV-1): a 20M / 25M bar hooked at the
+    wall end of a running-bond wall is accepted as anchored (10.10.2.1 does not
+    call up 12.4.11; textbook 7.4.2), but outside 12.4.11 it is a hooked bar in
+    tension and needs ldh (12.4.1.1, 12.4.5; G5 review). Stack-pattern head-joint
+    steel keeps its straight ld, which is longer than ldh."""
+    return (wall.edition == "S304-14" and _bond_beam_hooked_large_bar(wall)
+            and wall.bond_pattern != "Stack pattern")
+
+
 def _bond_beam_end_anchored(wall: WallInput) -> bool:
-    """ERV-1: bond-beam bars of a reinforced running-bond wall anchored at the
-    wall ends by a declared standard hook (90 degrees or more, any bar size) or
-    mechanical anchorage need no straight development length. Stack-pattern
-    head-joint steel must develop fy on both sides of the joint (S304-14 10.10.4
-    / 7.10.4, PDF p81 / p57; S304:24 11.10.4 / 8.10.4), so it keeps ld."""
-    return (wall.horizontal_reinforcement_type == "Bond beam bars" and wall.bond_beam_anchorage is not None
-            and wall.wall_type != "Unreinforced masonry" and wall.bond_pattern != "Stack pattern")
+    """Bond-beam bars of a reinforced running-bond wall anchored at the wall
+    ends with no development length: mechanical anchorage developing fy
+    (12.4.11.2(b) / 13.4.11.2 b); 12.4.7.1 / 13.4.7.1) or a standard hook of 90
+    degrees or more on 10M / 15M bars (12.4.11.2(a) / 13.4.11.2 a); 12.4.5.1 /
+    13.4.5.1 "except as provided in" 12.4.11 / 13.4.11). Stack-pattern head-joint
+    steel must develop fy on both sides of the joint (S304-14 10.10.4 / 7.10.4,
+    PDF p81 / p57; S304:24 11.10.4 / 8.10.4), so it keeps ld (ERV-1, G5 review)."""
+    if (wall.horizontal_reinforcement_type != "Bond beam bars" or wall.wall_type == "Unreinforced masonry"
+            or wall.bond_pattern == "Stack pattern"):
+        return False
+    return wall.bond_beam_anchorage == "mechanical" or (
+        wall.bond_beam_anchorage == "standard_hook" and wall.horizontal_bar_size in HOOK_ANCHORED_BAR_SIZES)
+
+
+def _hook_development(wall: WallInput) -> tuple[float, str]:
+    """(ldh in mm, basis) of a hooked bond-beam bar in tension (G5 review): S304-14
+    12.4.5.1-12.4.5.3 (PDF p100-101) / S304:24 13.4.5.1-13.4.5.3 (PDF p117).
+    lhb = 100 db / sqrt(f'gr) for fy = 400 MPa, times (a) fy/400, (b) 0.7 and
+    (c) 0.8 where declared, (e) 1.2 for epoxy-coated bars; (d) As,req/As,prov is
+    not taken because Vs needs fy developed; ldh not less than 8 db or 150 mm."""
+    diameter = BAR_PROPERTIES[wall.horizontal_bar_size][1]
+    fgr = wall.in_situ_grout_strength
+    basic = 100.0 * diameter / math.sqrt(fgr)
+    letter = (lambda item: f"({item})") if wall.edition == "S304-14" else (lambda item: f"{item})")
+    factor, parts = 1.0, []
+    if abs(wall.horizontal_fy - 400.0) > 1.0e-9:
+        factor *= wall.horizontal_fy / 400.0
+        parts.append(f"{letter('a')} fy/400 = {wall.horizontal_fy / 400.0:.3f}")
+    if wall.hook_cover_factor_declared:
+        factor *= 0.7
+        parts.append(f"{letter('b')} 0.7 (side cover >= 60 mm, extension cover >= 50 mm, declared)")
+    if wall.hook_ties_factor_declared:
+        factor *= 0.8
+        parts.append(f"{letter('c')} 0.8 (hook enclosed by 3 ties at <= 3 db, declared)")
+    if wall.epoxy_coated_horizontal_bars:
+        factor *= 1.2
+        parts.append(f"{letter('e')} 1.2 (epoxy coated)")
+    floor = max(8.0 * diameter, 150.0)
+    ldh = max(basic * factor, floor)
+    clause = _edition_clause(wall, "12.4.5", "13.4.5")
+    return ldh, (f"ldh = max(lhb x factors, 8 db, 150) = max(100 db / sqrt(f'gr) = 100 x {diameter:g} / sqrt({fgr:g}) "
+                 f"= {basic:.1f} mm x {factor:.3f}, {floor:.0f}) = {ldh:.1f} mm ({clause}; factors: "
+                 + ("; ".join(parts) if parts else f"none applied, {letter('b')} / {letter('c')} not declared")
+                 + f"; {letter('d')} not taken, fy is needed)")
 
 
 def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[float, str]:
     """(Av credited in Vs, basis). Steel spaced beyond the 10.15.1.4 / 11.15.1.4
     limit is not qualifying shear reinforcement (register I-17, F-046); bond-beam
-    bars need a declared end anchorage, a standard hook of any size or
-    mechanical anchorage (F-080, ERV-1), and, unless that anchorage serves
-    (_bond_beam_end_anchored), a known layout (F-074) and their development
-    length; joint wire needs no end anchorage (10.15.3 / 11.15.3, ERV-1), only
-    its development length in mortar (F-095) and a Class B lap (G6, A10)."""
+    bars need a declared end anchorage (F-080): mechanical anchorage or a 10M /
+    15M hook, which need no length (_bond_beam_end_anchored), an S304-14 20M /
+    25M hook with ldh (_bond_beam_hook_needs_ldh); an S304:24 20M / 25M hook does
+    not anchor (_bond_beam_hook_not_permitted; G5 review). Otherwise a known
+    layout (F-074) and the straight ld; joint wire needs no end anchorage
+    (10.15.3 / 11.15.3, ERV-1), only its development length in mortar (F-095)
+    and a Class B lap (G6, A10)."""
     kind = wall.horizontal_reinforcement_type
     area = wall.horizontal_reinforcement_area
     if kind == "None" or area <= 0.0:
@@ -1967,9 +2070,18 @@ def _horizontal_credit(wall: WallInput, section: SectionProperties) -> tuple[flo
     if kind == "Bond beam bars":
         size = wall.horizontal_bar_size
         bar_area, diameter = BAR_PROPERTIES[size]
+        not_permitted = _bond_beam_hook_not_permitted(wall)
         if wall.bond_beam_anchorage is None:
             reasons.append("end anchorage not declared (bond_beam_anchorage)")
-        if not _bond_beam_end_anchored(wall):
+        elif not_permitted:
+            reasons.append(f"a standard hook does not anchor {size} bars: 13.4.11.2 a) allows it for 15M and smaller "
+                           "bars only, so mechanical anchorage is needed (13.4.11.2 b); 11.10.2.1)")
+        if _bond_beam_hook_needs_ldh(wall):
+            ldh = _hook_development(wall)[0]
+            if wall.available_horizontal_development < ldh - 1.0e-8:
+                reasons.append(f"available length to the outside of the hook {wall.available_horizontal_development:.0f} "
+                               f"mm < ldh {ldh:.1f} mm (12.4.5.1; register I-17)")
+        elif not _bond_beam_end_anchored(wall) and not (not_permitted and wall.bond_pattern != "Stack pattern"):
             ld = _bond_beam_ld(wall)
             if ld is None:
                 reasons.append(_bond_beam_layout(wall)[2])
@@ -3477,41 +3589,55 @@ def _checks(
                 comparison="<=",
                 tolerance=1e-8,
             )
-            # ERV-1: the wall clauses name a standard hook of 90 degrees or more at
-            # the wall ends for horizontal bars of any size (S304-14 16.7.6 /
-            # 16.8.5.4, PDF p119 / p121; S304:24 11.10.2.1, PDF p95, with 17.7.5,
-            # PDF p138; textbook 7.4.2); 12.4.11.2 / 13.4.11.2 (PDF p103 / p120)
-            # is the beam stirrup rule (S304-14 11.3.2.2), kept as information.
-            # Joint wire needs no end anchorage (10.15.3 / 11.15.3).
+            # End anchorage of bond-beam shear bars (F-080, ERV-1, G5 review; see
+            # BOND_BEAM_ANCHORAGES): 12.4.11.2 / 13.4.11.2 (PDF p103 / p120)
+            # anchor 10M / 15M hooked bars and mechanically anchored bars; an
+            # S304-14 20M / 25M hook is accepted with ldh (register I-17); an
+            # S304:24 one is not (11.10.2.1, PDF p95, names Clause 13.4). Joint
+            # wire needs no end anchorage (10.15.3 / 11.15.3).
             beam_rule = _edition_clause(wall, "12.4.11.2", "13.4.11.2")
             if horizontal_type == "Bond beam bars":
                 size = wall.horizontal_bar_size
                 anchorage = wall.bond_beam_anchorage
+                hook_rule = beam_rule + _edition_clause(wall, "(a)", " a)")
+                exception = (f"{_edition_clause(wall, '12.4.5.1', '13.4.5.1')} applies \"except as provided in "
+                             f"{_edition_clause(wall, '12.4.11', '13.4.11')}\"")
+                not_permitted = _bond_beam_hook_not_permitted(wall)
                 if anchorage is None:
-                    anchorage_text = ("End anchorage of the bond-beam bars at the wall ends not declared (standard hook of "
-                                      "90 degrees or more around the end vertical bar, or mechanical anchorage developing "
-                                      "fy); Vs is not credited.")
-                elif anchorage == "standard_hook":
-                    anchorage_text = (f"{size} bars anchored at both wall ends by a standard hook of 90 degrees or more "
-                                      "around the end vertical bar (declared).")
-                    if size not in HOOK_ANCHORED_BAR_SIZES:
-                        anchorage_text += (
-                            f" Information: {beam_rule}"
-                            f"{_edition_clause(wall, '(a)', ' a)')} limits the stirrup hook to 15M and smaller bars; "
-                            "that is the beam stirrup rule (S304-14 11.3.2.2). For wall horizontal bars of any size the "
-                            "wall clauses name a standard hook of 90 degrees or more at the wall ends ("
-                            + _edition_clause(wall, "16.7.6 / 16.8.5.4", "11.10.2.1 with 17.7.5 / 17.8.5.4")
-                            + "; textbook 7.4.2), so the bars are credited (ERV-1).")
-                else:
+                    anchorage_text = ("End anchorage of the bond-beam bars at the wall ends not declared (mechanical "
+                                      "anchorage developing fy, or a standard hook of 90 degrees or more around the end "
+                                      "vertical bar for 10M and 15M bars); Vs is not credited.")
+                elif anchorage == "mechanical":
                     anchorage_text = (f"{size} bars anchored at both wall ends by mechanical anchorage developing fy "
-                                      f"(declared; {beam_rule}{_edition_clause(wall, '(b)', ' b)')}).")
-                if anchorage is not None and _bond_beam_end_anchored(wall):
-                    anchorage_text += " No straight development length is needed in addition (ERV-1)."
+                                      f"(declared; {beam_rule}{_edition_clause(wall, '(b)', ' b)')}); no development "
+                                      f"length is needed in addition ({_edition_clause(wall, '12.4.7.1', '13.4.7.1')}: a "
+                                      "device shown by test to develop the bar).")
+                elif size in HOOK_ANCHORED_BAR_SIZES:
+                    anchorage_text = (f"{size} bars anchored at both wall ends by a standard stirrup hook of 90 degrees or "
+                                      f"more around the end vertical bar (declared; {hook_rule}, 15M and smaller); the "
+                                      f"hook needs no development length ldh ({exception}).")
+                elif not_permitted:
+                    anchorage_text = (f"{size} bars hooked at both wall ends (declared). 11.10.2.1 credits Vs only for "
+                                      "horizontal shear reinforcement anchored in accordance with Clause 13.4 (17.7.5 / "
+                                      "17.8.5.4 / 17.9.5.4 add hooks for SFRS walls of those classes, which this engine "
+                                      "does not design); 13.4.11.2 a) allows a standard stirrup hook only for 15M and "
+                                      f"smaller bars, so a {size} bar needs mechanical anchorage developing fy (13.4.11.2 "
+                                      "b)). The hooked bars are not anchored and Vs is not credited.")
+                else:
+                    anchorage_text = (f"{size} bars hooked (90 degrees or more) around the end vertical bar at both wall "
+                                      f"ends (declared). {hook_rule} allows the stirrup hook only for 15M and smaller "
+                                      "bars; S304-14 10.10.2.1 does not call up 12.4.11 and the textbook (7.4.2) reads "
+                                      "12.4.11.2 as the beam rule, so the hook is accepted at the wall end (register "
+                                      "I-17, ERV-1). Outside 12.4.11 the hooked bar must be developed (12.4.1.1): "
+                                      + ("ldh of 12.4.5 is checked under Bond-beam-bar development."
+                                         if _bond_beam_hook_needs_ldh(wall) else
+                                         "in stack pattern its straight ld across the head joint is checked (longer than "
+                                         "ldh)."))
                 requirement(
-                    anchorage is not None,
+                    anchorage is not None and not not_permitted,
                     "Horizontal shear-reinforcement anchorage",
                     anchorage_text,
-                    _edition_clause(wall, "16.7.6; 12.4.11.2", "11.10.2.1; 17.7.5; 13.4.11.2"),
+                    _edition_clause(wall, "12.4.11.2; 12.4.5", "11.10.2.1; 13.4.11.2"),
                     check_id="ip.horizontal_shear_reinforcement_anchorage",
                     unresolved="incomplete" if anchorage is None else "",
                 )
@@ -3597,21 +3723,54 @@ def _checks(
                     tolerance=1e-8,
                 )
                 ld_horizontal = detailing.horizontal_development_required
+                ld_information = ((f"straight ld = {ld_horizontal:.1f} mm ({detailing.horizontal_development_basis}); "
+                                   f"{_k1_text(wall)}" if ld_horizontal is not None else
+                                   f"straight ld not formed ({_bond_beam_layout(wall)[2]})"))
                 if _bond_beam_end_anchored(wall):
-                    # ERV-1: the declared end anchorage develops the bars; ld is
-                    # shown for information and is not a credit condition.
-                    means = ("a standard hook of 90 degrees or more" if wall.bond_beam_anchorage == "standard_hook"
-                             else "mechanical anchorage developing fy")
+                    # The declared end anchorage develops the bars (12.4.11.2 /
+                    # 13.4.11.2; ERV-1, G5 review); ld is information only.
+                    means = (f"a standard stirrup hook of 90 degrees or more ({hook_rule}; {exception})"
+                             if wall.bond_beam_anchorage == "standard_hook" else
+                             f"mechanical anchorage developing fy ({beam_rule}{_edition_clause(wall, '(b)', ' b)')})")
                     add_check(
                         "pass",
                         "Bond-beam-bar development",
-                        f"Bars anchored at both wall ends by {means} (declared): no straight development length is "
-                        "required in addition (ERV-1). For information: "
-                        + (f"straight ld = {ld_horizontal:.1f} mm ({detailing.horizontal_development_basis}); "
-                           f"{_k1_text(wall)}; available = {wall.available_horizontal_development:.0f} mm."
-                           if ld_horizontal is not None else
-                           f"straight ld not formed ({_bond_beam_layout(wall)[2]})."),
+                        f"Bars anchored at both wall ends by {means} (declared): no straight or hook development "
+                        f"length is required in addition. For information: {ld_information}; available = "
+                        f"{wall.available_horizontal_development:.0f} mm.",
                         "12.4.2.3 / 12.4.2.4" if wall.edition == "S304-14" else "13.4.2.3 / 13.4.2.4",
+                        check_id="ip.bond_beam_bar_development",
+                        kind="info",
+                    )
+                elif _bond_beam_hook_needs_ldh(wall):
+                    # G5 review: S304-14 20M / 25M hook (register I-17): ldh from
+                    # the critical section to the outside of the hook (12.4.5).
+                    ldh, ldh_basis = _hook_development(wall)
+                    requirement(
+                        wall.available_horizontal_development >= ldh - 1.0e-8,
+                        "Bond-beam-bar development",
+                        f"{wall.horizontal_bar_size} bars hooked at the wall ends (S304-14 reading, register I-17): "
+                        f"available length from the critical section to the outside of the hook = "
+                        f"{wall.available_horizontal_development:.0f} mm; required {ldh_basis}. 12.4.5.4: where both the "
+                        "side cover and the top (bottom) cover over the hook are less than 60 mm, the hook shall be "
+                        "enclosed by at least three ties at <= 3 db, and the 0.8 factor does not apply (covers not "
+                        f"entered: the designer's detail). For information: {ld_information}.",
+                        "12.4.1.1; 12.4.5",
+                        check_id="ip.bond_beam_bar_development",
+                        demand=wall.available_horizontal_development,
+                        limit=ldh,
+                        units="mm",
+                        comparison=">=",
+                        tolerance=1e-8,
+                    )
+                elif not_permitted and wall.bond_pattern != "Stack pattern":
+                    add_check(
+                        "pass",
+                        "Bond-beam-bar development",
+                        f"Not checked: the hook does not anchor {wall.horizontal_bar_size} bars (13.4.11.2; see the "
+                        f"anchorage item), so Vs is not credited. For information: {ld_information}; available = "
+                        f"{wall.available_horizontal_development:.0f} mm.",
+                        "13.4.2.3 / 13.4.2.4",
                         check_id="ip.bond_beam_bar_development",
                         kind="info",
                     )
@@ -4494,6 +4653,13 @@ def calculate_wall(wall: WallInput) -> WallResult:
                    "ld + max(d, 12 db) beyond the point where the terminated bars are no longer needed for flexure "
                    "(d = depth of the extreme tension bar)",
                    _edition_clause(wall, "12.4.8.4", "13.4.8.4")))
+    if detailing.horizontal_hook_development is not None:
+        # G5 review: S304-14 20M / 25M hook at the wall end (register I-17).
+        trace.insert(
+            next(i for i, row in enumerate(trace) if row.variable == "horizontal ld") + 1,
+            TraceEntry("hook ldh", f"{detailing.horizontal_hook_development:.3f}", "mm",
+                       "bond-beam bar hooked at the wall end, from the critical section to the outside of the hook; "
+                       + _hook_development(wall)[1], "12.4.5"))
     if detailing.joint_wire_lap_required is not None:
         trace.append(TraceEntry("joint-wire lap", f"{detailing.joint_wire_lap_required:.3f}", "mm",
                                 _joint_wire_lap(wall)[1],

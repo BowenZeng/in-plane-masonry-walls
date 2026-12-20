@@ -553,13 +553,14 @@ class StreamlitRegressionTests(unittest.TestCase):
     # New engine inputs, F-059 (8.10.2.3 errata, G1), F-070 and the 7.3 floor
 
     def test_bond_beam_anchorage_declaration_controls_the_vs_credit(self):
-        """F-080: no Vs without a declared anchorage. G5 (ERV-1): a standard hook of 90 degrees or more
-        credits bond-beam bars of any size (S304-14 16.7.6 / 16.8.5.4; textbook 7.4.2), so the former
-        15M limit (12.4.11.2(a), the beam stirrup rule) no longer removes the 20M credit.
+        """F-080: no Vs without a declared anchorage. A standard hook anchors 15M bars in both editions
+        (12.4.11.2(a) / 13.4.11.2 a)). G5 review: a hook on a 20M bar is accepted in S304-14 with ldh
+        (12.4.5; register I-17, ERV-1) and not in S304:24 (11.10.2.1 names Clause 13.4).
 
         S304-14 10.10.2.2: Vs = 0.6 phi_s Av fy dv / s = 0.6 x 0.85 x 200 x 400 x
         4000 / 400 / 1000 = 408.0 kN (dv = 0.8 lw = 4000 mm); 20M, Av = 300 mm2:
-        Vs = 0.6 x 0.85 x 300 x 400 x 4000 / 400 / 1000 = 612.0 kN.
+        Vs = 0.6 x 0.85 x 300 x 400 x 4000 / 400 / 1000 = 612.0 kN, with ldh = 100 x 19.5 / sqrt(20)
+        = 436.0 mm <= 600 mm available. S304:24 20M hooked: Vs = 0.
         """
         self.set_cases([case_row("C")])
         self.set_input("selectbox", "Horizontal reinforcement type", "Bond beam bars")
@@ -574,10 +575,41 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(float(trace.loc["Vs", "value"]), 408.0, places=3)
         self.set_input("selectbox", "Bond-beam bar size", "20M")
         self.set_input("number_input", "Area Av at each level (mm2)", 300.0)
-        trace = table(self.app, "variable", "value", "equation").set_index("variable")
-        self.assertAlmostEqual(float(trace.loc["Vs", "value"]), 612.0, places=3)
-        anchorage = table(self.app, "Check", "Category", "Clause").set_index("Check").loc["Horizontal shear-reinforcement anchorage"]
-        self.assertIn("beam stirrup rule", anchorage["Result"])
+        s304_14, s304_24 = (t.set_index("variable") for t in tables(self.app, "variable", "value", "equation"))
+        self.assertAlmostEqual(float(s304_14.loc["Vs", "value"]), 612.0, places=3)
+        self.assertAlmostEqual(float(s304_14.loc["hook ldh", "value"]), 100.0 * 19.5 / math.sqrt(20.0), places=2)
+        self.assertEqual(float(s304_24.loc["Vs", "value"]), 0.0)
+        anchorage = [t.set_index("Check").loc["Horizontal shear-reinforcement anchorage", "Result"]
+                     for t in tables(self.app, "Check", "Category", "Clause")]
+        self.assertIn("register I-17", anchorage[0])
+        self.assertIn("13.4.11.2 a) allows a standard stirrup hook only for 15M and smaller bars", anchorage[1])
+
+    def test_hook_factor_declarations_reach_the_s304_14_ldh(self):
+        """G5 review: S304-14 20M hooked bond-beam bars need ldh (12.4.5.1-12.4.5.3) from the critical section
+        to the outside of the hook. 400 mm available < ldh = 100 x 19.5 / sqrt(20) = 436.0 mm: Vs = 0. Side
+        cover declared (12.4.5.3(b)): 0.7 x 436.0 = 305.2 mm <= 400: Vs = 0.6 x 0.85 x 300 x 400 x 4000 / 400
+        / 1000 = 612.0 kN. The boxes are enabled only for a 20M / 25M hook."""
+        cover_label = "20M/25M hook: side cover >= 60 mm, extension cover >= 50 mm (ldh x 0.7)"
+        ties_label = "20M/25M hook: enclosed by 3 ties at <= 3 db (ldh x 0.8)"
+        self.set_cases([case_row("C")])
+        self.set_input("selectbox", "Horizontal reinforcement type", "Bond beam bars")
+        self.set_input("selectbox", "Bond-beam bar size", "15M")
+        self.set_input("selectbox", "Bond-beam bar end anchorage", "Standard hook (90 degrees or more) around the end vertical bar")
+        self.assertTrue(control(self.app, "checkbox", cover_label).disabled)
+        self.assertTrue(control(self.app, "checkbox", ties_label).disabled)
+        self.set_input("selectbox", "Bond-beam bar size", "20M")
+        self.assertFalse(control(self.app, "checkbox", cover_label).disabled)
+        self.assertFalse(control(self.app, "checkbox", ties_label).disabled)
+        self.set_input("number_input", "Area Av at each level (mm2)", 300.0)
+        self.set_input("number_input", "Vertical spacing s (mm)", 400.0)
+        self.set_input("checkbox", "Horizontal reinforcement continuous along wall and at top", True)
+        self.set_input("number_input", "Available horizontal development (mm): straight, or to the outside of a hook", 400.0)
+        vs = lambda: float(table(self.app, "variable", "value", "equation").set_index("variable").loc["Vs", "value"])
+        self.assertEqual(vs(), 0.0)
+        self.set_input("checkbox", cover_label, True)
+        ldh = float(table(self.app, "variable", "value", "equation").set_index("variable").loc["hook ldh", "value"])
+        self.assertAlmostEqual(ldh, 0.7 * 100.0 * 19.5 / math.sqrt(20.0), places=2)
+        self.assertAlmostEqual(vs(), 612.0, places=3)
 
     def test_two_bars_per_bond_beam_need_their_clear_spacing(self):
         """F-074: where a straight ld is a credit condition, Av = 2 x 200 mm2 per level is credited only with
@@ -610,7 +642,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         horizontal_ld = float(table(self.app, "variable", "value", "equation").set_index("variable")
                               .loc["horizontal ld", "value"])
         self.assertAlmostEqual(horizontal_ld, 95680.0 / (17.0 * math.sqrt(20.0)), places=2)
-        self.set_input("number_input", "Available horizontal development (mm)", 1300.0)
+        self.set_input("number_input", "Available horizontal development (mm): straight, or to the outside of a hook", 1300.0)
         self.assertAlmostEqual(vs(), 0.6 * PHI_S * 400.0 * FY * 4000.0 / 400.0 / 1000.0, places=3)
 
     def test_type_n_joint_reinforcement_needs_its_declared_fgr(self):

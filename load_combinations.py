@@ -49,6 +49,9 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # groups (ERV-2); k1 not declared (UI-6).
 # G7: terminated vertical bars checked (minimum-steel continuity review item,
 # continuing-bar embedment, tension-zone cut-off) instead of UNSUPPORTED (A5).
+# G5 review: bond-beam hooks anchor 10M / 15M bars in both editions (12.4.11.2 /
+# 13.4.11.2); a 20M / 25M hook needs ldh in S304-14 (register I-17) and does
+# not anchor in S304:24 (11.10.2.1).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -60,7 +63,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "hooks of any size, no ld with end anchorage, no joint-wire anchorage tick); "
                          "G6 (bond-beam epoxy k2; compression ld and lap with 0.83 tie factor; wire fy <= 485, "
                          "wire Class B lap and smooth wire; bond-beam bar groups; k1 not declared); "
-                         "G7 (terminated vertical bars: 10.15.1.2 review, 12.4.8.4 embedment, 12.4.8.5 cut-off)")
+                         "G7 (terminated vertical bars: 10.15.1.2 review, 12.4.8.4 embedment, 12.4.8.5 cut-off); "
+                         "G5 review (bond-beam hooks: 10M / 15M both editions, S304-14 20M / 25M with ldh, "
+                         "S304:24 none)")
 
 
 @dataclass(frozen=True)

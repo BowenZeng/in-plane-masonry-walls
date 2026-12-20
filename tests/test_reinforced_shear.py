@@ -18,7 +18,8 @@ Ported from audit commit 25d2474:tests/test_reinforced_shear.py. WallInput comes
 - dv (ER-5, ND-5): the S304-14 0.8 lw floor needs flexural reinforcement distributed along the length
   (10.10.2.1, p80); otherwise dv = max(0.9 d, 0.72 lw) of 2.3 (p30). PR #1 keeps its declaration
   (flexural_reinforcement_distributed, register I-8); the trace clause stays the diagonal-shear clause;
-- anchorage (ERV-1): replaces the audit's ShearSteelAnchorageMeans, which kept 12.4.11.2's 15M hook limit.
+- anchorage (ERV-1, G5 review): replaces the audit's ShearSteelAnchorageMeans; 12.4.11.2 / 13.4.11.2 anchor
+  10M / 15M hooks; S304-14 accepts larger hooks with ldh (register I-17); S304:24 does not (11.10.2.1).
 The seismic B1 test (16.4.5 minimum with steel not required for shear) waits for port group G9, which adds
 the seismic minimum horizontal steel to PR #1.
 """
@@ -153,14 +154,15 @@ class HorizontalSteelRequiredForShear(unittest.TestCase):
         self.assertAlmostEqual(result.shear.resistance, self.vm_14, places=6)
 
     def test_unneeded_bond_beam_development_is_information(self):
-        # 100 mm of straight embedment. G5 (ERV-1): with the declared end anchorage no straight ld is needed
-        # in a running-bond reinforced wall, so the item is information and Vs = 108.8 kN stays; without an
-        # end anchorage ld is a credit condition (411.4 mm > 100 mm): Vs = 0, the item INFO (not required).
+        # 100 mm of straight embedment. G5 (ERV-1): with declared mechanical anchorage (12.4.11.2(b)) no
+        # development length is needed in a running-bond reinforced wall, so the item is information and
+        # Vs = 108.8 kN stays; without an end anchorage ld is a credit condition (411.4 mm > 100 mm): Vs = 0,
+        # the item INFO (not required).
         steel = replace(self.wall, horizontal_reinforcement_spacing=1200.0, horizontal_continuity_confirmed=True,
                         available_horizontal_development=100.0)
         anchored = calculate_wall(replace(steel, bond_beam_anchorage="mechanical"))
         self.assertEqual(status(anchored, DEVELOPMENT), "INFO")
-        self.assertIn("no straight development length is required", check_by_id(anchored, DEVELOPMENT).detail)
+        self.assertIn("no straight or hook development length is required", check_by_id(anchored, DEVELOPMENT).detail)
         self.assertAlmostEqual(anchored.shear.steel_resistance, 108.8, places=6)
         bare = calculate_wall(steel)
         self.assertEqual(status(bare, DEVELOPMENT), "INFO")
@@ -520,19 +522,29 @@ class S304_14ShearDepthForTwoBarWalls(unittest.TestCase):
 
 
 class ShearSteelAnchorageMeans(unittest.TestCase):
-    """ERV-1. S304-14 10.10.2.1 (p80) does not call 12.4.11; 12.4.11.2 (p103: (a) standard stirrup hook for
-    15M and smaller, (b) mechanical anchorage) is the transverse-steel rule the beam clauses call (11.3.2.2).
-    The wall clauses require horizontal bars to end in standard hooks of 90 degrees or more around the end
-    vertical bars, any size (S304-14 16.7.6 / 16.8.5.4). S304:24 11.10.2.1 (p95) credits Vs "for horizontal
-    shear reinforcement detailed for adequate anchorage in accordance with Clause 13.4, and Clause 17.7.5,
-    17.8.5.4, or 17.9.5.4, as applicable"; 17.7.5 (p138) is the same 90-degree hook rule. Textbook 7.4.2
-    (printed p449) reads 12.4.11.2 as intended for beams and a 90-degree bend into the end cell as adequate.
-    Joint reinforcement needs no end anchorage: 10.15.3 / 11.15.3 (continuous, Class B lap, prefabricated
-    corners). G5 reverses PR #1's F-080 hook-size limit and drops the joint-wire anchorage tick.
+    """End anchorage of bond-beam shear bars (F-080, ERV-1, G5 review).
+
+    12.4.11.2 (S304-14 p103) / 13.4.11.2 (S304:24 p120): transverse reinforcement provided for shear is anchored
+    by a) for 15M and smaller bars, a standard stirrup hook around longitudinal reinforcement, or b) mechanical
+    anchorage developing fy. 12.4.5.1 / 13.4.5.1 (p100 / p117) give the hook development length ldh "except as
+    provided in" 12.4.11 / 13.4.11, so a 10M / 15M stirrup hook and a mechanical device need no length.
+    S304:24 11.10.2.1 (p95) credits Vs only for horizontal shear reinforcement "detailed for adequate anchorage in
+    accordance with Clause 13.4, and Clause 17.7.5, 17.8.5.4, or 17.9.5.4, as applicable"; 17.7.5 (p138) is the
+    moderately ductile squat SFRS wall clause, which this engine does not design. So in S304:24 a hook does not
+    anchor a 20M / 25M bar (G5 review, reverses ERV-1 there). S304-14 10.10.2.1 (p80) does not call up 12.4.11
+    and textbook 7.4.2 (printed p449) reads 12.4.11.2 as the beam rule: the S304-14 reading (register I-17,
+    ERV-1) accepts the hook on any size, but outside the 12.4.11 exception the hooked bar must be developed
+    (12.4.1.1, p98) by ldh = 100 db / sqrt(f'gr) x factors, not less than 8 db or 150 mm (12.4.5.1-12.4.5.3,
+    p100-101), measured from the critical section to the outside of the hook. Joint reinforcement needs no
+    end anchorage: 10.15.3 / 11.15.3 (continuous, Class B lap, prefabricated corners).
 
     ERV-1 wall: 5000 x 3000 x 190, fully grouted, 15 MPa, Type S, 5-15M, bond beams at 1200 mm, continuous,
-    2000 mm available, Pf = 200 kN, Mf = 900 kN-m, Vf = 300 kN, Pd = 180 kN.
+    2000 mm available, f'gr = 20 MPa, Pf = 200 kN, Mf = 900 kN-m, Vf = 300 kN, Pd = 180 kN.
+    S304-14: dv = 4000 mm, Mf/(Vf dv) = 900e6 / (300e3 x 4000) = 0.75; vm = 0.16 x 1.25 x sqrt(7.5)
+    = 0.547723 MPa; Vm = 0.6 (0.547723 x 190 x 4000 + 0.25 x 180 000) = 276.762 kN.
     """
+
+    VM_14 = 0.6 * (0.16 * 1.25 * math.sqrt(7.5) * 190.0 * 4000.0 + 0.25 * 180_000.0) / 1000.0
 
     def wall(self, edition, size="20M", area=300.0, anchorage="standard_hook", **changes):
         values = dict(
@@ -546,69 +558,164 @@ class ShearSteelAnchorageMeans(unittest.TestCase):
         values.update(changes)
         return WallInput(**values)
 
-    def test_check_names_the_wall_clauses(self):
-        # 15M hooks, the steel is required (Vf = 300 kN > Vr without it): PASS, no 15M note.
-        for edition, clause in (("S304-14", "16.7.6; 12.4.11.2"), ("S304:24", "11.10.2.1; 17.7.5; 13.4.11.2")):
+    def test_check_names_the_anchorage_clauses(self):
+        # 15M hooks, the steel is required (Vf = 300 kN > Vr without it): PASS by 12.4.11.2(a) / 13.4.11.2 a).
+        for edition, clause, exception in (("S304-14", "12.4.11.2; 12.4.5", "12.4.5.1 applies \"except as provided in 12.4.11\""),
+                                           ("S304:24", "11.10.2.1; 13.4.11.2", "13.4.5.1 applies \"except as provided in 13.4.11\"")):
             with self.subTest(edition=edition):
                 result = calculate_wall(self.wall(edition, size="15M", area=200.0))
                 check = check_by_id(result, ANCHORAGE)
                 self.assertEqual(status(result, ANCHORAGE), "PASS")
                 self.assertEqual(check.clause, clause)
-                self.assertIn("anchored at both wall ends by a standard hook of 90 degrees or more", check.detail)
-                self.assertNotIn("Information:", check.detail)
+                self.assertIn("anchored at both wall ends by a standard stirrup hook of 90 degrees or more", check.detail)
+                self.assertIn(exception, check.detail)
+                self.assertIsNone(result.detailing.horizontal_hook_development)
 
-    def test_bars_larger_than_15m_are_credited_with_a_standard_hook(self):
-        # S304-14, 20M (Av = 300 mm2) at 1200 mm, dv = 4000 mm: Mf/(Vf dv) = 900e6 / (300e3 x 4000) = 0.75;
-        # vm = 0.16 x 1.25 x sqrt(7.5) = 0.547723 MPa; Vm = 0.6 (0.547723 x 190 x 4000 + 0.25 x 180 000)
-        # = 276.762 kN; Vs = 0.6 x 0.85 x 300 x 400 x 4000 / 1200 = 204.0 kN; Vr,max = 0.4 x 0.6 x sqrt(7.5)
-        # x 190 x 4000 = 499.523 kN; Vr = 480.762 kN (PR #1: Vs = 0, Vr = 276.762 kN, anchorage blocked).
-        vm_14 = 0.6 * (0.16 * 1.25 * math.sqrt(7.5) * 190.0 * 4000.0 + 0.25 * 180_000.0) / 1000.0
+    def test_s304_14_accepts_a_hook_on_larger_bars_with_ldh(self):
+        # 20M (Av = 300 mm2) at 1200 mm: ldh = 100 x 19.5 / sqrt(20) = 436.033 mm (no factor declared, fy 400)
+        # <= 2000 mm available. Vs = 0.6 x 0.85 x 300 x 400 x 4000 / 1200 = 204.0 kN; Vr,max = 0.4 x 0.6 x
+        # sqrt(7.5) x 190 x 4000 = 499.523 kN; Vr = 276.762 + 204.0 = 480.762 kN.
+        ldh = 100.0 * 19.5 / math.sqrt(20.0)
         vs_14 = 0.6 * 0.85 * 300.0 * 400.0 * 4000.0 / 1200.0 / 1000.0
+        self.assertAlmostEqual(ldh, 436.033, places=3)
         self.assertAlmostEqual(vs_14, 204.0, places=9)
-        self.assertAlmostEqual(vm_14 + vs_14, 480.76, places=2)
         result = calculate_wall(self.wall("S304-14"))
+        self.assertAlmostEqual(result.detailing.horizontal_hook_development, ldh, places=6)
         self.assertAlmostEqual(result.shear.steel_resistance, vs_14, places=6)
-        self.assertAlmostEqual(result.shear.resistance, vm_14 + vs_14, places=6)
+        self.assertAlmostEqual(result.shear.resistance, self.VM_14 + vs_14, places=6)
         self.assertEqual(status(result, ANCHORAGE), "PASS")
-        self.assertIn("Information: 12.4.11.2(a) limits the stirrup hook to 15M and smaller bars",
-                      check_by_id(result, ANCHORAGE).detail)
-        self.assertEqual(status(result, "ip.diagonal_shear"), "PASS")
-        # S304:24, general route governs: Mf = max(900, Vf dv = 1200) = 1200 kN-m; As = 3 bars (2500, 3700,
-        # 4900 mm) = 600 mm2; eps_x = (1200e6/4000 + 300e3 - 0.5 x 200e3) / (2 x 200000 x 600) = 0.00208333;
-        # Av = 300 >= Av,min = 0.35 x 190 x 1200 / 400 = 199.5 mm2, so ze = 300 mm;
-        # beta = 0.40 / (1 + 3.125) x 1300 / 1300 = 0.0969697; Vm = 0.6 x 0.0969697 x 3 x 190 x 4000
-        # = 132.655 kN; theta = 29 + 7000 x 0.00208333 = 43.58 deg, dv cot theta = 4202 > hw = 3000, so
-        # Vs = 0.85 x 300 x 400 x 3000 / 1200 = 255.0 kN (11.10.2.3); Vr = 387.655 kN (simplified: beta 0.18,
-        # 246.24 + 255.0 = 501.24 kN, not lower). PR #1: Vs = 0, Vr = 26.13 kN.
-        vm_24 = 0.6 * (0.40 / (1.0 + 1500.0 * 500_000.0 / 240e6)) * 3.0 * 190.0 * 4000.0 / 1000.0
-        vs_24 = 0.85 * 300.0 * 400.0 * 3000.0 / 1200.0 / 1000.0
-        self.assertAlmostEqual(vm_24, 132.65, places=2)
-        result = calculate_wall(self.wall("S304:24"))
-        self.assertAlmostEqual(result.shear.masonry_resistance, vm_24, places=6)
-        self.assertAlmostEqual(result.shear.steel_resistance, vs_24, places=6)
-        self.assertAlmostEqual(result.shear.resistance, 387.65, places=2)
-        self.assertIn("13.4.11.2 a) limits the stirrup hook", check_by_id(result, ANCHORAGE).detail)
-        # 25M (Av = 500 mm2), S304-14: Vs = 0.6 x 0.85 x 500 x 400 x 4000 / 1200 = 340.0 kN.
-        self.assertAlmostEqual(calculate_wall(self.wall("S304-14", "25M", 500.0)).shear.steel_resistance, 340.0, places=6)
+        self.assertIn("register I-17", check_by_id(result, ANCHORAGE).detail)
+        development = check_by_id(result, DEVELOPMENT)
+        self.assertEqual((status(result, DEVELOPMENT), development.demand), ("PASS", 2000.0))
+        self.assertAlmostEqual(development.limit, ldh, places=6)
+        self.assertEqual(development.clause, "12.4.1.1; 12.4.5")
+        self.assertAlmostEqual(float(trace(result, "hook ldh").value), ldh, places=3)
+        # 25M (Av = 500 mm2): ldh = 100 x 25.2 / sqrt(20) = 563.498 mm; Vs = 0.6 x 0.85 x 500 x 400 x 4000 /
+        # 1200 = 340.0 kN.
+        large = calculate_wall(self.wall("S304-14", "25M", 500.0))
+        self.assertAlmostEqual(large.detailing.horizontal_hook_development, 100.0 * 25.2 / math.sqrt(20.0), places=6)
+        self.assertAlmostEqual(large.shear.steel_resistance, 340.0, places=6)
+
+    def test_s304_14_hook_on_larger_bars_needs_ldh_to_the_outside_of_the_hook(self):
+        # Review G5 (issue 2): 400 mm < ldh 436.033 mm -> Vs = 0, Vr = Vm = 276.762 kN, development BLOCKED.
+        # 450 mm >= 436.033 mm, though less than the straight ld (dcs = min(50, 95) = 50 -> 48.75 cap:
+        # 1.15 x 0.8 x 400 x 300 / (48.75 x sqrt 20) = 506.38 mm; table 627.89): credited, Vs = 204.0 kN.
+        short = calculate_wall(self.wall("S304-14", available_horizontal_development=400.0))
+        self.assertEqual(short.shear.steel_resistance, 0.0)
+        self.assertAlmostEqual(short.shear.resistance, self.VM_14, places=6)
+        self.assertEqual(status(short, DEVELOPMENT), "BLOCKED")
+        self.assertIn("to the outside of the hook", check_by_id(short, DEVELOPMENT).detail)
+        self.assertIn("12.4.5.4", check_by_id(short, DEVELOPMENT).detail)
+        self.assertIn("< ldh 436.0 mm", short.shear.horizontal_credit_basis)
+        enough = calculate_wall(self.wall("S304-14", available_horizontal_development=450.0))
+        self.assertAlmostEqual(enough.detailing.horizontal_development_required,
+                               1.15 * 0.8 * 400.0 * 300.0 / (48.75 * math.sqrt(20.0)), places=6)
+        self.assertGreater(enough.detailing.horizontal_development_required, 450.0)
+        self.assertAlmostEqual(enough.shear.steel_resistance, 204.0, places=6)
+        # The review's case: 100 mm available -> no Vs.
+        self.assertEqual(calculate_wall(self.wall("S304-14", available_horizontal_development=100.0))
+                         .shear.steel_resistance, 0.0)
+        # Stack pattern keeps the straight ld across the head joint (10.10.4): 2000 >= 506.38 mm, credited.
+        stack = calculate_wall(self.wall("S304-14", bond_pattern="Stack pattern"))
+        self.assertIsNone(stack.detailing.horizontal_hook_development)
+        self.assertAlmostEqual(stack.shear.steel_resistance, 204.0, places=6)
+
+    def test_hook_development_factors_and_floor(self):
+        # 12.4.5.3: (b) 0.7 and (c) 0.8 only where declared, (a) fy/400, (e) 1.2 epoxy coated; (d) not taken.
+        # 20M, f'gr 20: lhb = 436.033 mm. 0.7 -> 305.223; 0.8 -> 348.827; both -> 244.179; epoxy -> 523.240;
+        # fy 300 -> 0.75 x 436.033 = 327.025. f'gr 60 with both: 100 x 19.5 / sqrt(60) x 0.56 = 140.977 <
+        # max(8 db = 156, 150) -> 156.0 (12.4.5.1).
+        lhb = 100.0 * 19.5 / math.sqrt(20.0)
+        cases = (({}, lhb), ({"hook_cover_factor_declared": True}, 0.7 * lhb),
+                 ({"hook_ties_factor_declared": True}, 0.8 * lhb),
+                 ({"hook_cover_factor_declared": True, "hook_ties_factor_declared": True}, 0.56 * lhb),
+                 ({"epoxy_coated_horizontal_bars": True}, 1.2 * lhb), ({"horizontal_fy": 300.0}, 0.75 * lhb),
+                 ({"in_situ_grout_strength": 60.0, "hook_cover_factor_declared": True,
+                   "hook_ties_factor_declared": True}, 156.0))
+        for changes, expected in cases:
+            with self.subTest(**changes):
+                result = calculate_wall(self.wall("S304-14", **changes))
+                self.assertAlmostEqual(result.detailing.horizontal_hook_development, expected, places=6)
+        self.assertAlmostEqual(0.7 * lhb, 305.223, places=3)
+        self.assertAlmostEqual(0.56 * lhb, 244.179, places=3)
+        # 400 mm available: no factor 436.033 > 400 -> Vs = 0; with the 0.7 cover factor 305.223 <= 400 -> 204.0 kN.
+        self.assertEqual(calculate_wall(self.wall("S304-14", available_horizontal_development=400.0))
+                         .shear.steel_resistance, 0.0)
+        self.assertAlmostEqual(calculate_wall(self.wall("S304-14", available_horizontal_development=400.0,
+                                                        hook_cover_factor_declared=True)).shear.steel_resistance,
+                               204.0, places=6)
+
+    def test_s304_24_hook_does_not_anchor_larger_bars(self):
+        # Review G5 (issue 1): 11.10.2.1 names Clause 13.4; 13.4.11.2 a) is for 15M and smaller, so hooked
+        # 20M / 25M bars are not anchored: Av credited = 0 < Av,min, zs = dv = 4000 mm (verticals at 1200 mm,
+        # 200 < 0.002 x 190 x 1200 = 456 mm2), ze = 1.4 zs = 5600 mm (coarse grout, register I-15).
+        # General: Mf = max(900, Vf dv = 1200) = 1200 kN-m; As = 3 x 200 = 600 mm2; eps_x = (1200e6/4000 +
+        # 300e3 - 0.5 x 200e3) / (2 x 200000 x 600) = 0.00208333; beta = 0.40 / (1 + 3.125) x 1300 / (1000 +
+        # 5600) = 0.0191001; Vm = 0.6 x 0.0191001 x sqrt(9) x 190 x 4000 = 26.129 kN. Simplified: beta = 230 /
+        # (1000 + 5600) = 0.034848, Vm = 47.673 kN; the lower governs: Vr = 26.129 kN (PR #1's value; G5 had
+        # 387.65 kN for 20M and 557.65 kN for 25M).
+        beta = 0.40 / (1.0 + 1500.0 * 0.00208333333) * 1300.0 / 6600.0
+        vr = 0.6 * beta * 3.0 * 190.0 * 4000.0 / 1000.0
+        self.assertAlmostEqual(vr, 26.129, places=3)
+        for size, area in (("20M", 300.0), ("25M", 500.0)):
+            with self.subTest(size=size):
+                result = calculate_wall(self.wall("S304:24", size, area))
+                self.assertEqual(result.shear.steel_resistance, 0.0)
+                self.assertAlmostEqual(result.shear.resistance, vr, places=3)
+                check = check_by_id(result, ANCHORAGE)
+                self.assertEqual(status(result, ANCHORAGE), "BLOCKED")
+                self.assertEqual(check.clause, "11.10.2.1; 13.4.11.2")
+                self.assertIn("13.4.11.2 a) allows a standard stirrup hook only for 15M and smaller bars", check.detail)
+                self.assertIn("17.7.5 / 17.8.5.4 / 17.9.5.4", check.detail)
+                self.assertIn(f"a standard hook does not anchor {size} bars", result.shear.horizontal_credit_basis)
+                self.assertEqual(status(result, DEVELOPMENT), "INFO")
+                self.assertIsNone(result.detailing.horizontal_hook_development)
+        # Mechanical anchorage (13.4.11.2 b)) credits the 20M bars: Vm = 0.6 x 0.0969697 x 3 x 190 x 4000 =
+        # 132.655 kN (Av = 300 >= Av,min = 199.5 mm2, ze = 300 mm); Vs = 0.85 x 300 x 400 x 3000 / 1200 = 255.0
+        # kN (dv cot theta > hw); Vr = 387.655 kN.
+        mechanical = calculate_wall(self.wall("S304:24", anchorage="mechanical"))
+        self.assertAlmostEqual(mechanical.shear.steel_resistance, 0.85 * 300.0 * 400.0 * 3000.0 / 1200.0 / 1000.0,
+                               places=6)
+        self.assertAlmostEqual(mechanical.shear.resistance, 387.65, places=2)
+        # Steel not needed for shear (Vf = 20 kN <= Vr without it, 47.67 kN): the item is information only.
+        light = calculate_wall(self.wall("S304:24", factored_shear=20.0))
+        self.assertEqual(status(light, ANCHORAGE), "INFO")
 
     def test_mechanical_anchorage_credits_the_same_and_none_credits_nothing(self):
         mechanical = calculate_wall(self.wall("S304-14", anchorage="mechanical"))
         self.assertAlmostEqual(mechanical.shear.steel_resistance, 204.0, places=6)
         self.assertIn("12.4.11.2(b)", check_by_id(mechanical, ANCHORAGE).detail)
+        self.assertIn("12.4.7.1", check_by_id(mechanical, ANCHORAGE).detail)
         undeclared = calculate_wall(self.wall("S304-14", anchorage=None))
         self.assertEqual(undeclared.shear.steel_resistance, 0.0)
         self.assertEqual(status(undeclared, ANCHORAGE), "INCOMPLETE")
 
-    def test_hooked_bars_need_no_straight_development_in_running_bond(self):
-        # 300 mm available < straight ld; the hook develops the bar, so Vs = 204.0 kN stays and the ld item
-        # is information. Stack-pattern head-joint steel keeps ld as a credit condition (10.10.4 / 7.10.4).
-        short = calculate_wall(self.wall("S304-14", available_horizontal_development=300.0))
-        self.assertLess(300.0, short.detailing.horizontal_development_required)
-        self.assertAlmostEqual(short.shear.steel_resistance, 204.0, places=6)
+    def test_15m_hooks_need_no_length_in_running_bond(self):
+        # 15M (Av = 200 mm2) at 1200 mm with 300 mm available, less than the straight ld (S304-14 dcs 50 ->
+        # 40 cap: 1.15 x 0.8 x 400 x 200 / (40 x sqrt 20) = 411.44 mm) and than ldh (100 x 16 / sqrt 20 =
+        # 357.77 mm): the 12.4.11.2(a) hook anchors the bar, so Vs = 0.6 x 0.85 x 200 x 400 x 4000 / 1200 =
+        # 136.0 kN stays and the ld item is information. Stack-pattern head-joint steel keeps ld (10.10.4).
+        short = calculate_wall(self.wall("S304-14", "15M", 200.0, available_horizontal_development=300.0))
+        self.assertAlmostEqual(short.detailing.horizontal_development_required, 411.44, places=2)
+        self.assertAlmostEqual(short.shear.steel_resistance, 136.0, places=6)
         self.assertEqual(status(short, DEVELOPMENT), "INFO")
-        stack = calculate_wall(self.wall("S304-14", available_horizontal_development=300.0, bond_pattern="Stack pattern"))
+        stack = calculate_wall(self.wall("S304-14", "15M", 200.0, available_horizontal_development=300.0,
+                                         bond_pattern="Stack pattern"))
         self.assertEqual(stack.shear.steel_resistance, 0.0)
         self.assertEqual(status(stack, DEVELOPMENT), "BLOCKED")
+
+    def test_review_case_15m_hooks_with_100_mm_stay_credited(self):
+        # Review G5 issue 2 asked for ldh on every hook. Not taken for 10M / 15M hooks: 12.4.11.2(a) /
+        # 13.4.11.2 a) anchor them and 12.4.5.1 / 13.4.5.1 apply "except as provided in" 12.4.11 / 13.4.11.
+        # 15M at 400 mm, 100 mm available, Vf = 600 kN: S304-14 Vs = 0.6 x 0.85 x 200 x 400 x 4000 / 400 =
+        # 408.0 kN; S304:24 Vs = 0.85 x 200 x 400 x 3000 / 400 = 510.0 kN (dv cot theta capped at hw).
+        for edition, vs in (("S304-14", 408.0), ("S304:24", 510.0)):
+            with self.subTest(edition=edition):
+                result = calculate_wall(self.wall(edition, "15M", 200.0, horizontal_reinforcement_spacing=400.0,
+                                                  available_horizontal_development=100.0, factored_shear=600.0))
+                self.assertAlmostEqual(result.shear.steel_resistance, vs, places=6)
+                self.assertEqual(status(result, DEVELOPMENT), "INFO")
+                self.assertEqual(status(result, ANCHORAGE), "PASS")
 
     def test_joint_reinforcement_needs_no_anchorage_tick(self):
         # S304:24 simplified, joint wire 2 x 3.65 mm (Av = 2 x pi/4 x 3.65^2 = 20.927 mm2) at 400 mm,

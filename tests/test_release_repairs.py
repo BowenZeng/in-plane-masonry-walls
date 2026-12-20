@@ -334,8 +334,9 @@ class CalculationSemanticsTests(unittest.TestCase):
     pinned the bump: deleting the G7 entry left every test passing. A group that changes a rule adds its tag
     to TAGS and updates PINNED here on purpose (the comment above CALCULATION_SEMANTICS says so)."""
 
-    TAGS = ("IP release repairs 2026-11", "G1 (", "G2 (", "G3 (", "G4 (", "G5 (", "G6 (", "G7 (")
-    PINNED = "bc52329862628b99cc7c357acb1a243a92859fa8c0fc3be3921350db9bb79763"
+    TAGS = ("IP release repairs 2026-11", "G1 (", "G2 (", "G3 (", "G4 (", "G5 (", "G6 (", "G7 (",
+            "G5 review (")
+    PINNED = "d0af88dc0fcd70935ec39bce6058cdc2cdc38614c41316f0383ec8ef18be08b9"
 
     def test_every_port_group_entry_is_present(self):
         for tag in self.TAGS:

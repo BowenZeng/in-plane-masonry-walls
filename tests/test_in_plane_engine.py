@@ -314,8 +314,8 @@ class InPlaneEngineTests(unittest.TestCase):
             )
         )
         # F-080: bond-beam bars are credited only with a declared end anchorage
-        # (G5, ERV-1: a standard hook of 90 degrees or more, any bar size, or
-        # mechanical anchorage; S304:24 11.10.2.1 with 17.7.5).
+        # (mechanical anchorage, or a standard hook of 90 degrees or more on
+        # these 10M bars: S304-14 12.4.11.2 / S304:24 13.4.11.2; G5 review).
         self.assertIsNone(unanchored.wall.bond_beam_anchorage)
         anchored = calculate_wall(
             replace(
@@ -330,9 +330,11 @@ class InPlaneEngineTests(unittest.TestCase):
     def test_bond_beam_development_is_checked(self) -> None:
         # F-066: the item is a requirement only where the steel is needed for
         # in-plane shear; Vf = 300 kN exceeds Vr without horizontal steel
-        # (267.3 kN). G5 (ERV-1): bars hooked at both wall ends (16.7.6 /
-        # 16.8.5.4; textbook 7.4.2) need no straight ld in addition, so 100 mm
-        # of straight embedment does not stop the credit:
+        # (267.3 kN). 15M bars hooked at both wall ends are anchored by the
+        # standard stirrup hook of 12.4.11.2(a) (15M and smaller), and 12.4.5.1
+        # applies "except as provided in 12.4.11", so neither a straight ld nor
+        # a hook ldh is needed and 100 mm of embedment does not stop the credit
+        # (G5, ERV-1; G5 review):
         #   Vs = 0.6 phi_s Av fy dv / s = 0.6 x 0.85 x 200 x 400 x 4000 / 200
         #      = 816 000 N = 816.0 kN (dv = 0.8 lw = 4000 mm, s = 200 mm).
         wall = replace(
@@ -348,7 +350,7 @@ class InPlaneEngineTests(unittest.TestCase):
         hooked = calculate_wall(wall)
         check = next(c for c in hooked.checks if c.title == "Bond-beam-bar development")
         self.assertEqual((check.level, check.kind), ("pass", "info"))
-        self.assertIn("no straight development length is required", check.detail)
+        self.assertIn("no straight or hook development length is required", check.detail)
         self.assertAlmostEqual(hooked.shear.steel_resistance, 816.0, places=6)
         # Where ld is still a credit condition the short development blocks:
         # no end anchorage declared, and stack-pattern head-joint steel, which
