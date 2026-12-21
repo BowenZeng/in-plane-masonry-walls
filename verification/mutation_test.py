@@ -492,6 +492,11 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "        elif not _bond_beam_end_anchored(wall) and not (not_permitted and wall.bond_pattern != \"Stack pattern\"):\n",
      "        elif not head_joint and not _bond_beam_end_anchored(wall) and not (\n"
      "                not_permitted and wall.bond_pattern != \"Stack pattern\"):\n"),
+    ("FR-08", ENGINE, "S304:24 cut-off: d back to the tension-half centroid (3.2 extreme layer, 13.4.8.5 b); F6, F10)",
+     "        cutoff_depth = depth\n", "        cutoff_depth = _tension_centroid_depth(wall, section)[0]\n"),
+    ("FR-09", ENGINE, "S304-14 cut-off: d to the extreme bar, not the tension centroid (2.3, 12.4.8.5(b))",
+     "        cutoff_depth, tension_count = _tension_centroid_depth(wall, section)\n",
+     "        cutoff_depth, tension_count = depth, _tension_centroid_depth(wall, section)[1]\n"),
     # ---- The audit's UI mutants (UI, RV, B5) re-aimed at PR #1's sidebar ----------------------------------
     ('UI-01', APP, 'flashing mu not passed (10.10.5 / 11.10.5 Notes)',
      'flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,',

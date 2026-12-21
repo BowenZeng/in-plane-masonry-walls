@@ -251,10 +251,12 @@ INTERPRETATIONS = {
                       "ld + max(d, 12 db) (12.4.8.4 / 13.4.8.4) and the tension-zone cut-off a) Vf <= 2/3 Vr or "
                       "b) excess horizontal steel >= bw s/(3 fy) / t s/(3 fy) with s <= d/(8 beta_b) (12.4.8.5 / "
                       "13.4.8.5; S304-14 PDF p102, S304:24 PDF p118) checked numerically; d in 12.4.8.3 / "
-                      "12.4.8.4 = depth of the extreme tension bar (textbook 7.4.1, the larger d); d in 12.4.8.5 = "
-                      "the clause d to the centroid of the tension reinforcement (S304-14 2.3; S304:24 Clause 3), "
-                      "the tension-half centroid used for dv (I-6; G7 review: the extreme-bar depth gave a larger, "
-                      "unconservative s limit); continuing bars taken as the checked size and fy; the cut-off is "
+                      "12.4.8.4 = depth of the extreme tension bar (textbook 7.4.1, the larger d); d in 12.4.8.5 b) "
+                      "/ 13.4.8.5 b) = the d each edition defines: S304-14 2.3 (PDF p29) to the centroid of the "
+                      "tension reinforcement, the tension-half centroid used for dv (I-6; G7 review); S304:24 3.2 "
+                      "(PDF p34) to the centroid of the extreme layer of tension reinforcement, the end bar (final "
+                      "review, F6 / F10; the G7 review used the S304-14 d in both editions, so S304:24 blocked "
+                      "spacings it allows); continuing bars taken as the checked size and fy; the cut-off is "
                       "taken in a tension zone with the case Vf and this section's Vr (OP8: a cut-off section with "
                       "much less Pd is checked as its own case); the credited horizontal steel is the stirrup "
                       "steel, uniform over the height; the extension and the embedment have no default (G7 review)",
@@ -262,7 +264,7 @@ INTERPRETATIONS = {
                       "ip.minimum_vertical_reinforcement_continuity BLOCKED until confirmed (review); "
                       "ip.vertical_bar_continuity_or_termination_extension and ip.continuing_bar_embedment "
                       "INCOMPLETE until entered; ip.bar_cutoff_in_tension_zone INCOMPLETE without Vr (case Pd)",
-                      "F-033, R04, A5, OP8, ER-9, G7 review"),
+                      "F-033, R04, A5, OP8, ER-9, G7 review, F6, F10"),
     "I-21": _register("A371 clearance limits (not supplied)",
                       "none; G9 (ER-13, UI M-3): the designer confirms the A371 clearance and placement "
                       "requirements (a371_confirmed); the engine checks only the S304 bar-fit rules", "declaration",
@@ -2698,10 +2700,11 @@ def moment_at_axial_load(
 def _tension_centroid_depth(wall: WallInput, section: SectionProperties) -> tuple[float, int]:
     """(d, bar count): d from the flexural compression face to the centroid of
     the bars in the tension half (x >= 0.5 lw, a bar at mid-length included by
-    TENSION_HALF_BOUNDARY_BAR; register I-6), the d of S304-14 2.3 (PDF p29) /
-    S304:24 Clause 3 ("distance from extreme compression fibre to centroid of
-    tension reinforcement"). Used for dv (S304-14) and the 12.4.8.5 / 13.4.8.5
-    cut-off (G7 review)."""
+    TENSION_HALF_BOUNDARY_BAR; register I-6), the d of S304-14 2.3 (PDF p29:
+    "distance from extreme compression fibre to centroid of tension
+    reinforcement"). S304-14 only: dv and the 12.4.8.5 cut-off (G7 review).
+    S304:24 3.2 (PDF p34) takes d to the centroid of the extreme layer of that
+    steel, max(bar_positions) (final review, F6 / F10)."""
     half, tolerance = 0.5 * wall.length, 1.0e-6 * wall.length
     tension = [x for x in section.bar_positions
                if ((x >= half - tolerance) if TENSION_HALF_BOUNDARY_BAR == "include" else (x > half + tolerance))]
@@ -3787,12 +3790,14 @@ def _bar_cutoff_checks(
       d/(8 beta_b) (beta_b: S304-14 2.3, PDF p34; S304:24 3.2, PDF p41).
       Neither edition prints a condition c). Taken: the cut-off is in a
       tension zone (in-plane load reverses); the horizontal steel credited in
-      Vs is the stirrup steel, uniform over the height. d: in 12.4.8.5 the
-      clause d, to the centroid of the tension reinforcement (S304-14 2.3,
-      PDF p29; S304:24 Clause 3), taken as the tension-half centroid used for
-      dv (register I-6; G7 review: the extreme-bar depth gave a larger, so
-      unconservative, spacing limit); in 12.4.8.3 / 12.4.8.4 the depth of the
-      extreme tension bar (textbook 7.4.1), the larger d. OP8: the case's Vf
+      Vs is the stirrup steel, uniform over the height. d in b), for the
+      spacing limit and the 3/4 d extent, is the d each edition defines:
+      S304-14 2.3 (PDF p29), to the centroid of the tension reinforcement,
+      taken as the tension-half centroid used for dv (register I-6; G7
+      review); S304:24 3.2 (PDF p34), to the centroid of the extreme layer of
+      tension reinforcement, the end bar (final review, F6 / F10). d in
+      12.4.8.3 / 12.4.8.4 and 13.4.8.3 / 13.4.8.4 is the depth of the extreme
+      tension bar in both editions (textbook 7.4.1). OP8: the case's Vf
       and this section's Vr stand for the cut-off point, which the detail
       says; Vr is not available without the case Pd (INCOMPLETE).
     """
@@ -3800,7 +3805,13 @@ def _bar_cutoff_checks(
     s14 = wall.edition == "S304-14"
     checks: list[Check] = []
     depth = max(section.bar_positions)
-    centroid_depth, tension_count = _tension_centroid_depth(wall, section)
+    if s14:
+        cutoff_depth, tension_count = _tension_centroid_depth(wall, section)
+        cutoff_depth_text = (f"to the centroid of the {tension_count} bars in the tension half (x >= 0.5 lw, register "
+                             "I-6; 2.3, PDF p29)")
+    else:
+        cutoff_depth = depth
+        cutoff_depth_text = "= depth of the extreme tension bar (S304:24 3.2, PDF p34)"
     diameter = detailing.vertical_bar_diameter
     ld = detailing.vertical_development_required or 0.0
     required = detailing.continuing_embedment_required
@@ -3829,9 +3840,8 @@ def _bar_cutoff_checks(
     taken = (" Taken: the cut-off is in a tension zone (in-plane load reverses); the Vf of this case and the Vr of "
              "this section stand for the cut-off point (at the cut-off height Pd and Mf/(Vf dv) differ: where Pd "
              "there is much smaller, check that section as its own case); the horizontal steel credited in Vs is "
-             f"uniform over 3/4 d = {0.75 * centroid_depth:.0f} mm above the cut-off; d = {centroid_depth:.0f} mm "
-             f"to the centroid of the {tension_count} bars in the tension half (x >= 0.5 lw, register I-6; "
-             f"{_edition_clause(wall, '2.3', 'Clause 3')}).")
+             f"uniform over 3/4 d = {0.75 * cutoff_depth:.0f} mm above the cut-off; d = {cutoff_depth:.0f} mm "
+             f"{cutoff_depth_text}.")
     vf = wall.factored_shear
     vr = shear.resistance
     if vr is None:
@@ -3844,7 +3854,7 @@ def _bar_cutoff_checks(
     area = shear.horizontal_area_credited
     needed = shear.required_horizontal_area
     minimum_excess = wall.thickness * spacing / (3.0 * wall.horizontal_fy)
-    spacing_limit = centroid_depth / (8.0 * wall.cutoff_area_ratio)
+    spacing_limit = cutoff_depth / (8.0 * wall.cutoff_area_ratio)
     width = "bw" if s14 else "t"
     if area <= 0.0:
         excess_ok = False
@@ -3863,7 +3873,7 @@ def _bar_cutoff_checks(
     spacing_ok = spacing <= spacing_limit + 1.0e-8
     if area > 0.0:
         # G7 review: the spacing limit is for horizontal steel that exists.
-        b_text += (f"; s = {spacing:.0f} mm {'<=' if spacing_ok else '>'} d/(8 beta_b) = {centroid_depth:.0f}/(8 x "
+        b_text += (f"; s = {spacing:.0f} mm {'<=' if spacing_ok else '>'} d/(8 beta_b) = {cutoff_depth:.0f}/(8 x "
                    f"{wall.cutoff_area_ratio:.2f}) = {spacing_limit:.0f} mm")
     condition_b = excess_ok and spacing_ok
     # Demand and limit are those of a) (Vf <= 2/3 Vr), except when the item

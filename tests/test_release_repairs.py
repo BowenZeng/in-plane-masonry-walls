@@ -337,7 +337,7 @@ class CalculationSemanticsTests(unittest.TestCase):
 
     TAGS = ("IP release repairs 2026-11", "G1 (", "G2 (", "G3 (", "G4 (", "G5 (", "G6 (", "G7 (",
             "G5 review (", "G7 review (", "G8 (", "G9 (", "G11 (", "G8 review (", "Final review URM uplift (",
-            "Final review horizontal steel (")
+            "Final review horizontal steel (", "Final review cut-off depth (")
     # G11: updated on purpose for the loads entry (L-1, L-2, ND-2, ND-M1, L-4, loads M-2): Pd used =
     # min(Pd_case, Pf), N_up in Pd_case, no default D_cnt, legacy principal-only rows, ULS-specified gate.
     # G8 review: updated on purpose: the computed Auc of a reinforced wall is Ae while the effective section
@@ -347,7 +347,9 @@ class CalculationSemanticsTests(unittest.TestCase):
     # Final review: updated on purpose: the stack-pattern head-joint force Ch does not need the Vs end anchorage
     # (10.10.4 / 11.10.4), and the S304:24 seismic minimum counts hooked 20M / 25M bars with ldh (13.4.5)
     # (f18b877b... -> 9e59e2fd...).
-    PINNED = "9e59e2fd92829821e9e702a03f58d853027de8c6b1a854b896adc6a34e2de85f"
+    # Final review: updated on purpose: the S304:24 13.4.8.5 b) cut-off spacing limit takes d to the extreme
+    # tension bar (3.2) (9e59e2fd... -> 368d6be7...).
+    PINNED = "368d6be766d349ce905396e13d6a694cb4d48ccbe6ad889c4de5d7f5c7215e31"
 
     def test_every_port_group_entry_is_present(self):
         for tag in self.TAGS:

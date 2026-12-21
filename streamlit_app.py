@@ -649,7 +649,8 @@ def main() -> None:
                 "Cut-off area ratio beta_b", min_value=0.01, max_value=1.0, value=1.0, step=0.05, disabled=not cut_off,
                 help="S304-14 12.4.8.5 / S304:24 13.4.8.5: bars are not cut off in a tension zone unless a) Vf <= "
                      "2/3 Vr, or b) horizontal steel in excess of that required for shear is at least bw s/(3 fy) "
-                     "(S304-14) / t s/(3 fy) (S304:24) with s <= d/(8 beta_b). beta_b = cut-off area / total "
+                     "(S304-14) / t s/(3 fy) (S304:24) with s <= d/(8 beta_b), d to the centroid of the "
+                     "tension steel (S304-14) or to the end bar (S304:24 3.2). beta_b = cut-off area / total "
                      "tension area at the section (S304-14 2.3; S304:24 3.2); 1.0 is the most restrictive value.")
             mortar_joint = st.number_input("Mortar-joint thickness (mm)", min_value=1.0, value=10.0, step=1.0)
             # G9 (A11, ERV-4; ER-13, UI M-3): construction confirmations.

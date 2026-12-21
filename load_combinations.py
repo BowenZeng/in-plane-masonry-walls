@@ -81,6 +81,9 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # steel developed on both sides of the joint, not the end anchorage that Vs
 # needs (7.10.4, 10.10.4 / 8.10.4, 11.10.4; F2, F4); the S304:24 seismic minimum
 # counts a hooked 20M / 25M bond-beam bar with ldh (13.4.5; F5), as S304-14 did.
+# Final review: d of the S304:24 13.4.8.5 b) spacing limit is the depth of the
+# extreme tension bar (3.2, "extreme layer"; F6, F10); S304-14 keeps the
+# tension centroid of the G7 review (2.3).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -107,7 +110,8 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "Final review URM uplift (unreinforced net axial tension evaluated, Tr,max = 0, "
                          "5.2.3 / 6.2.3); "
                          "Final review horizontal steel (stack-pattern Ch without the Vs end anchorage, 10.10.4 / "
-                         "11.10.4; S304:24 seismic minimum with ldh of a hooked 20M / 25M bar, 13.4.5)")
+                         "11.10.4; S304:24 seismic minimum with ldh of a hooked 20M / 25M bar, 13.4.5); "
+                         "Final review cut-off depth (S304:24 13.4.8.5 b) with d to the extreme tension bar, 3.2)")
 
 
 @dataclass(frozen=True)

@@ -682,9 +682,11 @@ class TerminatedVerticalBars(unittest.TestCase):
     steel provided), or b) excess stirrup area >= bw s/(3 fy) (S304-14; bw = t, 2.3 PDF p29) or t s/(3 fy)
     (S304:24) with s <= d/(8 beta_b) (beta_b: S304-14 2.3 PDF p34; S304:24 3.2 PDF p41). d: in 12.4.8.3 /
     12.4.8.4 the depth of the extreme tension bar (textbook 7.4.1, as PR #1 already used for 12.4.8.3); in
-    12.4.8.5 the clause d to the centroid of the tension reinforcement (S304-14 2.3 PDF p29; S304:24 Clause 3),
-    the tension-half centroid used for dv (register I-6; G7 review). Fixture wall: bars at 100 / 1300 / 2500 /
-    3700 / 4900, tension half x >= 2500: d = (2500 + 3700 + 4900) / 3 = 3700 mm.
+    12.4.8.5(b) / 13.4.8.5 b) the d each edition defines: S304-14 2.3 (PDF p29) "to centroid of tension
+    reinforcement", the tension-half centroid used for dv (register I-6; G7 review); S304:24 3.2 (PDF p34) "to
+    centroid of the extreme layer of tension reinforcement", the end bar (final review, F6 / F10). Fixture wall:
+    bars at 100 / 1300 / 2500 / 3700 / 4900: S304-14, tension half x >= 2500, d = (2500 + 3700 + 4900) / 3 =
+    3700 mm; S304:24 d = 4900 mm.
     12.4.8.3 / 13.4.8.3: extension max(d, 12 db) past the flexural cut-off; no default (G7 review).
 
     15M ld, both editions: S304-14 dcs = min(cell/2 50, t/2 95, e 100, 2s/3 800) = 50 -> 2.5 db = 40;
@@ -844,12 +846,12 @@ class TerminatedVerticalBars(unittest.TestCase):
         # 4000 = 1026.0 kN.
         # Av 200 @ 200: Vs = 0.85 x 200 x 400 x 4000 x 1.110613 / 200 = 1510.43 -> Vr = 1026.0.
         # Vf = 680 <= 684.0: a) passes. Vf = 700: a) fails; b) Av required = 453760 x 200 / 1510433 = 60.08,
-        # excess 139.92 >= t s/(3 fy) = 31.67, s 200 <= 612.5: pass.
+        # excess 139.92 >= t s/(3 fy) = 31.67, s 200 <= 4900 / 8 = 612.5: pass.
         # Av 400 @ 800 (<= 11.15.1.4 b) min(2400, 0.5 lw, 0.5 hw) = 2400): Vs = 755.22, Vr = 1001.46,
         # 2/3 = 667.64 < 700; required = 453760 x 800 / 1510433 = 240.33, excess 159.67 >= 190 x 800 / 1200
-        # = 126.67; d = 3700 (tension-half centroid, G7 review): s = 800 > 3700 / 8 = 462.5: blocked;
-        # beta_b = 0.75: 3700 / 6 = 616.7 < 800: blocked (PASS before, with 4900 / 6 = 816.7); beta_b = 0.5:
-        # 3700 / 4 = 925 >= 800: pass. Av 200 @ 200: s = 200 <= 462.5.
+        # = 126.67; d = 4900 mm to the extreme layer (3.2, PDF p34; final review, F6 / F10): s = 800 > 4900 / 8 =
+        # 612.5: blocked; beta_b = 0.75: 4900 / (8 x 0.75) = 816.7 >= 800: pass (BLOCKED since the G7 review,
+        # with the S304-14 centroid 3700 / 6 = 616.7); beta_b = 0.5: 4900 / 4 = 1225 >= 800: pass.
         simplified = dict(shear_method="Simplified", **BOND_BEAM_15M)
         a = calculate_wall(cut("S304:24", factored_shear=680.0, **simplified))
         self.assertAlmostEqual(a.shear.resistance, 1026.0, delta=0.01)
@@ -865,10 +867,19 @@ class TerminatedVerticalBars(unittest.TestCase):
         self.assertAlmostEqual(wide.shear.resistance, 1001.46, delta=0.01)
         self.assertAlmostEqual(wide.shear.required_horizontal_area, 240.33, delta=0.01)
         self.assertEqual(status(wide, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
+        self.assertIn("s = 800 mm > d/(8 beta_b) = 4900/(8 x 1.00) = 612 mm",
+                      check_by_id(wide, "ip.bar_cutoff_in_tension_zone").detail)
         three_quarters = calculate_wall(cut("S304:24", factored_shear=700.0, cutoff_area_ratio=0.75, **sparse))
-        self.assertEqual(status(three_quarters, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
-        self.assertIn("s = 800 mm > d/(8 beta_b) = 3700/(8 x 0.75) = 617 mm",
-                      check_by_id(three_quarters, "ip.bar_cutoff_in_tension_zone").detail)
+        self.assertEqual(status(three_quarters, "ip.bar_cutoff_in_tension_zone"), "PASS")
+        text = check_by_id(three_quarters, "ip.bar_cutoff_in_tension_zone").detail
+        self.assertIn("s = 800 mm <= d/(8 beta_b) = 4900/(8 x 0.75) = 817 mm", text)
+        # 3/4 d = 0.75 x 4900 = 3675 mm.
+        self.assertIn("3/4 d = 3675 mm above the cut-off; d = 4900 mm = depth of the extreme tension bar "
+                      "(S304:24 3.2, PDF p34)", text)
+        # S304-14 keeps the centroid: 3/4 d = 0.75 x 3700 = 2775 mm (2.3, PDF p29).
+        self.assertIn("3/4 d = 2775 mm above the cut-off; d = 3700 mm to the centroid of the 3 bars",
+                      check_by_id(calculate_wall(cut(factored_shear=700.0, **sparse)),
+                                  "ip.bar_cutoff_in_tension_zone").detail)
         relaxed = calculate_wall(cut("S304:24", factored_shear=700.0, cutoff_area_ratio=0.5, **sparse))
         self.assertEqual(status(relaxed, "ip.bar_cutoff_in_tension_zone"), "PASS")
 
@@ -876,8 +887,8 @@ class TerminatedVerticalBars(unittest.TestCase):
         # Av 200 @ 800 (>= Av,min 133.0, beta = 0.18), beta_b = 0.5: Vs = 0.85 x 200 x 400 x 4000 x 1.110613 /
         # 800 = 377.61 kN; Vr = 246.24 + 377.61 = 623.85 kN; 2/3 Vr = 415.90 kN.
         # Vf = 430: a) fails; Av required = (430000 - 246240) x 800 / (0.85 x 400 x 4000 x 1.110613) = 97.33;
-        # excess 102.67 < t s/(3 fy) = 190 x 800 / 1200 = 126.67 (s = 800 <= 3700/4 = 925; G7 review: beta_b
-        # 0.75, formerly used here, now fails the spacing too, 3700/6 = 616.7): blocked.
+        # excess 102.67 < t s/(3 fy) = 190 x 800 / 1200 = 126.67, although s = 800 <= 4900/4 = 1225 (d to the
+        # extreme layer, 3.2; final review): blocked on the area.
         # Vf = 400 <= 415.90: a) passes.
         sparse = dict(BOND_BEAM_15M, shear_method="Simplified", horizontal_reinforcement_spacing=800.0,
                       cutoff_area_ratio=0.5)
@@ -886,7 +897,7 @@ class TerminatedVerticalBars(unittest.TestCase):
         self.assertAlmostEqual(short.shear.required_horizontal_area, 97.33, delta=0.01)
         self.assertEqual(status(short, "ip.bar_cutoff_in_tension_zone"), "BLOCKED")
         self.assertIn("102.7 mm2 per s (not >= t s/(3 fy) = 190 x 800/(3 x 400) = 126.7 mm2); s = 800 mm <= "
-                      "d/(8 beta_b) = 3700/(8 x 0.50) = 925 mm",
+                      "d/(8 beta_b) = 4900/(8 x 0.50) = 1225 mm",
                       check_by_id(short, "ip.bar_cutoff_in_tension_zone").detail)
         self.assertEqual(status(calculate_wall(cut("S304:24", factored_shear=400.0, **sparse)),
                                 "ip.bar_cutoff_in_tension_zone"), "PASS")

@@ -1541,8 +1541,9 @@ class StreamlitRegressionTests(unittest.TestCase):
         sqrt 7.5 = 0.6025 MPa, so Vm >= 0.6 x 0.6025 x 190 x 4000 = 274.7 kN for any Pd >= 0 and 2/3 Vr >=
         2/3 x min(274.7, Vr,max 499.5) = 183.2 kN >= Vf = 20 kN: PASS. 12.4.8.5 b) / 13.4.8.5 b) (G7 review):
         no spacing limit is printed without horizontal steel; with one 15M bond-beam bar at s = 200, s <=
-        d/(8 beta_b) with d = (2500 + 3700 + 4900) / 3 = 3700 mm (tension-half centroid): 3700/(8 x 0.5) =
-        925 mm at beta_b = 0.5. 12.4.8.3 / 13.4.8.3: the extension starts blank (INCOMPLETE); 4900 mm =
+        d/(8 beta_b) at beta_b = 0.5: S304-14 d = (2500 + 3700 + 4900) / 3 = 3700 mm (centroid of the tension
+        steel, 2.3): 3700/(8 x 0.5) = 925 mm; S304:24 d = 4900 mm (extreme layer, 3.2; final review):
+        4900/(8 x 0.5) = 1225 mm. 12.4.8.3 / 13.4.8.3: the extension starts blank (INCOMPLETE); 4900 mm =
         max(d 4900, 12 db 192) passes.
         """
         minimum = ("Minimum vertical reinforcement continues over the wall height (loadbearing) or between "
@@ -1590,8 +1591,9 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(checks.loc["Minimum vertical reinforcement continuity", "Status"], "PASS")
             self.assertEqual(checks.loc["Embedment of continuing vertical bars", "Status"], "PASS")
             self.assertEqual(checks.loc["Vertical-bar continuity or termination extension", "Status"], "PASS")
-            self.assertIn("s = 200 mm <= d/(8 beta_b) = 3700/(8 x 0.50) = 925 mm",
-                          checks.loc["Bar cut-off in a tension zone", "Result"])
+            cut_off = checks.loc["Bar cut-off in a tension zone"]
+            limit = {"12.4.8.5": "3700/(8 x 0.50) = 925 mm", "13.4.8.5": "4900/(8 x 0.50) = 1225 mm"}[cut_off["Clause"]]
+            self.assertIn("s = 200 mm <= d/(8 beta_b) = " + limit, cut_off["Result"])
 
     def test_streamlit_floor_guard_stops_below_the_pin(self):
         import streamlit_app
