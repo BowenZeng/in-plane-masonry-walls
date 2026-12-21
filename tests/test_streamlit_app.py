@@ -551,6 +551,31 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertLess(enc["y"]["scale"]["domain"][0], -1000)
         self.assertGreater(enc["x"]["scale"]["domain"][1], 7000)
 
+    def test_unreinforced_uplift_row_fails_and_governs(self):
+        """Final review (F1): net axial tension on an unreinforced wall is a valid input that fails, its axial
+        tensile strength being zero (S304-14 5.2.3 PDF p47 / S304:24 6.2.3 PDF p54). Before: INVALID with no
+        checks and no rank in the governing table."""
+        # Pd = 0.9 x 20 + min(0, -23) = -5 kN; Pf = -5 kN; Tr,max = phi_s As fy = 0 (no bars); sliding C =
+        # max(0, min(Pd, Pf)) = 0, so Vr,slide = 0 < 5 kN too.
+        uplift, down = case_row("UP", p=-5.0, m=20.0, v=5.0, lateral=-23.0), case_row("DN", p=25.0, m=20.0, v=5.0)
+        for row in (uplift, down):
+            row["Counteracting dead load D_cnt (kN)"] = 20.0
+        self.set_cases([uplift, down])
+        self.set_input("selectbox", "Wall type", "Unreinforced masonry")
+        for edition in ("S304-14", "S304:24"):
+            with self.subTest(edition=edition):
+                row = self.result("UP", edition)
+                self.assertEqual(row["IP resistance"], "FAIL")
+                self.assertEqual(row["Tr,max (kN)"], 0.0)
+                self.assertEqual(row["Axial tension utilization"], math.inf)
+                self.assertEqual(row["Vr sliding (kN)"], 0.0)
+                self.assertEqual(row["Issues"], "")
+                self.assertEqual(self.result("DN", edition)["IP resistance"], "PASS")
+        self.assertTrue(any("2 FAIL, 2 PASS" in text for text in notices(self.app)))
+        governing = table(self.app, "Governing case IDs", "Utilization").set_index(["Edition", "Check"])
+        for edition in ("S304-14", "S304:24"):
+            self.assertEqual(governing.loc[(edition, "Axial tension"), "Governing case IDs"], "UP")
+
     def test_partial_grout_curve_methods_are_explicit_and_all_types_render(self):
         for wall_type in ("Unreinforced masonry", "Partially grouted reinforced masonry", "Fully grouted reinforced masonry"):
             control(self.app, "selectbox", "Wall type").select(wall_type)

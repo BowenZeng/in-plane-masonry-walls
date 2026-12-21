@@ -47,6 +47,8 @@ The mutants, by id:
       the audit's own UI (NOT_PORTED maps those ids to the X mutant that replaces them).
   G14-01 to G14-03
       added by G14: the current-print page cites and the register entry of the computed Auc.
+  FR-01 onward
+      added by the final review of the whole branch (2026-12-21): the rules it changed.
 
 NOT_PORTED lists the audit mutants with no counterpart in PR #1's code, with the reason; EQUIVALENT the
 mutants left out because no input can change a result. Also excluded as equivalent: B1 "steel_required ...
@@ -467,6 +469,11 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("G14-03", ENGINE, "computed Auc row does not point at its register entry (I-41)",
      'out-of-plane cracking not included; "\n                     "register I-41)")',
      'out-of-plane cracking not included)"\n                     "")'),
+    # ---- Final review of the whole branch (2026-12-21) ------------------------------------------------------
+    ("FR-01", ENGINE, "unreinforced net axial tension refused as an input error again (INVALID, not FAIL; 5.2.3 / 6.2.3)",
+     "    # axial tensile strength is zero, S304-14 5.2.3 PDF p47 / S304:24 6.2.3 PDF p54), not an input error.\n",
+     "    if wall.wall_type == \"Unreinforced masonry\" and wall.factored_axial < 0.0:\n"
+     "        raise CalculationError(\"Unreinforced masonry is not credited with axial-tension resistance.\")\n"),
     # ---- The audit's UI mutants (UI, RV, B5) re-aimed at PR #1's sidebar ----------------------------------
     ('UI-01', APP, 'flashing mu not passed (10.10.5 / 11.10.5 Notes)',
      'flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,',

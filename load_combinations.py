@@ -74,7 +74,9 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # verification, texts and docs). G8 review: the computed Auc of a reinforced
 # wall is Ae while the effective section has no net tension under Pf and Mf
 # (bars ignored, 10.10.5 Note 1 / 11.10.5 Note 1; masonry tension neglected,
-# 10.2.4 / 11.2.4); before, it was always c at Mr(Pf).
+# 10.2.4 / 11.2.4); before, it was always c at Mr(Pf). Final review: net
+# axial tension on an unreinforced wall is evaluated and fails against Tr,max =
+# 0 (S304-14 5.2.3 / S304:24 6.2.3); before, the engine refused it (INVALID).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -97,7 +99,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "factor; ties in mortar joints 12.2.5 / 13.2.5; construction confirmations); "
                          "G11 (Pd used = min(Pd_case, Pf); Pd_case less the uplift of other loads N_up; no default "
                          "direct-row D_cnt; legacy principal-only rows; NBC 2025 rows need ULS-specified S and W); "
-                         "G8 review (reinforced computed Auc = Ae while the effective section has no net tension)")
+                         "G8 review (reinforced computed Auc = Ae while the effective section has no net tension); "
+                         "Final review URM uplift (unreinforced net axial tension evaluated, Tr,max = 0, "
+                         "5.2.3 / 6.2.3)")
 
 
 @dataclass(frozen=True)

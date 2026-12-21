@@ -201,7 +201,9 @@ axial force. Missing OOP results never receive assumed passing values.
 
 - **PASS**: the implemented IP resistance checks pass for that case and edition.
 - **FAIL**: a known demand exceeds resistance, including axial overload or positive
-  demand with zero resistance. Undefined P–M utilization remains blank, not zero.
+  demand with zero resistance (for example net axial tension on an unreinforced wall,
+  whose axial tensile strength is zero: S304-14 5.2.3 / S304:24 6.2.3). Undefined P–M
+  utilization remains blank, not zero.
 - **UNSUPPORTED**: a resistance the engine cannot model for this case (the
   deep-section Mr of 10.2.8 / 11.2.8 outside its range, register I-10).
 - **INCOMPLETE**: a required demand/resistance input or declaration is missing or

@@ -1180,8 +1180,8 @@ def _validate(wall: WallInput) -> None:
             raise CalculationError("Vertical bars must fit inside the wall ends.")
         if (wall.length - 2.0 * wall.end_bar_distance) / (wall.bar_count - 1) <= diameter:
             raise CalculationError("Vertical bars overlap at the entered spacing.")
-    elif wall.factored_axial < 0.0:
-        raise CalculationError("Unreinforced masonry is not credited with concentric axial-tension resistance.")
+    # Final review: net axial tension on an unreinforced wall is a valid input that fails (Tr,max = 0: the
+    # axial tensile strength is zero, S304-14 5.2.3 PDF p47 / S304:24 6.2.3 PDF p54), not an input error.
     if wall.wall_type == "Partially grouted reinforced masonry":
         if not math.isfinite(wall.grouted_cell_width) or wall.grouted_cell_width <= 0.0:
             raise CalculationError("Grouted-cell width must be positive and finite.")
@@ -3888,11 +3888,17 @@ def _checks(
             tolerance=1e-8,
         )
     else:
+        # Final review: an unreinforced wall has Tr,max = 0, its axial tensile strength being zero (S304-14
+        # 5.2.3 PDF p47 / S304:24 6.2.3 PDF p54), so any net axial tension fails here.
+        urm_tension_text = ("" if reinforced else
+                            f" Unreinforced masonry has no axial tensile strength "
+                            f"({_edition_clause(wall, '5.2.3', '6.2.3')}).")
         add(
             -wall.factored_axial <= tension_cap + 1.0e-8,
             "Maximum axial-tension resistance",
-            f"|Pf| = {-wall.factored_axial:.2f} kN; Tr,max = {tension_cap:.2f} kN." + development_text,
-            flex_clause,
+            f"|Pf| = {-wall.factored_axial:.2f} kN; Tr,max = {tension_cap:.2f} kN." + urm_tension_text
+            + development_text,
+            flex_clause if reinforced else f"{flex_clause}; {_edition_clause(wall, '5.2.3', '6.2.3')}",
             "resistance",
             check_id="ip.maximum_axial_tension_resistance",
             kind="numeric",
@@ -3926,6 +3932,10 @@ def _checks(
         resistance_text = (f"Mr not defined: the deep-section model ({_edition_clause(wall, '10.2.8', '11.2.8')}) is "
                            f"outside its range at this Pf ({note}); a more detailed analysis (e.g. strut-and-tie"
                            f"{_edition_clause(wall, '', ', 11.2.8 Note')}) is required.")
+    elif not reinforced and wall.factored_axial < 0.0:
+        resistance_text = (f"no resistance is defined at this axial load: net axial tension on unreinforced "
+                           f"masonry, whose axial tensile strength is zero "
+                           f"({_edition_clause(wall, '5.2.3', '6.2.3')}).")
     else:
         resistance_text = "no resistance is defined at this axial load."
     pm_detail = f"Mf = {wall.factored_moment:.2f} kN-m; {resistance_text}"

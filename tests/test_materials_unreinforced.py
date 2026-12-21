@@ -1178,5 +1178,56 @@ class UncrackedBondArea(unittest.TestCase):
         self.assertIn("in-plane Pf and Mf only", trace(result, "Auc").equation)
 
 
+class UnreinforcedNetAxialTension(unittest.TestCase):
+    """Final review: S304-14 5.2.3 (PDF p47) and S304:24 6.2.3 (PDF p54): "The axial tensile strength shall be
+    taken as zero for unreinforced masonry in direct (axial) tension normal to the bed joint." A net-tension
+    case on an unreinforced wall (an NBC 0.9D + 1.4W uplift row) is a valid input whose demand exceeds a zero
+    resistance: FAIL, not INVALID (INVALID is for input errors). Before, the engine refused it (PR #1)."""
+
+    def test_engine_reports_a_failed_axial_tension_check(self):
+        # urm(): 5000 x 3000 x 190 hollow, face shells 36.2 mm. Pf = -5 kN, Mf = 20 kN-m, Vf = 5 kN, case Pd -5 kN.
+        # Tr,max = phi_s As fy with As = 0 (no bars) = 0 kN, so |Pf| = 5 kN > 0: FAIL, utilization inf.
+        for edition, clause in (("S304-14", "5.2.3"), ("S304:24", "6.2.3")):
+            with self.subTest(edition=edition):
+                result = calculate_wall(urm(edition=edition, factored_axial=-5.0, factored_moment=20.0,
+                                            factored_shear=5.0, dead_load_compression=-5.0))
+                tension = next(c for c in result.checks if c.check_id == "ip.maximum_axial_tension_resistance")
+                self.assertEqual(status(result, "ip.maximum_axial_tension_resistance"), "FAIL")
+                self.assertAlmostEqual(tension.demand, 5.0, places=9)
+                self.assertEqual(tension.limit, 0.0)
+                self.assertIn(clause, tension.clause)
+                self.assertIn(f"no axial tensile strength ({clause})", tension.detail)
+                # No moment resistance at a net tension: the P-M check fails and says why.
+                self.assertIsNone(result.moment_resistance)
+                self.assertEqual(status(result, "ip.axial_load_plus_in_plane_moment"), "FAIL")
+                self.assertIn(f"axial tensile strength is zero ({clause})",
+                              check(result, "Axial load plus in-plane moment").detail)
+
+    def test_batch_case_fails_and_is_ranked(self):
+        import load_combinations as lc
+        wall = urm(factored_axial=0.0, factored_moment=0.0, factored_shear=0.0)
+        # UP: Pd = 0.9 x D_cnt 20 + min(0, N_lat -23) = 18 - 23 = -5 kN (case_pd); Pf = -5 kN.
+        cases = [lc.LoadCase("UP", "0.9D + 1.4W uplift", lc.Action(p=-5.0, m=20.0, v=5.0), lateral_axial=-23.0,
+                             dead_load_for_pd=20.0),
+                 lc.LoadCase("DN", "1.25D", lc.Action(p=25.0, m=20.0, v=5.0), lateral_axial=0.0,
+                             dead_load_for_pd=20.0)]
+        batch = lc.check_load_cases(wall, cases)
+        uplift = [r for r in batch.results if r.case.case_id == "UP"]
+        self.assertEqual(len(uplift), 2)
+        for result in uplift:
+            with self.subTest(edition=result.edition):
+                self.assertEqual(result.resistance_status, "FAIL")
+                self.assertEqual(result.issues, ())
+                tension = next(c for c in result.resistance_checks if c.check == "Axial tension")
+                # Tr,max = 0 (5.2.3 / 6.2.3): demand 5 kN, resistance 0 kN, FAIL.
+                self.assertEqual((tension.status, tension.demand, tension.resistance), ("FAIL", 5.0, 0.0))
+                self.assertEqual(next(c for c in result.resistance_checks if c.check == "P-M").status, "FAIL")
+        for edition in ("S304-14", "S304:24"):
+            with self.subTest(governing=edition):
+                row = next(g for g in batch.governing if g.edition == edition and g.check == "Axial tension")
+                self.assertEqual(row.case_ids, ("UP",))
+                self.assertEqual(row.utilization, math.inf)
+
+
 if __name__ == "__main__":
     unittest.main()
