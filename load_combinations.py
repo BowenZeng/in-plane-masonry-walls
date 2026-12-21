@@ -77,6 +77,10 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # 10.2.4 / 11.2.4); before, it was always c at Mr(Pf). Final review: net
 # axial tension on an unreinforced wall is evaluated and fails against Tr,max =
 # 0 (S304-14 5.2.3 / S304:24 6.2.3); before, the engine refused it (INVALID).
+# Final review: the head-joint force Ch of a stack-pattern wall needs continuous
+# steel developed on both sides of the joint, not the end anchorage that Vs
+# needs (7.10.4, 10.10.4 / 8.10.4, 11.10.4; F2, F4); the S304:24 seismic minimum
+# counts a hooked 20M / 25M bond-beam bar with ldh (13.4.5; F5), as S304-14 did.
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -101,7 +105,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "direct-row D_cnt; legacy principal-only rows; NBC 2025 rows need ULS-specified S and W); "
                          "G8 review (reinforced computed Auc = Ae while the effective section has no net tension); "
                          "Final review URM uplift (unreinforced net axial tension evaluated, Tr,max = 0, "
-                         "5.2.3 / 6.2.3)")
+                         "5.2.3 / 6.2.3); "
+                         "Final review horizontal steel (stack-pattern Ch without the Vs end anchorage, 10.10.4 / "
+                         "11.10.4; S304:24 seismic minimum with ldh of a hooked 20M / 25M bar, 13.4.5)")
 
 
 @dataclass(frozen=True)

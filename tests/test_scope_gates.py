@@ -366,6 +366,47 @@ class SeismicMinimumReinforcement(unittest.TestCase):
                                               bond_beam_anchorage="mechanical"))
             self.assertEqual(status(anchored, RHO_H), "PASS")
 
+    def test_hooked_20m_and_25m_bars_count_with_ldh_in_both_editions(self):
+        # Final review, F5. 16.4.5.1 (S304-14 p117) / 17.4.5.1 (S304:24 p135) ask for steel detailed to develop fy
+        # to Clause 12 / 13; a hooked deformed bar in tension develops over ldh, 12.4.5.1-12.4.5.3 (p100-101) /
+        # 13.4.5.1-13.4.5.3 (p117), the same text. S304:24 asked for the straight ld of these bars.
+        # Wall 5000 x 3000 x 190, 5-15M: rho_v = 1000 / 950 000 = 0.1053 %; f'gr = 20 MPa.
+        # 20M at 1000 mm: rho_h = 300 / 190 000 = 0.1579 %, sum 0.2632 % >= 0.2 %; side cover declared:
+        #   ldh = 0.7 x 100 x 19.5 / sqrt(20) = 0.7 x 436.03 = 305.22 mm: 306 mm available counts, 305 mm does not.
+        # 25M at 1200 mm: rho_h = 500 / 228 000 = 0.2193 %, sum 0.3246 %; no factor:
+        #   ldh = 100 x 25.2 / sqrt(20) = 563.49 mm: 564 mm counts, 563 mm does not.
+        # The S304:24 straight ld is 1.15 x 0.8 x 400 x 300 / (2.5 x 19.5 x sqrt(20)) = 506.4 mm (20M) and
+        # 1.15 x 1.0 x 400 x 500 / (2.5 x 25.2 x sqrt(20)) = 816.3 mm (25M), so these bars were not counted.
+        # Vs stays 0 there (13.4.11.2 a)).
+        cases = (("20M", 300.0, 1000.0, True, 306.0, 305.0, "305.2", "0.158%", "0.263%"),
+                 ("25M", 500.0, 1200.0, False, 564.0, 563.0, "563.5", "0.219%", "0.325%"))
+        for edition in EDITIONS:
+            clause = "12.4.5.1" if edition == "S304-14" else "13.4.5.1"
+            confinement = "12.4.5.4" if edition == "S304-14" else "13.4.5.4"
+            for size, area, spacing, cover, enough, short, ldh, rho_h, total in cases:
+                with self.subTest(edition=edition, size=size):
+                    wall = seismic(edition, factored_moment=60.0, factored_shear=20.0,
+                                   horizontal_reinforcement_type="Bond beam bars", horizontal_bar_size=size,
+                                   horizontal_reinforcement_area=area, horizontal_reinforcement_spacing=spacing,
+                                   horizontal_continuity_confirmed=True, bond_beam_anchorage="standard_hook",
+                                   hook_cover_factor_declared=cover, available_horizontal_development=enough)
+                    result = calculate_wall(wall)
+                    self.assertEqual(status(result, RHO_H), "PASS")
+                    self.assertIn(f"= {rho_h}", detail(result, RHO_H))
+                    self.assertIn(f"= {ldh} mm", detail(result, RHO_H))
+                    self.assertIn(f"{confinement}: where both the side cover", detail(result, RHO_H))
+                    self.assertEqual(status(result, TOTAL), "PASS")
+                    self.assertIn(f"= {total}", detail(result, TOTAL))
+                    if edition == "S304:24":
+                        self.assertEqual(result.shear.steel_resistance, 0.0)
+                    not_enough = calculate_wall(replace(wall, available_horizontal_development=short))
+                    self.assertEqual(status(not_enough, RHO_H), "BLOCKED")
+                    self.assertIn(f"{short:.0f} mm < ldh {ldh} mm ({clause})", detail(not_enough, RHO_H))
+                    self.assertEqual(status(not_enough, TOTAL), "BLOCKED")
+                    # Straight bars of the same size keep the straight ld (not declared as hooked).
+                    straight = calculate_wall(replace(wall, bond_beam_anchorage=None))
+                    self.assertEqual(status(straight, RHO_H), "BLOCKED")
+
     def test_joint_reinforcement_limit_400(self):
         # Two 3.65 mm wires (Av = 21 mm2), Type S (f'gr = 10 MPa, 12.4.1.3 / 13.4.1.3): ld = max(300,
         # 1.15 x 0.8 x 400 x 10.46 / (2.5 x 3.65 x sqrt(10))) = max(300, 133.4) = 300 mm (12.4.2.1);

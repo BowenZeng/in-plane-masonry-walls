@@ -563,7 +563,9 @@ class ShearSteelAnchorageMeans(unittest.TestCase):
     ERV-1) accepts the hook on any size, but outside the 12.4.11 exception the hooked bar must be developed
     (12.4.1.1, p98) by ldh = 100 db / sqrt(f'gr) x factors, not less than 8 db or 150 mm (12.4.5.1-12.4.5.3,
     p100-101), measured from the critical section to the outside of the hook. Joint reinforcement needs no
-    end anchorage: 10.15.3 / 11.15.3 (continuous, Class B lap, prefabricated corners).
+    end anchorage: 10.15.3 / 11.15.3 (continuous, Class B lap, prefabricated corners). These are rules for Vs:
+    the head-joint force Ch (StackPatternHeadJointSteel) and the seismic minimum steel (test_scope_gates,
+    hooked 20M / 25M bars with ldh in both editions) have their own (final review, F2, F4, F5).
 
     ERV-1 wall: 5000 x 3000 x 190, fully grouted, 15 MPa, Type S, 5-15M, bond beams at 1200 mm, continuous,
     2000 mm available, f'gr = 20 MPa, Pf = 200 kN, Mf = 900 kN-m, Vf = 300 kN, Pd = 180 kN.
@@ -696,7 +698,14 @@ class ShearSteelAnchorageMeans(unittest.TestCase):
                 self.assertIn("17.7.5 / 17.8.5.4 / 17.9.5.4", check.detail)
                 self.assertIn(f"a standard hook does not anchor {size} bars", result.shear.horizontal_credit_basis)
                 self.assertEqual(status(result, DEVELOPMENT), "INFO")
-                self.assertIsNone(result.detailing.horizontal_hook_development)
+                # Final review (F5): ldh = 100 db / sqrt(20) of 13.4.5.2 is formed for the seismic minimum only
+                # (20M: 436.0 mm; 25M: 563.5 mm); it gives no Vs.
+                diameter = {"20M": 19.5, "25M": 25.2}[size]
+                self.assertAlmostEqual(result.detailing.horizontal_hook_development,
+                                       100.0 * diameter / math.sqrt(20.0), places=6)
+                self.assertEqual(trace(result, "hook ldh").clause, "13.4.5")
+                self.assertIn("for the seismic minimum horizontal steel only, Vs = 0",
+                              trace(result, "hook ldh").equation)
         # Mechanical anchorage (13.4.11.2 b)) credits the 20M bars: Vm = 0.6 x 0.0969697 x 3 x 190 x 4000 =
         # 132.655 kN (Av = 300 >= Av,min = 199.5 mm2, ze = 300 mm); Vs = 0.85 x 300 x 400 x 3000 / 1200 = 255.0
         # kN (dv cot theta > hw); Vr = 387.655 kN.
@@ -775,6 +784,105 @@ class ShearSteelAnchorageMeans(unittest.TestCase):
             EngineWallInput(horizontal_anchorage_confirmed=True)
         with self.assertRaises(TypeError):
             self.wall("S304:24", horizontal_anchorage_confirmed=True)
+
+
+class StackPatternHeadJointSteel(unittest.TestCase):
+    """Final review, F2 / F4: the head-joint force Ch of a reinforced stack-pattern wall is not Vs.
+
+    S304-14 10.10.4 (PDF p81): Vr = 0.7 phi_m Ch, Ch the factored yield force of the continuous horizontal steel
+    crossing the joint that is detailed to develop yield on both sides of it, bond beams at <= 800 mm. S304:24
+    11.10.4 (PDF p98): Vr = mu Ch, mu = 1.0, Ch in 3.2 (PDF p34). End anchorage (12.4.11.2, PDF p103 / 13.4.11.2,
+    PDF p120; 11.10.2.1, PDF p95) is for transverse reinforcement provided for shear, i.e. Vs.
+
+    Wall: 5000 x 3000 x 190, fully grouted, 15 MPa, Type S, 5-15M, stack pattern, bond beams at 800 mm, continuous,
+    2000 mm available, f'gr = 20 MPa, Pf = 200 kN, Pd = 180 kN; four levels cross the head joint.
+    20M: As = 4 x 300 = 1200 mm2, Ch = 0.85 x 1200 x 400 = 408.0 kN; S304-14 Vr = 0.6 x 0.7 x 408 = 171.36 kN,
+    S304:24 Vr = 408.0 kN. Vr without horizontal steel, Mf/(Vf dv) = 0.75: S304-14 276.762 kN (the ERV-1 wall
+    above); S304:24 simplified, Av = 0: beta = 230 / (1000 + 1.4 x 4000) = 0.0348485, Vm = 0.6 x 0.0348485 x 3 x
+    190 x 4000 = 47.673 kN (general at Vf = 20 kN: eps_x = 0, beta = 0.40 x 1300 / 6600 = 0.0788, higher).
+    """
+
+    HEAD_JOINT = "ip.stack_pattern_head_joint_reinforcement"
+    JOINT_SHEAR = "ip.stack_pattern_vertical_joint_shear"
+    CH_20M = 0.85 * 4.0 * 300.0 * 400.0 / 1000.0
+
+    def wall(self, edition, size="20M", area=300.0, anchorage="standard_hook", vf=20.0, **changes):
+        values = dict(
+            edition=edition, length=5000.0, height=3000.0, bar_count=5, bond_pattern="Stack pattern",
+            horizontal_reinforcement_type="Bond beam bars", horizontal_bar_size=size,
+            horizontal_reinforcement_area=area, horizontal_reinforcement_spacing=800.0,
+            horizontal_continuity_confirmed=True, available_horizontal_development=2000.0,
+            bond_beam_anchorage=anchorage, factored_axial=200.0, factored_moment=3.0 * vf, factored_shear=vf,
+            dead_load_compression=180.0, stack_joint_area=4.0 * area, stack_vertical_shear=50.0,
+        )
+        values.update(changes)
+        return WallInput(**values)
+
+    def test_ch_needs_neither_a_declared_anchorage_nor_the_s304_24_hook_limit(self):
+        # Before the final review: 0.0 kN and FAIL for no declared anchorage in both editions, and for the hooked
+        # 20M bars in S304:24.
+        self.assertAlmostEqual(self.CH_20M, 408.0, places=9)
+        for edition, expected in (("S304-14", 0.6 * 0.7 * self.CH_20M), ("S304:24", self.CH_20M)):
+            for anchorage in (None, "standard_hook", "mechanical"):
+                with self.subTest(edition=edition, anchorage=anchorage):
+                    result = calculate_wall(self.wall(edition, anchorage=anchorage))
+                    self.assertAlmostEqual(result.shear.stack_vertical_resistance, expected, places=9)
+                    self.assertEqual(status(result, self.HEAD_JOINT), "PASS")
+                    self.assertEqual(status(result, self.JOINT_SHEAR), "PASS")
+
+    def test_vs_keeps_the_end_anchorage_rules(self):
+        # Vs = 0 without a declared anchorage (F-080) and, in S304:24, for a hooked 20M bar (13.4.11.2 a)), while
+        # Ch is credited. S304-14, hooked 20M with its straight ld: Vs = 0.6 x 0.85 x 300 x 400 x 4000 / 800 =
+        # 306.0 kN.
+        for edition, anchorage, vs in (("S304-14", None, 0.0), ("S304:24", None, 0.0), ("S304:24", "standard_hook", 0.0),
+                                       ("S304-14", "standard_hook", 306.0)):
+            with self.subTest(edition=edition, anchorage=anchorage):
+                result = calculate_wall(self.wall(edition, anchorage=anchorage))
+                self.assertAlmostEqual(result.shear.steel_resistance, vs, places=9)
+                self.assertGreater(result.shear.stack_vertical_resistance, 0.0)
+
+    def test_the_anchorage_item_binds_only_where_vs_is_needed(self):
+        # Vf = 20 kN <= 276.762 / 47.673 kN: Vs is not needed, so the item is information.
+        # Vf = 300 kN > both: no anchorage declared is INCOMPLETE; a hooked 20M bar in S304:24 is BLOCKED.
+        for edition, bare in (("S304-14", "276.76"), ("S304:24", "47.67")):
+            with self.subTest(edition=edition):
+                light = calculate_wall(self.wall(edition, "15M", 200.0, None))
+                self.assertEqual(status(light, ANCHORAGE), "INFO")
+                text = check_by_id(light, ANCHORAGE).detail
+                self.assertIn(f"Not required for Vs: Vf = 20.00 kN <= Vr without horizontal steel = {bare} kN", text)
+                self.assertIn("does not need this end anchorage", text)
+                # The spacing, continuity and development of the steel still bind: it ties the head joints.
+                self.assertIn("stack pattern, the horizontal steel ties the head joints",
+                              check_by_id(light, SPACING).detail)
+                self.assertEqual(status(light, DEVELOPMENT), "PASS")
+                heavy = calculate_wall(self.wall(edition, "15M", 200.0, None, vf=300.0))
+                self.assertEqual(status(heavy, ANCHORAGE), "INCOMPLETE")
+                self.assertIn("Required for in-plane shear: Vf = 300.00 kN > Vr without horizontal steel",
+                              check_by_id(heavy, ANCHORAGE).detail)
+                self.assertEqual(status(heavy, self.HEAD_JOINT), "PASS")
+        self.assertEqual(status(calculate_wall(self.wall("S304:24")), ANCHORAGE), "INFO")
+        self.assertEqual(status(calculate_wall(self.wall("S304:24", vf=300.0)), ANCHORAGE), "BLOCKED")
+        self.assertEqual(status(calculate_wall(self.wall("S304-14", vf=300.0)), ANCHORAGE), "PASS")
+        # Partially grouted S304:24 wall with no case Pd: beta of 11.10.2.5 needs Pd, so Vr without the steel is
+        # unknown and the need for Vs, with it the hooked-bar limit, is undecided.
+        undecided = calculate_wall(replace(self.wall("S304:24", wall_type="Partially grouted reinforced masonry"),
+                                           dead_load_compression=None))
+        self.assertIsNone(undecided.shear.resistance_without_horizontal_steel)
+        self.assertEqual(status(undecided, ANCHORAGE), "INCOMPLETE")
+        self.assertIn("is undecided", check_by_id(undecided, ANCHORAGE).detail)
+
+    def test_ch_still_needs_ld_and_continuity(self):
+        # 20M: ld = 1.15 x 0.8 x 400 x 300 / (2.5 x 19.5 x sqrt(20)) = 506.4 mm on both sides of the joint. The
+        # hook at the wall end does not shorten it.
+        for edition in ("S304-14", "S304:24"):
+            for changes, reason in ((dict(available_horizontal_development=500.0), "available development 500 mm < ld"),
+                                    (dict(horizontal_continuity_confirmed=False), "continuity not confirmed")):
+                with self.subTest(edition=edition, **changes):
+                    result = calculate_wall(self.wall(edition, **changes))
+                    self.assertEqual(result.shear.stack_vertical_resistance, 0.0)
+                    self.assertEqual(status(result, self.HEAD_JOINT), "BLOCKED")
+                    self.assertIn("not credited as head-joint steel: " + reason,
+                                  check_by_id(result, self.HEAD_JOINT).detail)
 
 
 if __name__ == "__main__":

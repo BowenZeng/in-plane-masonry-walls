@@ -660,8 +660,9 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
     600 mm, lw/2 and anchorage limits are reinforced-wall rules (10.15 / 11.15) and
     do not apply. 12.1.3 / 12.1.4 apply to any reinforcement in masonry (12.1.6,
     p97). PR #1 port: checks are looked up by check_id; the audit "warning" is an
-    INFO check; bond-beam bars credited as head-joint steel keep PR #1's end
-    anchorage declaration (bond_beam_anchorage)."""
+    INFO check. Final review (F2, F4): bond-beam bars credited as head-joint
+    steel need their ld on both sides of the joint, not PR #1's end anchorage
+    declaration (bond_beam_anchorage), which is a condition of Vs."""
 
     REINFORCED_WALL_LIMITS = (
         "ip.maximum_horizontal_reinforcement",
@@ -759,7 +760,7 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
                 wide = calculate_wall(replace(self.stack(horizontal_reinforcement_spacing=1000.0), edition=edition))
                 self.assertEqual(status(wide, "ip.stack_pattern_head_joint_reinforcement"), "BLOCKED")
 
-    def test_stack_bond_beam_development_and_anchorage_are_required(self):
+    def test_stack_bond_beam_development_is_required(self):
         # 12.4.2.3 / 13.4.2.3: ld is never less than 300 mm, so 100 mm cannot
         # develop yield on both sides of the head joint (7.10.4 Ch definition).
         for edition in ("S304-14", "S304:24"):
@@ -767,10 +768,35 @@ class UnreinforcedHorizontalSteel(unittest.TestCase):
                 result = calculate_wall(replace(self.stack(available_horizontal_development=100.0), edition=edition))
                 self.assertEqual(status(result, "ip.bond_beam_bar_development"), "BLOCKED")
                 self.assertEqual(status(result, "ip.stack_pattern_head_joint_reinforcement"), "BLOCKED")
-                undeclared = calculate_wall(replace(self.stack(bond_beam_anchorage=None), edition=edition))
-                self.assertEqual(status(undeclared, "ip.stack_pattern_head_joint_reinforcement"), "BLOCKED")
-                self.assertIn("end anchorage not declared",
-                              check(undeclared, "Stack-pattern head-joint reinforcement").detail)
+
+    def test_stack_head_joint_steel_needs_no_end_anchorage(self):
+        # Final review, F2 / F4. S304-14 7.10.4 (PDF p56-57): Ch is the factored yield force of the
+        # horizontal steel crossing the joint that is detailed to develop yield on both sides of it; S304:24
+        # 8.10.4 (PDF p64) with Ch in 3.2 (PDF p34). 12.4.11.2 / 13.4.11.2 (PDF p103 / p120) anchor
+        # "transverse reinforcement provided for shear", so straight continuous bars tie the head joints.
+        # 4000 x 3000 mm, 15M at 800 mm, four levels cross the joint: As = 4 x 200 = 800 mm2; Ch = phi_s As fy
+        # = 0.85 x 800 x 400 = 272 000 N. S304-14: Vr = phi_m 0.7 Ch = 0.6 x 0.7 x 272 = 114.24 kN; S304:24:
+        # Vr = 1.0 x 272 = 272.0 kN. Before: 0.0 kN, FAIL, with "Straight bars, or not declared".
+        # ld (k1 = 1.0, dcs + Ktr = 2.5 x 16 = 40 mm) = 1.15 x 0.8 x 400 x 200 / (40 x sqrt(20)) = 411.4 mm:
+        # 412 mm available is enough, 411 mm is not.
+        wall = self.stack(length=4000.0, stack_joint_area=800.0, stack_vertical_shear=50.0)
+        for edition, expected in (("S304-14", 114.24), ("S304:24", 272.0)):
+            for anchorage in (None, "standard_hook", "mechanical"):
+                with self.subTest(edition=edition, anchorage=anchorage):
+                    result = calculate_wall(replace(wall, edition=edition, bond_beam_anchorage=anchorage,
+                                                    available_horizontal_development=412.0))
+                    head = check(result, "Stack-pattern head-joint reinforcement")
+                    self.assertEqual(status(result, "ip.stack_pattern_head_joint_reinforcement"), "PASS")
+                    self.assertIn("developed (ld) on both sides of the head joint", head.detail)
+                    self.assertIn("no end anchorage is needed for Ch", head.detail)
+                    self.assertAlmostEqual(result.shear.stack_vertical_resistance, expected, places=9)
+                    self.assertEqual(status(result, "ip.stack_pattern_vertical_joint_shear"), "PASS")
+                    short = calculate_wall(replace(wall, edition=edition, bond_beam_anchorage=anchorage,
+                                                   available_horizontal_development=411.0))
+                    self.assertEqual(short.shear.stack_vertical_resistance, 0.0)
+                    self.assertEqual(status(short, "ip.stack_pattern_head_joint_reinforcement"), "BLOCKED")
+                    self.assertIn("not credited as head-joint steel: available development 411 mm < ld 411.4 mm",
+                                  check(short, "Stack-pattern head-joint reinforcement").detail)
 
     def test_stack_wire_at_400_passes_and_at_500_is_blocked(self):
         # G6 (A10): head-joint wire is continuous only with a Class B lap (7.10.4 / 8.10.4 with

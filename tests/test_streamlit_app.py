@@ -1067,6 +1067,33 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(ldh, 0.7 * 100.0 * 19.5 / math.sqrt(20.0), places=2)
         self.assertAlmostEqual(vs(), 612.0, places=3)
 
+    def test_straight_bars_tie_the_head_joints_of_a_stack_pattern_wall(self):
+        """Final review (F2, F4): with "Straight bars, or not declared" the head-joint resistance counts the
+        continuous bars that have their ld (10.10.4 / 11.10.4), while Vs stays 0 (12.4.11.2 / 13.4.11.2).
+
+        15M at 800 mm: ld = 1.15 x 0.8 x 400 x 200 / (40 x sqrt(20)) = 411.4 mm <= 600 mm (k1 = 1.0, the
+        reference wall). 800 mm2 crossing the joint: Ch = 0.85 x 800 x 400 = 272.0 kN; S304-14 Vr = 0.6 x 0.7 x
+        272 = 114.24 kN; S304:24 Vr = 272.0 kN.
+        """
+        self.set_cases([case_row("C")])
+        self.set_input("selectbox", "Horizontal reinforcement type", "Bond beam bars")
+        self.set_input("selectbox", "Bond-beam bar size", "15M")
+        self.set_input("number_input", "Area Av at each level (mm2)", 200.0)
+        self.set_input("number_input", "Vertical spacing s (mm)", 800.0)
+        self.set_input("checkbox", "Horizontal reinforcement continuous along wall and at top", True)
+        self.set_input("selectbox", "Bond pattern", "Stack pattern")
+        self.set_input("checkbox", "Head-joint crossing reinforcement is supplied", True)
+        self.set_input("number_input", "Total developed area crossing assessed head joint (mm2)", 800.0)
+        anchorage = control(self.app, "selectbox", "Bond-beam bar end anchorage")
+        self.assertEqual(anchorage.value, "Straight bars, or not declared (no Vs credit)")
+        self.assertIn("straight bars are a valid choice there", anchorage.help)
+        traces = [t.set_index("variable") for t in tables(self.app, "variable", "value", "equation")]
+        for trace, expected in zip(traces, (0.6 * 0.7 * 272.0, 272.0)):
+            self.assertEqual(float(trace.loc["Vs", "value"]), 0.0)
+            self.assertAlmostEqual(float(trace.loc["Vr,vertical joint", "value"]), expected, places=2)
+        for statuses in self.statuses():
+            self.assertEqual(statuses["Stack-pattern head-joint reinforcement"], "PASS")
+
     def test_two_bars_per_bond_beam_need_their_clear_spacing(self):
         """F-074: where a straight ld is a credit condition, Av = 2 x 200 mm2 per level is credited only with
         the bars per beam and their clear spacing. G5 (ERV-1): in running bond the declared mechanical

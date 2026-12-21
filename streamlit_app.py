@@ -31,7 +31,7 @@ URM = "Unreinforced masonry"
 FULL_GROUT = "Fully grouted reinforced masonry"
 PARTIAL_GROUT = "Partially grouted reinforced masonry"
 BOND_BEAM_ANCHORAGE_OPTIONS = {
-    "Not declared (no Vs credit)": None,
+    "Straight bars, or not declared (no Vs credit)": None,
     "Standard hook (90 degrees or more) around the end vertical bar": "standard_hook",
     "Mechanical anchorage developing fy": "mechanical",
 }
@@ -370,7 +370,8 @@ def main() -> None:
             key="horizontal_reinforcement_type",
             help="Unreinforced walls: in running bond this steel is not relied upon and Clause 7 / 8 sets no limit for "
                  "it (S304-14 7.1.1 Note / S304:24 8.1.1 Note); in stack pattern it ties the head joints and must be "
-                 "continuous and developed at no more than 800 mm (bond beams) or 400 mm (wire) (7.10.4 / 8.10.4). "
+                 "continuous and developed on both sides of each head joint, at no more than 800 mm (bond beams) or "
+                 "400 mm (wire) (7.10.4 / 8.10.4). Reinforced stack-pattern walls: the same (10.10.4 / 11.10.4). "
                  "Bar fit and wire size follow 12.1.3-12.1.4 / 13.1.3-13.1.4.",
         )
         bond_beams = horizontal_type == "Bond beam bars"
@@ -386,15 +387,18 @@ def main() -> None:
             "Bond-beam bar end anchorage",
             list(BOND_BEAM_ANCHORAGE_OPTIONS),
             disabled=not bond_beams,
-            help="End anchorage of the bond-beam bars at both wall ends. Mechanical anchorage developing fy, or a "
+            help="End anchorage of the bond-beam bars at both wall ends, a condition of Vs. Mechanical anchorage developing fy, or a "
                  "standard hook of 90 degrees or more around the end vertical bar on 10M and 15M bars, needs no "
                  "development length (S304-14 12.4.11.2 / S304:24 13.4.11.2). A hook on a 20M or 25M bar: S304-14 "
                  "accepts it with the hook development length ldh of 12.4.5 (register I-17; textbook 7.4.2); S304:24 "
                  "does not (11.10.2.1 names Clause 13.4, and 13.4.11.2 a) is for 15M and smaller), so those bars get "
-                 "no Vs there. Stack-pattern head-joint steel also needs its straight ld. Blank / not declared = no "
-                 "credit: the bond-beam Vs is not credited (F-080).",
+                 "no Vs there; they still count in the seismic minimum steel with ldh (13.4.5). Straight bars, or "
+                 "nothing declared: no Vs (F-080). The vertical joint resistance of a stack-pattern wall (Ch; 7.10.4 / "
+                 "10.10.4, 8.10.4 / 11.10.4) does not need an end anchorage: continuous bars with their straight ld on "
+                 "both sides of the head joint count, so straight bars are a valid choice there.",
         )
-        # G5 review: S304-14 ldh factors (12.4.5.3 (b) / (c)) of a 20M / 25M hooked bond-beam bar.
+        # G5 review: ldh factors (12.4.5.3 (b) / (c), 13.4.5.3 b) / c)) of a 20M / 25M hooked bond-beam bar; in S304:24
+        # for the seismic minimum steel only (final review, F5).
         hook_ldh = (bond_beams and BOND_BEAM_ANCHORAGE_OPTIONS[anchorage_choice] == "standard_hook"
                     and horizontal_bar_size not in engine.HOOK_ANCHORED_BAR_SIZES)
         hook_factors = st.columns(2)
@@ -402,18 +406,20 @@ def main() -> None:
             "20M/25M hook: side cover >= 60 mm, extension cover >= 50 mm (ldh x 0.7)",
             value=False,
             disabled=not hook_ldh,
-            help="S304-14 12.4.5.3(b): ldh x 0.7 where the side cover normal to the plane of the hook is at least 60 mm "
-                 "and, for a 90-degree hook, the cover on the bar extension beyond the hook is at least 50 mm. Used "
-                 "only for the S304-14 ldh of a 20M or 25M bar hooked at the wall end.",
+            help="S304-14 12.4.5.3(b) / S304:24 13.4.5.3 b): ldh x 0.7 where the side cover normal to the plane of the "
+                 "hook is at least 60 mm and, for a 90-degree hook, the cover on the bar extension beyond the hook is at "
+                 "least 50 mm. Used only for a 20M or 25M bar hooked at the wall end in running bond: in S304-14 for Vs "
+                 "and the seismic minimum steel, in S304:24 for the seismic minimum steel only.",
         )
         hook_ties = hook_factors[1].checkbox(
             "20M/25M hook: enclosed by 3 ties at <= 3 db (ldh x 0.8)",
             value=False,
             disabled=not hook_ldh,
-            help="S304-14 12.4.5.3(c): ldh x 0.8 where the hook is enclosed by at least three ties spaced at no more "
-                 "than 3 db along a length at least equal to the inside diameter of the hook. Not where both the side "
-                 "cover and the top (bottom) cover over the hook are under 60 mm: 12.4.5.4 then requires those ties "
-                 "and the 0.8 factor does not apply.",
+            help="S304-14 12.4.5.3(c) / S304:24 13.4.5.3 c): ldh x 0.8 where the hook is enclosed by at least three ties "
+                 "spaced at no more than 3 db along a length at least equal to the inside diameter of the hook. Not "
+                 "where both the side cover and the top (bottom) cover over the hook are under 60 mm: 12.4.5.4 / "
+                 "13.4.5.4 then requires those ties and the 0.8 factor does not apply. The app does not check those "
+                 "covers.",
         )
         beam_layout = st.columns(2)
         bars_per_beam = beam_layout[0].number_input(
@@ -588,10 +594,11 @@ def main() -> None:
                 value=600.0, step=50.0,
                 help="What this length measures depends on the steel. Joint wire, stack-pattern head-joint steel and "
                      "bond-beam bars without a declared end anchorage: straight embedment on each side of the critical "
-                     "section (ld). S304-14 bond-beam bars of 20M or 25M hooked at the wall end: length from the "
-                     "critical section to the outside of the hook (ldh, 12.4.5). Running-bond bond-beam bars with "
-                     "mechanical anchorage or a 10M / 15M hook do not need it (12.4.11.2 / 13.4.11.2); their ld is "
-                     "then shown for information.")
+                     "section, or of the head joint (ld). Running-bond bond-beam bars of 20M or 25M hooked at the wall "
+                     "end: length from the critical section to the outside of the hook (ldh, 12.4.5 / 13.4.5; in "
+                     "S304:24 for the seismic minimum steel only). Running-bond bond-beam bars with mechanical "
+                     "anchorage or a 10M / 15M hook do not need it (12.4.11.2 / 13.4.11.2); their ld is then shown for "
+                     "information.")
             splice_present = st.checkbox("Vertical tension lap splice present", value=False)
             splice_class = st.selectbox("Splice class", ["B", "A"], disabled=not splice_present)
             class_a_confirmed = st.checkbox("Class A: As provided/required >= 2 and at most 50% spliced", value=False, disabled=not splice_present or splice_class != "A")

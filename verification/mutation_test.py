@@ -311,7 +311,7 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("AN-05", ENGINE, "ldh factor (b) 0.7 -> 0.8 (12.4.5.3(b))", "        factor *= 0.7\n", "        factor *= 0.8\n"),
     ("AN-06", ENGINE, "ldh floor 8 db -> 6 db (12.4.5.1)", "floor = max(8.0 * diameter, 150.0)", "floor = max(6.0 * diameter, 150.0)"),
     ("AN-07", ENGINE, "bond-beam Vs credited without a declared end anchorage (F-080)",
-     '        if wall.bond_beam_anchorage is None:\n            reasons.append("end anchorage not declared',
+     '        if not head_joint and wall.bond_beam_anchorage is None:\n            reasons.append("end anchorage not declared',
      '        if False:\n            reasons.append("end anchorage not declared'),
     # ---- Group 4: detailing -------------------------------------------------------------------------
     ("B6-01", ENGINE, "S304:24 dcs keeps cell/2 (3.2 dcs outside surface)",
@@ -474,6 +474,24 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "    # axial tensile strength is zero, S304-14 5.2.3 PDF p47 / S304:24 6.2.3 PDF p54), not an input error.\n",
      "    if wall.wall_type == \"Unreinforced masonry\" and wall.factored_axial < 0.0:\n"
      "        raise CalculationError(\"Unreinforced masonry is not credited with axial-tension resistance.\")\n"),
+    ("FR-02", ENGINE, "Ch of a stack-pattern wall needs the Vs end anchorage again (10.10.4 / 11.10.4; F2, F4)",
+     "if _horizontal_credit(wall, section, head_joint=True)[0] > 0.0 else 0.0)",
+     "if _horizontal_credit(wall, section)[0] > 0.0 else 0.0)"),
+    ("FR-03", ENGINE, "head-joint item uses the Vs credit again (F2, F4)",
+     "stack_area, stack_credit_basis = _horizontal_credit(wall, section, head_joint=True)",
+     "stack_area, stack_credit_basis = _horizontal_credit(wall, section)"),
+    ("FR-04", ENGINE, "stack pattern: end anchorage binds although Vs is not needed (12.4.11.2 / 13.4.11.2; F2)",
+     "                    need=vs_need,\n", "                    need=need,\n"),
+    ("FR-05", ENGINE, "stack pattern: end anchorage never binds, even where Vs is needed (F2)",
+     "vs_needed = None if bare is None else wall.factored_shear > bare + 1.0e-8",
+     "vs_needed = None if bare is None else False"),
+    ("FR-06", ENGINE, "S304:24 seismic minimum: hooked 20M / 25M bar back on the straight ld (13.4.5; F5)",
+     'return _bond_beam_hooked_large_bar(wall) and wall.bond_pattern != "Stack pattern"',
+     'return _bond_beam_hook_needs_ldh(wall)'),
+    ("FR-07", ENGINE, "head-joint steel credited without its ld on both sides of the joint (10.10.4 / 11.10.4)",
+     "        elif not _bond_beam_end_anchored(wall) and not (not_permitted and wall.bond_pattern != \"Stack pattern\"):\n",
+     "        elif not head_joint and not _bond_beam_end_anchored(wall) and not (\n"
+     "                not_permitted and wall.bond_pattern != \"Stack pattern\"):\n"),
     # ---- The audit's UI mutants (UI, RV, B5) re-aimed at PR #1's sidebar ----------------------------------
     ('UI-01', APP, 'flashing mu not passed (10.10.5 / 11.10.5 Notes)',
      'flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,',
