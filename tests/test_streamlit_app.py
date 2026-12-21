@@ -201,7 +201,7 @@ class StreamlitRegressionTests(unittest.TestCase):
     def test_page_shows_the_build_of_the_audit_port(self):
         """G14 (E2): the footer names the release build of the audit port; PR #1's build is gone."""
         captions = [c.value for c in self.app.caption]
-        self.assertIn("Build 2026-12-20.01", captions)
+        self.assertIn("Build 2026-12-21.01", captions)
         self.assertNotIn("Build 2026-11-02.01", captions)
 
     def test_default_row_carries_its_dead_load(self):
@@ -1318,6 +1318,9 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.set_input("selectbox", "Sliding plane", "Between masonry courses")
         self.set_cases([case_row("CASE-1", p=200.0, m=1000.0, v=200.0)])
         fraction = control(self.app, "number_input", "Uncracked effective-area fraction Auc/Ae")
+        # Final review (F3 / F12): the help states the rule used here, Ae without net tension (register I-41).
+        self.assertIn("reinforced: Ae while the effective section has no net tension, Mf <= (Pf/Ae) S (bars ignored), "
+                      "otherwise Ae within the neutral-axis depth c at Pf", fraction.help)
         self.assertIsNone(fraction.value)
         fraction.set_value(1.0)
         control(self.app, "button", "Save and review case inputs").click()
@@ -1498,6 +1501,12 @@ class StreamlitRegressionTests(unittest.TestCase):
             dowels = checks.set_index("Check").loc["Unreinforced-wall base dowels"]
             self.assertEqual(dowels["Status"], "INFO")
             self.assertIn("2 x 15M base dowels", dowels["Result"])
+        # Final review (F8): the dowels are reinforcement in the masonry (12.1.6 PDF p97 / 13.1.6 PDF p114), so the
+        # A371 review item is asked for and the sidebar tick clears it (before: no item, the tick did nothing).
+        a371 = "A371 reinforcement clearance and placement"
+        self.assertEqual([s[a371] for s in self.statuses()], ["BLOCKED", "BLOCKED"])
+        self.set_input("checkbox", "CSA A371 reinforcement clearance and placement confirmed", True)
+        self.assertEqual([s[a371] for s in self.statuses()], ["PASS", "PASS"])
 
     def test_unreinforced_running_bond_steel_is_information_only(self):
         """G4 (B2, ER-7, UI-2): S304-14 7.1.1 Note / S304:24 8.1.1 Note. Joint reinforcement at 800 mm in a

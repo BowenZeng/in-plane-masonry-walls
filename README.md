@@ -144,13 +144,13 @@ python -m py_compile in_plane_engine.py load_combinations.py batch_reporting.py 
 
 The 50-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures. A separate solver checks 1,152 material, geometry, loading, flexural, and shear combinations independently of the production helpers. The regression suite includes real Streamlit input transitions and chart checks. `verify_biaxial_independent.py` checks the biaxial library solver against an independent fiber-grid reference, closed-form uniaxial blocks, clause anchors and the refusal rules (about 3 minutes); a fast subset runs in the unit tests.
 
-`verification/compare_cleanroom.py` compares the engine with a clean-room calculator written from the two standards without the engine (`verification/cleanroom.py`), on about 3,100 walls in both editions; where the engine follows a different reading, the exception (X1-X8) names the clause and page. `tests/test_cleanroom_crosscheck.py` runs it with the unit tests (set `IPW_SKIP_CROSSCHECK=1` to skip it). `verification/mutation_test.py` applies 424 deliberate errors one at a time (misread clause values, dropped rules, mis-wired inputs in the engine, the load, report and biaxial modules and the two UI files) to a copy of the folder and reports any that the tests and verify scripts do not catch (about 1.5 hours on 16 cores; `--only` runs a subset, `--check` only checks the patterns).
+`verification/compare_cleanroom.py` compares the engine with a clean-room calculator written from the two standards without the engine (`verification/cleanroom.py`), on about 3,100 walls in both editions; where the engine follows a different reading, the exception (X1-X8) names the clause and page. `tests/test_cleanroom_crosscheck.py` runs it with the unit tests (set `IPW_SKIP_CROSSCHECK=1` to skip it). `verification/mutation_test.py` applies 429 deliberate errors one at a time (misread clause values, dropped rules, mis-wired inputs in the engine, the load, report and biaxial modules and the two UI files) to a copy of the folder and reports any that the tests and verify scripts do not catch (about 1.5 hours on 16 cores; `--only` runs a subset, `--check` only checks the patterns).
 
 The folder is also a Python package (`__init__.py` exports `WallInput`, `WallResult` and `calculate_wall`). Inside a package the calculation modules (`in_plane_engine`, `nbc_load_sets`, `load_combinations`, `batch_reporting`, `biaxial_section`, `acceptance_records`) import their siblings relatively (`tests/test_package_import.py`); `batch_ui.py` and `streamlit_app.py` use absolute imports and run only as scripts.
 
 The app checks the entered wall-section actions; it does not solve a building or derive member actions from support conditions. Enter concurrent factored actions, including applicable second-order effects. Generated actions assume linear superposition; copy them to direct mode when final combination-specific analysis is needed. OOP stability, connection force transfer, and detailed reinforcement layout remain explicit designer inputs. Sampled P-M CSV points describe plotted curves; the design check uses direct equilibrium. For the partial-grout lower option, the governing method is evaluated at each case's Pf; both discrete and smeared curves are identified on the chart.
 
-The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The page names the standards under the title, CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata), and the build at the foot (`2026-12-20.01`).
+The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The page names the standards under the title, CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata), and the build at the foot (`2026-12-21.01`).
 
 ## Errata applied (S304:24, June 2025)
 
@@ -161,7 +161,7 @@ The S304:24 side follows the current print of the standard, which has the June 2
 
 11.10.3.2 (p98), 13.4.3.2 (p116) and 13.4.5.2 (p117) also carry a change mark. The app uses 13.4.3.2 as the current print reads it, for the compression development of tied bars, and 13.4.5.2 for the hook development length of hooked 20M / 25M bond-beam bars in the seismic minimum horizontal steel; it does not use 11.10.3.2. S304-14 results and S304:24 reinforced-wall results did not change with the errata.
 
-S304:24 diagonal shear resistance Vr, first print and current print (190 mm walls, 15 MPa units, Type S mortar; Pf carries the case Pd):
+S304:24 diagonal shear resistance Vr, first print and current print (190 mm walls, 15 MPa units, Type S mortar; Pf carries the case Pd). The hollow and partially grouted rows have both face shells declared as 36.2 mm, in both columns:
 
 | Wall | First print | Current print |
 | --- | ---: | ---: |
@@ -171,7 +171,9 @@ S304:24 diagonal shear resistance Vr, first print and current print (190 mm wall
 | Default wall as semi-solid (80 % net) unreinforced, Pf 300 kN, Pd 205.5 kN | 51.9 kN (fails) | 124.8 kN (fails) |
 | Default wall as partially grouted reinforced (11.10.2.5 a)) | 134.4 kN | 134.4 kN |
 
-The hand arithmetic and more walls are in [the audit note](docs/audit-2026-12-03.md#errata-applied-s30424-june-2025). The app has no partially grouted unreinforced wall type. A hollow unreinforced wall takes gamma_g = Ae/Ag (0.381 above), and a semi-solid one takes 0.5.
+On the app defaults the S304:24 minimum face shell is not entered, and the app takes the 30 mm reference value (3.1, PDF p30, uses the minimum face shell of the unit) and keeps the result INCOMPLETE until it is entered. The current-print values of the three rows are then 49.4 kN (passes), 88.5 kN (fails) and 121.0 kN; the fully grouted and semi-solid rows do not change.
+
+The hand arithmetic and more walls are in [the audit note](docs/audit-2026-12-03.md#errata-applied-s30424-june-2025). The app has no partially grouted unreinforced wall type. A hollow unreinforced wall takes gamma_g = Ae/Ag (0.381 with 36.2 mm face shells, 0.316 with 30 mm), and a semi-solid one takes 0.5.
 
 ## Page references
 
@@ -186,7 +188,7 @@ A printed page number is written "printed pNN". The first April 2024 print of S3
 
 ## Audits and reviews
 
-This build, `2026-12-20.01`, is PR #1 (the 0.4.2 engine integration) with two sets of fixes, ported by hand in port groups G1 to G14:
+This build, `2026-12-21.01`, is PR #1 (the 0.4.2 engine integration) with two sets of fixes, ported by hand in port groups G1 to G14, and the fixes of a final review of the whole branch:
 
 - [Technical validation, 11 September 2026](docs/validation-2026-09-11.md): the September 2026 audit, build `2026-09-11.01`. It is a historical record; its errata deferral is marked superseded.
 - [Audit fixes, 3 December 2026](docs/audit-2026-12-03.md): what the December audit changed, with clauses, pages and before/after numbers. Its section "Ported onto PR #1" lists where this build follows another rule than the audit build (for example B4, Pd, anchorage, the table development length, Type N wire, the S304:24 dowel rule and the status words), with the final verification runs.

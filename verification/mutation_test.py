@@ -245,7 +245,7 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("E2-01", APP, "page names the S304:24 print without the June 2025 errata (edition naming)",
      "CSA S304:24 (April 2024, incl. June 2025 errata)", "CSA S304:24 (April 2024)"),
     ("E2-02", APP, "build id not bumped for the audit-port release (G14)",
-     'BUILD_MARKER = "2026-12-20.01"', 'BUILD_MARKER = "2026-11-02.01"'),
+     'BUILD_MARKER = "2026-12-21.01"', 'BUILD_MARKER = "2026-11-02.01"'),
     # ---- Group 3: reinforced shear and sliding --------------------------------------------------------
     ("B1-01", ENGINE, "steel required only above Vr without steel + 50 kN",
      "else wall.factored_shear > bare + 1.0e-8)", "else wall.factored_shear > bare + 50.0)"),
@@ -497,6 +497,19 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("FR-09", ENGINE, "S304-14 cut-off: d to the extreme bar, not the tension centroid (2.3, 12.4.8.5(b))",
      "        cutoff_depth, tension_count = _tension_centroid_depth(wall, section)\n",
      "        cutoff_depth, tension_count = depth, _tension_centroid_depth(wall, section)[1]\n"),
+    ("FR-10", ENGINE, "A371 item not asked for the base dowels of an unreinforced wall (12.1.6 / 13.1.6; F8)",
+     "    if section.bar_positions or wall.horizontal_reinforcement_area > 0.0 or wall.urm_dowel_count > 0:\n",
+     "    if section.bar_positions or wall.horizontal_reinforcement_area > 0.0:\n"),
+    ("FR-11", ENGINE, "seismic tie text cites the S304:24 tie clause in S304-14 (12.2.1 / 13.2.1; F7)",
+     "({_edition_clause(wall, '12.2.1', '13.2.1')}). In the plastic ", "(13.2.1). In the plastic "),
+    ("FR-12", ENGINE, "register I-22: a seismic limit that is not met reads FAIL, not BLOCKED (F9)",
+     "spacing and URM limit BLOCKED when not met;", "spacing and URM limit FAIL when not met;"),
+    ("FR-13", BATCH_UI, "N_lat help: the uplift of the other loads left out of the Pd rule (register I-1; F3)",
+     "min(0, N_lat - N_cb) + N_cb + N_up; blank leaves", "min(0, N_lat - N_cb) + N_cb; blank leaves"),
+    ("FR-14", BATCH_UI, "Auc/Ae help: reinforced walls without the no-net-tension branch (register I-41; F3, F12)",
+     '"otherwise 3(lw/2 - e) x effective thickness with e = Mf/Pf; reinforced: Ae while the "\n'
+     '                     "effective section has no net tension, Mf <= (Pf/Ae) S (bars ignored), otherwise Ae within the "\n',
+     '"otherwise 3(lw/2 - e) x effective thickness with e = Mf/Pf; reinforced: Ae within the "\n'),
     # ---- The audit's UI mutants (UI, RV, B5) re-aimed at PR #1's sidebar ----------------------------------
     ('UI-01', APP, 'flashing mu not passed (10.10.5 / 11.10.5 Notes)',
      'flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,',

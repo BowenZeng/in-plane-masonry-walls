@@ -177,7 +177,8 @@ def _action_columns() -> dict:
             "(its default), sliding and the Pd-dependent shear are INCOMPLETE.", format="%.3f"),
         lc.NLAT_COLUMN: st.column_config.NumberColumn(
             lc.NLAT_COLUMN, help="Signed factored W/E axial load of this case (compression +, uplift -). Required for "
-            "Pd = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb; blank leaves sliding and the Pd-dependent shear INCOMPLETE.",
+            "Pd = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb + N_up; blank leaves sliding and the Pd-dependent shear "
+            "INCOMPLETE.",
             format="%.3f"),
         lc.NCB_COLUMN: st.column_config.NumberColumn(
             lc.NCB_COLUMN, help="Part of the lateral axial load that is coupling-beam axial load; only this part may add "
@@ -632,10 +633,11 @@ def _supplement_editor(wall: engine.WallInput, case: lc.LoadCase, storage_key: s
                 value=previous.uncracked_area_fraction, step=0.05, placeholder="Computed",
                 help="Sliding between courses (S304-14 7.10.5.1; S304:24 8.10.5, Auc in 3.2). Blank: Auc is computed "
                      "from this case's Pf and Mf (unreinforced: Ae when uncracked by linear elastic analysis, "
-                     "otherwise 3(lw/2 - e) x effective thickness with e = Mf/Pf; reinforced: Ae within the "
-                     "neutral-axis depth c at Pf). The computed value covers the in-plane loads only; enter a "
-                     "reduced value where out-of-plane loads crack the wall. A value above the computed one is "
-                     "used only when confirmed below.")
+                     "otherwise 3(lw/2 - e) x effective thickness with e = Mf/Pf; reinforced: Ae while the "
+                     "effective section has no net tension, Mf <= (Pf/Ae) S (bars ignored), otherwise Ae within the "
+                     "neutral-axis depth c at Pf; register I-41). The computed value covers the in-plane loads only; "
+                     "enter a reduced value where out-of-plane loads crack the wall. A value above the computed one "
+                     "is used only when confirmed below.")
             confirmed = st.checkbox(
                 "Entered Auc/Ae above the computed value is confirmed by analysis", value=previous.uncracked_area_confirmed,
                 help="Your own analysis of in-plane and out-of-plane cracking for this case supports the entered "

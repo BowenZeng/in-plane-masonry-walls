@@ -18,7 +18,7 @@ BAR_AREAS = engine.BAR_AREAS
 WallInput = engine.WallInput
 
 # G14 (E2): release build of the 2026-12 audit port on PR #1 (branch audit-on-0.4.2).
-BUILD_MARKER = "2026-12-20.01"
+BUILD_MARKER = "2026-12-21.01"
 # G10 (E2): the S304:24 side follows the current print of the standard, the April 2024 edition with the
 # June 2025 errata built in (8.10.2.3 vm with sqrt(f'm), PDF p63; 11.10.2.5 a) reference, PDF p96).
 STANDARDS_CAPTION = "Standards: CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata)."
@@ -661,9 +661,10 @@ def main() -> None:
                      "bar and grouted solid. Review item; unchecked = not confirmed.")
             a371_confirmed = st.checkbox(
                 "CSA A371 reinforcement clearance and placement confirmed", value=False,
-                help="CSA A371 is not supplied, so its clearance and placement limits are not computed; the S304 "
-                     "bar-fit checks do not establish A371 compliance (register I-21). Review item; unchecked = not "
-                     "confirmed.")
+                help="S304-14 12.1.6 / S304:24 13.1.6: reinforcement is detailed, fabricated and installed to CSA "
+                     "A371. A371 is not supplied, so its clearance and placement limits are not computed; the S304 "
+                     "bar-fit checks do not establish A371 compliance (register I-21). Review item for a wall with "
+                     "vertical bars, horizontal steel or base dowels; unchecked = not confirmed.")
 
         with st.expander("Wall connections"):
             base_connection = st.checkbox("Wall-to-foundation force transfer confirmed", value=False)

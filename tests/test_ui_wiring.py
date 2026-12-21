@@ -292,6 +292,19 @@ class PmChartStatusTests(unittest.TestCase):
 
 
 @unittest.skipIf(SKIP_UI, SKIP_REASON)
+class DirectRowHelpTests(unittest.TestCase):
+    """Final review F3: the N_lat column help gives the engine's Pd rule, N_up included (register I-1)."""
+
+    def test_n_lat_help_states_the_whole_pd_rule(self):
+        text = batch_ui._action_columns()[lc.NLAT_COLUMN]["help"]
+        rule = "Pd = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb + N_up"
+        self.assertIn(rule + ";", text)
+        self.assertIn(rule, batch_ui._PD_RULE)
+        # Row D_cnt 200, N_lat -50, N_up -40 kN: 0.9 x 200 + (-50) + 0 + (-40) = 90 kN (130 kN without N_up).
+        self.assertAlmostEqual(lc.case_pd(200.0, -50.0, 0.0, other_uplift=-40.0).value, 90.0, places=9)
+
+
+@unittest.skipIf(SKIP_UI, SKIP_REASON)
 class BatchWorkflowTests(unittest.TestCase):
     """T-6 / M-6 through the running app (sidebar D_cnt 150 kN, as in test_streamlit_app)."""
 

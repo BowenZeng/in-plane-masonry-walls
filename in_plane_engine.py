@@ -73,6 +73,9 @@ WALL_ROLES = ("loadbearing_shear_wall", "non_loadbearing_shear_wall", "infill_sh
 #   accordance with Clause 13.4 (17.7.5 / 17.8.5.4 / 17.9.5.4 add hooks for SFRS
 #   walls of those classes, which this engine does not design), so 13.4.11.2
 #   governs and the hooked bar is not anchored (Vs = 0).
+# These are rules for Vs. The seismic minimum horizontal steel counts a hooked
+# 20M / 25M bar with ldh in both editions (register I-22), and the head-joint
+# force Ch of a stack-pattern wall needs no end anchorage (register I-17).
 # Running-bond bars so anchored need no straight ld (it is information there);
 # stack-pattern head-joint steel and unreinforced walls keep ld.
 BOND_BEAM_ANCHORAGES = ("standard_hook", "mechanical")
@@ -242,7 +245,7 @@ INTERPRETATIONS = {
                       "partially grouted, hollow or ungrouted semi-solid elements blocked (7.1.2 / 8.1.2); h is the "
                       "unsupported height; a fully grouted or full solid element is checked as a solid wall element "
                       "(10.15.4.3 / 11.15.4.3; G9, A2: audit tests ported, PR #1's check kept)", "C",
-                      "ip.column_dimension_limits FAIL", "F-089, R08, A2"),
+                      "ip.column_dimension_limits BLOCKED", "F-089, R08, A2"),
     "I-20": _register("Vertical bars terminated within the wall height",
                       "G7 (A5, ER-9; reverses PR #1's UNSUPPORTED result): the 10.15.1.1 / 11.15.1.1 minimum "
                       "continuous over the height (loadbearing) or between lateral supports (non-loadbearing), "
@@ -267,9 +270,12 @@ INTERPRETATIONS = {
                       "F-033, R04, A5, OP8, ER-9, G7 review, F6, F10"),
     "I-21": _register("A371 clearance limits (not supplied)",
                       "none; G9 (ER-13, UI M-3): the designer confirms the A371 clearance and placement "
-                      "requirements (a371_confirmed); the engine checks only the S304 bar-fit rules", "declaration",
+                      "requirements (a371_confirmed); the engine checks only the S304 bar-fit rules; asked for "
+                      "every wall with reinforcement in the masonry (S304-14 12.1.6, PDF p97; S304:24 13.1.6, PDF "
+                      "p114): vertical bars, horizontal steel or the base dowels of an unreinforced wall (final "
+                      "review, F8: the dowels were left out)", "declaration",
                       "ip.a371_clearance_and_placement BLOCKED until confirmed (review); no numeric check",
-                      "F-099, ER-13, UI M-3"),
+                      "F-099, ER-13, UI M-3, F8"),
     "I-22": _register("Seismic provisions (Clause 16 / 17) and NBC 4.1.8 applicability",
                       "G9 (A1, R1, R2, OP7, ER-1, ER-8, L-3, M-1, UI M-2; reverses PR #1's SFRS / earthquake-factor "
                       "gate in part): the site hazard is entered for every wall (S304-14 IEFaSa(0.2), S304:24 "
@@ -289,7 +295,7 @@ INTERPRETATIONS = {
                       "case's earthquake factor no longer drives a check; the 4.1.8.1 exemption (API only, "
                       "verified eligibility) replaces the Clause 16 / 17 items", "G + C",
                       "ip.seismic_basis_declared INCOMPLETE until the hazard is entered; seismic minimum steel, "
-                      "spacing and URM limit FAIL when not met; ip.seismic_provisions_not_evaluated UNSUPPORTED for "
+                      "spacing and URM limit BLOCKED when not met; ip.seismic_provisions_not_evaluated UNSUPPORTED for "
                       "a reinforced SFRS wall other than conventional construction (INCOMPLETE while the SFRS "
                       "declaration is missing)",
                       "F-007, F-048, F-049, F-014, A1, R1, R2, ER-1, ER-8, L-3, M-1, G9 review, F5"),
@@ -586,9 +592,10 @@ class WallInput:
     # What it measures depends on the steel (G5 review): straight embedment
     # beyond the critical section (ld) for joint wire, stack-pattern head-joint
     # steel and unanchored bond-beam bars; the length from the critical section
-    # to the outside of the hook (ldh) for an S304-14 20M / 25M hooked bond-beam
-    # bar. Not used for running-bond bars with mechanical anchorage or a
-    # 10M / 15M hook (12.4.11.2 / 13.4.11.2).
+    # to the outside of the hook (ldh) for a 20M / 25M hooked bond-beam bar in
+    # running bond (S304-14: Vs and the seismic minimum; S304:24: the seismic
+    # minimum only). Not used for running-bond bars with mechanical anchorage or
+    # a 10M / 15M hook (12.4.11.2 / 13.4.11.2).
     available_horizontal_development: float = 600.0
     splice_present: bool = False
     splice_class: str = "B"
@@ -3688,7 +3695,8 @@ def _seismic_checks(wall: WallInput, section: SectionProperties) -> list[Check]:
             longitudinal = BAR_PROPERTIES[wall.bar_size][1]
             hinge_limit = min(6.0 * longitudinal, 24.0 * wall.tie_diameter, 0.5 * wall.thickness)
             add(False, "Seismic compression-steel ties",
-                (f"Compression steel is credited with ties at {wall.tie_spacing:g} mm (12.2.1 / 13.2.1). In the plastic "
+                (f"Compression steel is credited with ties at {wall.tie_spacing:g} mm "
+                 f"({_edition_clause(wall, '12.2.1', '13.2.1')}). In the plastic "
                  f"hinge region of an Rd 2.0 or 3.0 wall, {number}.6.5 requires the {number}.11 buckling-prevention "
                  f"ties (hoops or seismic cross ties) at s <= min(6 db, 24 dt, 0.5 t) = {hinge_limit:.1f} mm with the "
                  f"{number}.11.6 Ash; confirm that the section is outside the hinge region, or that such ties are "
@@ -5101,8 +5109,9 @@ def _checks(
             check_id="ip.partial_grout_unit_geometry",
             kind="review",
         )
-    if section.bar_positions or wall.horizontal_reinforcement_area > 0.0:
-        # G9 (ER-13, UI M-3): the designer's confirmation clears the item.
+    if section.bar_positions or wall.horizontal_reinforcement_area > 0.0 or wall.urm_dowel_count > 0:
+        # G9 (ER-13, UI M-3): the designer's confirmation clears the item. Final review (F8): the base dowels of
+        # an unreinforced wall are reinforcement in the masonry too (12.1.6 PDF p97 / 13.1.6 PDF p114).
         add(wall.a371_confirmed, "A371 reinforcement clearance and placement",
             ("A371 clearance and placement requirements confirmed by the designer (a371_confirmed); the engine "
              "checks only the S304 bar-fit rules (register I-21)." if wall.a371_confirmed else

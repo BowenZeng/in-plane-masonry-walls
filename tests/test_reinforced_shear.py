@@ -19,7 +19,10 @@ Ported from audit commit 25d2474:tests/test_reinforced_shear.py. WallInput comes
   (10.10.2.1, p80); otherwise dv = max(0.9 d, 0.72 lw) of 2.3 (p30). PR #1 keeps its declaration
   (flexural_reinforcement_distributed, register I-8); the trace clause stays the diagonal-shear clause;
 - anchorage (ERV-1, G5 review): replaces the audit's ShearSteelAnchorageMeans; 12.4.11.2 / 13.4.11.2 anchor
-  10M / 15M hooks; S304-14 accepts larger hooks with ldh (register I-17); S304:24 does not (11.10.2.1).
+  10M / 15M hooks; S304-14 accepts larger hooks with ldh (register I-17); S304:24 does not (11.10.2.1). Rules
+  for Vs only: the head-joint force Ch of a stack-pattern wall needs no end anchorage (final review, F2 / F4;
+  StackPatternHeadJointSteel), and the seismic minimum counts hooked 20M / 25M bars with ldh in both editions
+  (F5; tests/test_scope_gates.py).
 The seismic B1 test (16.4.5 minimum with steel not required for shear) was ported in group G9, which adds
 the seismic minimum horizontal steel to PR #1 (HorizontalSteelRequiredForShear).
 """

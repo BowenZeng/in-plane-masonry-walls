@@ -261,6 +261,30 @@ class UnreinforcedShearTests(unittest.TestCase):
     """8.10.2.1 to 8.10.2.3 (new PDF p63, printed p57). 8.10.2.3 carries the June 2025 errata:
     vm = 0.16 (2 - Mf/(Vf dv)) sqrt(f'm), Mf/(Vf dv) not less than 0.25 nor more than 1."""
 
+    def test_errata_walls_on_the_app_default_face_shell(self) -> None:
+        # Final review F11: the README and the audit note give the hollow and partially grouted values for face
+        # shells declared as 36.2 mm (59.591 / 106.843 / 134.424 kN). With the S304:24 minimum face shell not
+        # entered, as on the app defaults, the engine takes 30 mm for 190 mm units (3.1 "Mortar bedded area",
+        # PDF p30), and gamma_g = Ae/Ag <= 0.5 (8.10.2.1 PDF p63; 11.10.2.2 PDF p95) changes:
+        # hollow: gamma_g = 2 x 30 / 190 = 0.3157895, vm = 0.16 x (2 - 1) x sqrt(12) = 0.5542563 MPa;
+        #   Example 7.11 pier 2: 0.6 x (0.5542563 x 190 x 2400 + 0.25 x 31 600) x 0.3157895 = 49 384.8 N;
+        #   5000 x 5000, Pd 184.319 kN: 0.6 x (0.5542563 x 190 x 4000 + 0.25 x 184 319) x 0.3157895 = 88 543.8 N;
+        # partially grouted reinforced, 5 grouted cells of 200 mm: Ae = 190 000 + 4000 x 2 x 30 = 430 000 mm2,
+        #   gamma_g = 430 000 / 950 000 = 0.4526316, f'm = (190 000 x 9 + 240 000 x 12) / 430 000 = 10.674419 MPa,
+        #   Pd 192.992 kN: beta = 0.16 + 0.25 x 192 992 / (3.267173 x 190 x 4000) = 0.1794312 (11.10.2.6.1, p96),
+        #   Vm = 0.6 x 0.1794312 x 3.267173 x 190 x 4000 x 0.4526316 = 120 997.5 N.
+        default = dict(minimum_face_shell_thickness=None)
+        five = dict(length=5000.0, height=5000.0, factored_axial=200.0, factored_moment=1000.0, factored_shear=200.0)
+        for label, values, gamma_g, expected in (
+                ("pier 2", dict(URM_HOLLOW, **default), 0.3157895, 49.385),
+                ("hollow 5000", dict(URM_HOLLOW, **default, **five) | {"dead_load_compression": 184.319}, 0.3157895, 88.544),
+                ("partially grouted", dict(wall_type="Partially grouted reinforced masonry", bar_count=5,
+                                           dead_load_compression=192.992, **default, **five), 0.4526316, 120.998)):
+            with self.subTest(wall=label):
+                result = calculate_wall(wall(**values))
+                self.assertAlmostEqual(result.section.gamma_g, gamma_g, places=7)
+                self.assertAlmostEqual(result.shear.resistance, expected, places=3)
+
     def test_unreinforced_shear_with_root_fm(self) -> None:
         # Textbook Example 7.11 pier 2 geometry and loads, worked to S304:24.
         # 3.2 dv: dv = 0.8 x 3000 = 2400 mm; Mf/(Vf dv) = 58.4 / (19.5 x 2.4) = 1.248 -> 1.0.

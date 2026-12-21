@@ -284,9 +284,9 @@ for row in batch.governing:
 Direct callers construct `LoadCase` objects. Optional `CaseSupplement` values are
 keyed by case ID and reviewed with `review_supplement(wall, case, supplement)`;
 `LinkedOOP` values are keyed by edition. The batch API replaces case-dependent
-fields on the shared WallInput: P/M/V, the case Pd and its basis, the earthquake
-flag, uncracked fraction and its confirmation, joint demand, and OOP fields belong to the
-case/supplement. `calculate_wall(WallInput)`
+fields on the shared WallInput: P/M/V, the case Pd and its basis, uncracked fraction
+and its confirmation, joint demand, and OOP fields belong to the case/supplement. The
+earthquake flag is a label of the `LoadCase` only. `calculate_wall(WallInput)`
 remains available with unchanged numerical behavior. Added engine metadata
 identifies check categories and selected/alternate curve methods.
 

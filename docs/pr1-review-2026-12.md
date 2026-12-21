@@ -2,7 +2,7 @@
 
 PR #1 (`70f53d4`, the 0.4.2 engine integration) was reviewed in December 2026 in five topics: loads, engine rules, UI and tests, the biaxial module, and a numeric comparison with the previous release. Each topic had a finder and a verifier. The verifier confirmed every finding and added the ones the finder missed (ids M-n, ERV-n, BXV-n, ND-Mn). Two topics both use M-1 to M-3, so this note writes them "loads M-n" and "UI M-n".
 
-All 70 findings are fixed on branch `audit-on-0.4.2`, in the same port groups as the [December audit](audit-2026-12-03.md) (G1 to G14), except BX-4: there the review asked for a decision, and the linear sum was kept as a permitted method. Release build: `2026-12-20.01`. Commit hashes are on that branch. Nothing is pushed, and PR #1 itself is unchanged.
+All 70 findings are fixed on branch `audit-on-0.4.2`, in the same port groups as the [December audit](audit-2026-12-03.md) (G1 to G14), except BX-4: there the review asked for a decision, and the linear sum was kept as a permitted method. These fixes were finished in build `2026-12-20.01`; the final review of the whole branch (21 December 2026) led to the release build `2026-12-21.01`. Commit hashes are on that branch. Nothing is pushed, and PR #1 itself is unchanged.
 
 Severity is the verifier's. Roughly: high is a number on the unsafe side, or a wall shown as passing that should fail; medium is a false block of an allowed wall, or a number on the safe side; low is a label, a text or a test gap. Page numbers are PDF pages of the supplied files (see the README).
 

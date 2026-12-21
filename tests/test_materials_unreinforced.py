@@ -541,7 +541,7 @@ class UnreinforcedBaseDowels(unittest.TestCase):
     Vr = phi_m mu C (2014) or mu C (2024), C = Pd + the factored yield force of the
     vertical dowels detailed to develop yield on both sides (symbols, S304-14 2.3
     p29 / S304:24 3.2 p34). ld from 12.4.2.3 (p99) / 13.4.2.3 (p115), not less
-    than 300 mm; 12.1.3 / 13.1.3 (p97 / p107) bar fit; both apply to any
+    than 300 mm; 12.1.3 / 13.1.3 (p97 / p113) bar fit; both apply to any
     reinforcement in masonry (12.1.6). PR #1 port: urm_dowel_count is a new input,
     the dowel size and fy are the vertical-bar inputs, the result is the INFO check
     ip.unreinforced_base_dowels, and S304:24 credits a short dowel in proportion
@@ -641,6 +641,23 @@ class UnreinforcedBaseDowels(unittest.TestCase):
         self.assertEqual(plain.moment_resistance, doweled.moment_resistance)
         self.assertEqual(plain.axial_cap, doweled.axial_cap)
         self.assertEqual(doweled.section.bar_positions, ())
+
+    def test_dowels_raise_the_a371_review(self):
+        # Final review (F8). S304-14 12.1.6 (PDF p97) / S304:24 13.1.6 (PDF p114): "Reinforcement used in masonry
+        # construction shall be detailed, fabricated, and installed in accordance with CSA A371". Base dowels are
+        # such reinforcement, and their S304 bar fit does not show A371 compliance (register I-21), so the review
+        # item is asked for until the designer confirms it. Before: no item. No resistance depends on it: 2-15M,
+        # C = 40 + 0.85 x 400 x 400 / 1000 = 176.0 kN, Vr = 0.6 x 176.0 = 105.6 kN (S304-14), 176.0 kN (S304:24).
+        for edition, slide in (("S304-14", 105.6), ("S304:24", 176.0)):
+            with self.subTest(edition=edition):
+                plain = calculate_wall(self.base(edition=edition))
+                self.assertFalse([c for c in plain.checks if c.check_id == "ip.a371_clearance_and_placement"])
+                for confirmed, expected in ((False, "BLOCKED"), (True, "PASS")):
+                    dowels = calculate_wall(self.base(edition=edition, urm_dowel_count=2, bar_size="15M",
+                                                      a371_confirmed=confirmed))
+                    self.assertEqual(status(dowels, "ip.a371_clearance_and_placement"), expected)
+                    self.assertEqual(check(dowels, "A371 reinforcement clearance and placement").kind, "review")
+                    self.assertAlmostEqual(dowels.sliding.resistance, slide, places=9)
 
     def test_dowel_count_is_validated(self):
         for value in (-1, 1.5, True):

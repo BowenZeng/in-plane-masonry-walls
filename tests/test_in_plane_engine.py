@@ -318,7 +318,7 @@ class InPlaneEngineTests(unittest.TestCase):
                 bond_beam_bar_clear_spacing=40.0,
             )
         )
-        # F-080: bond-beam bars are credited only with a declared end anchorage
+        # F-080: bond-beam bars are credited in Vs only with a declared end anchorage
         # (mechanical anchorage, or a standard hook of 90 degrees or more on
         # these 10M bars: S304-14 12.4.11.2 / S304:24 13.4.11.2; G5 review).
         self.assertIsNone(unanchored.wall.bond_beam_anchorage)

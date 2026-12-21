@@ -12,6 +12,8 @@ S304-14 10.2.8 (PDF p74) has no Note. S304:24 11.2.8 (PDF p88) has the strut-and
 Page numbers are PDF pages of the supplied files (README, "Page references").
 
 Only texts change in G14. No resistance value changes, so these tests pin texts, not numbers.
+The final review of the branch (2026-12-21) adds the tie clause of each edition (F7) and the status words of
+the register entries I-19 and I-22 (F9).
 """
 
 import pathlib
@@ -22,7 +24,7 @@ from dataclasses import replace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from audit_fixture import WallInput, calculate_wall, check, trace  # noqa: E402
+from audit_fixture import WallInput, calculate_wall, check, check_by_id, status, trace  # noqa: E402
 from in_plane_engine import INTERPRETATIONS  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -122,6 +124,24 @@ class DeepSectionNoteFollowsTheEdition(unittest.TestCase):
                 self.assertEqual("11.2.8 Note" in text, note)
 
 
+class SeismicTieTextFollowsTheEdition(unittest.TestCase):
+    """Final review F7: the size and spacing of the lateral ties are S304-14 12.2.1 (PDF p97) / S304:24 13.2.1
+    (PDF p114). S304:24 12.2.1 is a beam clause and S304-14 13.2.1 is in the prestressed chapter, so the text
+    names the clause of its own edition only. Hinge-region ties: 16.6.5 (PDF p118) / 17.6.5 (PDF p137)."""
+
+    def test_tie_clause_of_the_edition(self):
+        for edition, own, other, hinge in (("S304-14", "12.2.1", "13.2.1", "16.6.5"),
+                                           ("S304:24", "13.2.1", "12.2.1", "17.6.5")):
+            with self.subTest(edition=edition):
+                result = calculate_wall(WallInput(edition=edition, sfrs_wall=True, compression_reinforcement_tied=True,
+                                                  tie_arrangement_confirmed=True, tie_diameter=6.0, tie_spacing=150.0))
+                item = check_by_id(result, "ip.seismic_compression_steel_ties")
+                self.assertIn(f"ties at 150 mm ({own}). In the plastic hinge region", item.detail)
+                self.assertNotIn(other, item.detail)
+                self.assertIn(hinge, item.detail)
+                self.assertIn(hinge, item.clause)
+
+
 class RegisterEntries(unittest.TestCase):
     """Register I-4 (ER-12), I-7 (map B4: the port keeps PR #1's e_t reading) and I-41 (the computed Auc of G8)."""
 
@@ -147,6 +167,26 @@ class RegisterEntries(unittest.TestCase):
         result = calculate_wall(WallInput(edition="S304-14", wall_type="Unreinforced masonry",
                                           sliding_plane="Between masonry courses"))
         self.assertIn("register I-41", trace(result, "Auc").equation)
+
+    def test_register_status_words_are_the_reported_ones(self):
+        # Final review F9. A code limit that is not met reads BLOCKED (batch_reporting.check_status: FAIL is for
+        # category "resistance" only), so the register says BLOCKED. Walls: 400 x 3000 mm semi-solid
+        # unreinforced (h = 3000 > 5 (190 + 10), lw = 400 < 3 (190 + 10): 7.1.2 PDF p49 / 8.1.2 PDF p56);
+        # unreinforced, and 5-15M with no horizontal steel, at IEFaSa(0.2) = 0.5 / SC3 (4.5.1 PDF p39, 16.4.5.1
+        # PDF p117 / 5.5.1 PDF p45, 17.4.5.1 PDF p135).
+        for edition in ("S304-14", "S304:24"):
+            urm = WallInput(edition=edition, wall_type="Unreinforced masonry", ie_fa_sa02=0.5, seismic_category="SC3")
+            column = replace(urm, length=400.0, unreinforced_condition="Semi-solid units (full mortar bedding)",
+                             unit_solid_fraction=0.8, factored_axial=50.0, factored_moment=5.0, factored_shear=5.0)
+            bars = WallInput(edition=edition, ie_fa_sa02=0.5, seismic_category="SC3")
+            for wall, check_id in ((column, "ip.column_dimension_limits"), (urm, "ip.seismic_urm_limit"),
+                                   (bars, "ip.seismic_minimum_horizontal_steel"), (bars, "ip.seismic_total_steel")):
+                with self.subTest(edition=edition, item=check_id):
+                    self.assertEqual(status(calculate_wall(wall), check_id), "BLOCKED")
+        self.assertEqual(INTERPRETATIONS["I-19"]["blocking"], "ip.column_dimension_limits BLOCKED")
+        self.assertIn("seismic minimum steel, spacing and URM limit BLOCKED when not met",
+                      INTERPRETATIONS["I-22"]["blocking"])
+        self.assertEqual([key for key, entry in INTERPRETATIONS.items() if "FAIL" in entry["blocking"]], [])
 
     def test_every_register_id_cited_in_the_engine_exists(self):
         text = (REPO / "in_plane_engine.py").read_text(encoding="utf-8")
