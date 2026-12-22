@@ -245,7 +245,7 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("E2-01", APP, "page names the S304:24 print without the June 2025 errata (edition naming)",
      "CSA S304:24 (April 2024, incl. June 2025 errata)", "CSA S304:24 (April 2024)"),
     ("E2-02", APP, "build id not bumped for the audit-port release (G14)",
-     'BUILD_MARKER = "2026-12-22.03"', 'BUILD_MARKER = "2026-11-02.01"'),
+     'BUILD_MARKER = "2026-12-22.04"', 'BUILD_MARKER = "2026-11-02.01"'),
     # ---- Group 3: reinforced shear and sliding --------------------------------------------------------
     ("B1-01", ENGINE, "steel required only above Vr without steel + 50 kN",
      "else wall.factored_shear > bare + 1.0e-8)", "else wall.factored_shear > bare + 50.0)"),
@@ -595,6 +595,13 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      '"Storage occupancy (larger companion L)"'),
     ("FR-47", BATCH_UI, "message without a declared occupancy names storage only (F26)",
      ' and, under NBC 2015, for an equipment area or service room.")', '.")'),
+    # Release checks (F27, F28): size of the P-M points file; order of the reloads on a server updated while it runs.
+    ("FR-48", REPORTS, "P-M points CSV: the full case context on every curve point again (F27)",
+     "header = {key: case[key] for key in CURVE_KEYS}", "header = case"),
+    ("FR-49", APP, "load_combinations imported before the engine is reloaded (F28)",
+     "import in_plane_engine as engine\n\nimportlib.invalidate_caches()",
+     "import in_plane_engine as engine\nimport load_combinations\n\nimportlib.invalidate_caches()"),
+    ("FR-50", APP, "load-set module not reloaded (F28)", "nbc_load_sets = importlib.reload(nbc_load_sets)\n", ""),
     # ---- The audit's UI mutants (UI, RV, B5) re-aimed at PR #1's sidebar ----------------------------------
     ('UI-01', APP, 'flashing mu not passed (10.10.5 / 11.10.5 Notes)',
      'flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,',

@@ -240,13 +240,19 @@ def trace_rows(batch: BatchResult) -> list[dict[str, object]]:
     return rows
 
 
+# F27: a curve has about 1,000 points. The full case context on each of them made the file 234 MB for 43 cases,
+# built on every page run. These columns find the case in the all-case results.
+CURVE_KEYS = ("Case ID", "Edition", "Input fingerprint")
+
+
 def curve_rows(batch: BatchResult) -> list[dict[str, object]]:
     rows = []
     for member in batch.results:
         result = member.result
         if result is None:
             continue
-        header = context(member)
+        case = context(member)
+        header = {key: case[key] for key in CURVE_KEYS}
         for label, curve in ((result.curve_method, result.curve),
                              (result.alternate_curve_method, result.alternate_curve)):
             if curve is None:

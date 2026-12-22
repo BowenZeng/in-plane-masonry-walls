@@ -221,7 +221,7 @@ class StreamlitRegressionTests(unittest.TestCase):
     def test_page_shows_the_build_of_the_audit_port(self):
         """G14 (E2): the footer names the release build of the audit port; PR #1's build is gone."""
         captions = [c.value for c in self.app.caption]
-        self.assertIn("Build 2026-12-22.03", captions)
+        self.assertIn("Build 2026-12-22.04", captions)
         self.assertNotIn("Build 2026-11-02.01", captions)
 
     def test_default_row_carries_its_dead_load(self):

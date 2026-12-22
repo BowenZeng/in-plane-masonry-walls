@@ -211,7 +211,7 @@ class ReadmeAndAuditNote(unittest.TestCase):
 
     def test_docs_name_the_page_build(self):
         marker = build_marker()
-        self.assertEqual(marker, "2026-12-22.03")
+        self.assertEqual(marker, "2026-12-22.04")
         for name in ("README.md", "docs/audit-2026-12-03.md", "docs/pr1-review-2026-12.md"):
             with self.subTest(doc=name):
                 self.assertIn(f"`{marker}`", read(name))

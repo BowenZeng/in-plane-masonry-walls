@@ -295,6 +295,20 @@ class CurveRowsT2(unittest.TestCase):
             self.assertNotAlmostEqual(result.moment_resistance, result.alternate_moment_resistance, places=1)
             self.assertEqual(r["Flexural method at Pf"], "Discrete")
 
+    def test_points_carry_the_case_keys_only(self):
+        # F27: the full case context on every curve point made this file 234 MB for the 43 storage cases. Each
+        # point keeps the keys that find its case in the all-case results.
+        cases = [lc.LoadCase(name, name, lc.Action(p, 500.0, 50.0), lateral_axial=0.0)
+                 for name, p in (("A", 300.0), ("B", 400.0))]
+        files = {key: list(csv.DictReader(io.StringIO(data.decode("utf-8"))))
+                 for key, data in reports.exports(lc.check_load_cases(wall(), cases)).items()}
+        points = files["pm_points"]
+        self.assertEqual(list(points[0]), ["Case ID", "Edition", "Input fingerprint", "Curve", "Order", "Branch",
+                                           "Moment resistance (kN-m)", "Axial resistance (kN)"])
+        keys = [(r["Case ID"], r["Edition"], r["Input fingerprint"]) for r in files["cases"]]
+        self.assertEqual(len(set(keys)), 4)  # two cases, two editions
+        self.assertEqual(sorted({(r["Case ID"], r["Edition"], r["Input fingerprint"]) for r in points}), sorted(keys))
+
 
 class CodeLimitsT2(unittest.TestCase):
     def test_failed_minimum_vertical_steel_is_a_blocked_code_limit(self):

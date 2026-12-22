@@ -17,8 +17,10 @@ self-weight 5 x 5 x 0.19 x 2210 x 9.81 / 1000 = 102.980475 kN; with D = 150 kN, 
 """
 from dataclasses import replace
 import importlib
+import json
 import math
 import pathlib
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -268,6 +270,30 @@ class SidebarWiringTests(unittest.TestCase):
                 for field, want in expected.items():
                     self.assertEqual(getattr(after, field), want, field)
                     self.assertNotEqual(getattr(before, field), want, f"{field} already had the test value")
+
+
+# F28: the modules in memory are the old ones when the server's files are replaced while it runs. Removing one name
+# from each stands for an old module: load_combinations needs the engine name when it is imported.
+UPDATE_CHILD = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import in_plane_engine, nbc_load_sets
+del in_plane_engine.PD_DEAD_LOAD_FACTOR, nbc_load_sets.legacy_set
+from streamlit.testing.v1 import AppTest
+app = AppTest.from_file(sys.argv[2]).run(timeout=60)
+print(json.dumps({"errors": [item.message for item in app.exception], "downloads": len(app.get("download_button")),
+                  "load_sets": hasattr(nbc_load_sets, "legacy_set")}))
+"""
+
+
+@unittest.skipIf(SKIP_UI, SKIP_REASON)
+class RunningServerUpdateTests(unittest.TestCase):
+    def test_page_works_when_the_old_modules_are_in_memory(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        child = subprocess.run([sys.executable, "-B", "-c", UPDATE_CHILD, str(root), str(ui.APP)],
+                               capture_output=True, text=True, timeout=180)
+        self.assertEqual(child.returncode, 0, child.stderr[-2000:])
+        self.assertEqual(json.loads(child.stdout.splitlines()[-1]), {"errors": [], "downloads": 5, "load_sets": True})
 
 
 class PmChartStatusTests(unittest.TestCase):

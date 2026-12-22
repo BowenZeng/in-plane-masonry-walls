@@ -383,6 +383,8 @@ the steel developed across the sliding plane and the computed Auc. Case reports 
 actions, factors, direction, self-weight treatment, source provenance and input
 fingerprint. Traces include each exact WallInput used by the engine. P–M CSV
 points describe sampled curves, while design resistance uses direct equilibrium.
+Each P–M point carries the case ID, edition and input fingerprint; the other case
+data are in the results CSV under the same three keys.
 Data are retained within the Streamlit session, not saved as a persistent project;
 download the reports before ending the session.
 
