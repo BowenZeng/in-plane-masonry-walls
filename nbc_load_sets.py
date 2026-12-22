@@ -14,6 +14,11 @@ companion-zero rows, Note (2) storage increase and H at 1.0 (4.1.3.4.(4)).
 Crane loads (Table 4.1.3.2.-B) are excluded. P and T are not generated for
 S304 designs (4.1.3.2.(4)).
 
+Legacy set (legacy_set): the earlier tool's rows on the S304-14 4.2.2.2 factors
+(PDF p38), for a declared occupancy. Note (4) of 4.2.2.2 raises the companion
+live load from 0.5L to 1.0L for storage occupancies, so a storage occupancy has
+three rows more than an ordinary one. Not an NBC 2025 set.
+
 Factors are magnitudes. W and E rows are expanded for both signs by
 expand_directions(); the fixed parts W_fixed and E_fixed take the row's W / E
 factor and are never reversed. Load types other than the base types are
@@ -21,7 +26,7 @@ parts that exist only when declared (LoadConditions.parts).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import combinations, product
 import math
 from typing import Mapping, Sequence
@@ -270,10 +275,12 @@ def _legacy(number: int, name: str, d: float, l: float = 0.0, s: float = 0.0, w:
         tags += ("matches no supplied table",)
     elif number in (6, 7):
         tags += ("S304-14 4.2.2.2 case 3 with the Note (4) companion 1.0L",)
+    elif number > 21:
+        tags += (f"S304-14 4.2.2.2 case {5 if e else 4} with the Note (4) companion 1.0L",)
     elif number > 14:
         tags += ("principal-only row (companion load taken as zero)",)
     else:
-        tags += ("S304-14 4.2.2.2 row",)
+        tags += ("S304-14 4.2.2.2 row as tabulated",)
     return FactorRow(f"R{number:02}", name, factors, "ULS", 0, tags)
 
 
@@ -312,9 +319,51 @@ LEGACY_PRINCIPAL_ONLY = (
     _legacy(21, "1.0D + 1.0E", 1.0, e=1.0),
 )
 LEGACY_REFERENCE = LEGACY_REFERENCE_14 + LEGACY_PRINCIPAL_ONLY
-LEGACY_LABEL = ("Legacy reference set (not NBC 2025): R01-R14 are the earlier rows (ten equal S304-14 4.2.2.2; "
-                "R06/R07 are its case 3 with the Note (4) companion 1.0L; R02/R03 match no supplied table) and "
-                "R15-R21 their principal loads alone (companion taken as zero)")
+# Final review (F15): S304-14 4.2.2.2 Note (4), PDF p38: "The companion-load
+# factor 0.5 for live load, L, shall be increased to 1.0 for storage
+# occupancies." It applies to the companion L of cases 3, 4 and 5. R06/R07 carry
+# it in case 3; R10, R11 and R14 keep 0.5L, so a storage occupancy also needs
+# these three rows. Appended, so R01-R21 keep their IDs and order.
+LEGACY_STORAGE = (
+    _legacy(22, "1.25D + 1.0L + 1.4W", 1.25, 1.0, w=1.4),
+    _legacy(23, "0.9D + 1.0L + 1.4W", 0.9, 1.0, w=1.4),
+    _legacy(24, "1.0D + 1.0L + 0.25S + 1.0E", 1.0, 1.0, 0.25, e=1.0),
+)
+# The words of S304-14 Note (4). Not OCCUPANCIES: NBC 2025 4.1.3.2.(7) names
+# storage areas, equipment areas and service rooms.
+LEGACY_OCCUPANCIES = ("ordinary", "storage")
+_LEGACY_OCCUPANCY_TAGS = {occupancy: f"{occupancy} occupancy" for occupancy in LEGACY_OCCUPANCIES}
+_LEGACY_CONTENT = ("R01-R14 are the earlier rows (ten equal S304-14 4.2.2.2 as tabulated; R06/R07 are its case 3 with "
+                   "the Note (4) companion 1.0L; R02/R03 match no supplied table) and R15-R21 their principal loads "
+                   "alone (companion taken as zero)")
+_LEGACY_STORAGE_CONTENT = "R22-R24, its cases 4 and 5 with the Note (4) companion 1.0L"
+# The whole set; legacy_label gives the text of the rows of one occupancy.
+LEGACY_LABEL = (f"Legacy reference set (not NBC 2025): {_LEGACY_CONTENT}; a storage occupancy also has "
+                f"{_LEGACY_STORAGE_CONTENT}")
+_LEGACY_LABELS = {
+    "ordinary": (f"Legacy reference set, ordinary occupancy (not NBC 2025): {_LEGACY_CONTENT}; not for a storage "
+                 "occupancy, whose companion L is 1.0 with 1.4W and 1.0E too (Note (4))"),
+    "storage": (f"Legacy reference set, storage occupancy (not NBC 2025): {_LEGACY_CONTENT}, and "
+                f"{_LEGACY_STORAGE_CONTENT}"),
+}
+
+
+def legacy_set(occupancy: str) -> tuple[FactorRow, ...]:
+    """Legacy rows for the declared occupancy of the area carrying L (S304-14 4.2.2.2 Note (4), PDF p38):
+    "ordinary" R01-R21, "storage" R01-R24. No default: an undeclared or unknown occupancy is refused."""
+    if occupancy not in LEGACY_OCCUPANCIES:
+        raise ValueError(f"Legacy reference set: declare the occupancy of the area carrying L, one of "
+                         f"{', '.join(LEGACY_OCCUPANCIES)} (S304-14 4.2.2.2 Note (4)); got {occupancy!r}.")
+    rows = LEGACY_REFERENCE + (LEGACY_STORAGE if occupancy == "storage" else ())
+    return tuple(replace(row, tags=row.tags + (_LEGACY_OCCUPANCY_TAGS[occupancy],)) for row in rows)
+
+
+def legacy_label(tags: Sequence[str]) -> str:
+    """The "Load set" text of a legacy row, by the occupancy that legacy_set wrote in its tags."""
+    for occupancy, tag in _LEGACY_OCCUPANCY_TAGS.items():
+        if tag in tags:
+            return _LEGACY_LABELS[occupancy]
+    return LEGACY_LABEL
 
 
 def expand_directions(factors: Mapping[str, float]) -> list[tuple[str, dict]]:
@@ -360,9 +409,10 @@ def unused_contribution_findings(nonzero_types: Sequence[str], rows: Sequence[Fa
 
 
 __all__ = [
-    "BASE_TYPES", "FIXED_PART", "IMPORTANCE_ULS", "LEGACY_LABEL", "LEGACY_PRINCIPAL_ONLY", "LEGACY_REFERENCE",
-    "LEGACY_REFERENCE_14", "LOAD_TYPES",
+    "BASE_TYPES", "FIXED_PART", "IMPORTANCE_ULS", "LEGACY_LABEL", "LEGACY_OCCUPANCIES", "LEGACY_PRINCIPAL_ONLY",
+    "LEGACY_REFERENCE", "LEGACY_REFERENCE_14", "LEGACY_STORAGE", "LOAD_TYPES",
     "OCCUPANCIES", "PARKING_DECKS", "PART_TYPES", "REVERSIBLE", "ROOF_LIVE_LOADS", "SLS_IMPORTANCE",
-    "FactorRow", "LoadConditions", "expand_directions", "factor_findings", "sls_set", "soil_factor",
+    "FactorRow", "LoadConditions", "expand_directions", "factor_findings", "legacy_label", "legacy_set",
+    "sls_set", "soil_factor",
     "uls_set", "unused_contribution_findings",
 ]

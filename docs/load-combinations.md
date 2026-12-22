@@ -14,13 +14,23 @@ perform building analysis or calculate second-order actions. CSA S304:24 Clause
   the declared dead-load parts. The rows need the declared `LoadConditions`
   (importance category, occupancy, roof live load, deck, parts, and the basis of
   the entered S and W). Crane loads are excluded; there is no 0.9D + E row.
-- **Legacy reference set** (`REFERENCE_COMBINATIONS`, 21 rows / 33 cases): the 14
-  earlier rows, labelled by content (ten equal S304-14 4.2.2.2 rows; R06 / R07 its
-  case 3 with the Note (4) companion 1.0L; R02 / R03 match no supplied table), and
-  since G11 their principal loads alone, R15-R21: 1.25D / 0.9D with 1.5L, 1.5S or
-  1.4W, and 1.0D + 1.0E. Without R20 = 0.9D + 1.4W the least axial load never met
-  the full wind load (finding L-1). It is not an NBC 2025 set. `generate_load_cases`
-  has no default set: pass one.
+- **Legacy reference set** (`LEGACY_COMBINATIONS(occupancy)`), for the declared
+  occupancy of the area carrying L:
+  - `"ordinary"`, 21 rows / 33 cases: the 14 earlier rows, labelled by content (ten
+    equal S304-14 4.2.2.2 rows as tabulated; R06 / R07 its case 3 with the Note (4)
+    companion 1.0L; R02 / R03 match no supplied table), and since G11 their principal
+    loads alone, R15-R21: 1.25D / 0.9D with 1.5L, 1.5S or 1.4W, and 1.0D + 1.0E.
+    Without R20 = 0.9D + 1.4W the least axial load never met the full wind load
+    (finding L-1).
+  - `"storage"`, 24 rows / 39 cases: the same rows and R22 = 1.25D + 1.0L + 1.4W,
+    R23 = 0.9D + 1.0L + 1.4W and R24 = 1.0D + 1.0L + 0.25S + 1.0E. S304-14 4.2.2.2
+    Note (4) (PDF p38) raises the companion 0.5L to 1.0L for storage occupancies
+    (finding F15).
+
+  The occupancy has no default: an undeclared or unknown one is refused, and the page
+  generates no rows until it is declared. `REFERENCE_COMBINATIONS` is the ordinary
+  set only; it does not cover a storage occupancy. The legacy set is not an NBC 2025
+  set. `generate_load_cases` has no default set: pass one.
 
 ### Load basis per edition (G11, L-4)
 
@@ -36,16 +46,53 @@ loads must be.
   prints 1.5S and 1.4W for the specified loads of its own NBC edition.
 - **Legacy set**: the S304-14 4.2.2.2 factors (1.5L, 1.5S, 1.4W) on specified
   loads of the NBC edition used with S304-14 (e.g. 1-in-50 S and W of NBC 2015),
-  not NBC 2025 ULS-specified loads. Each 4.2.2.2 combination lies between a
-  principal-only row and a row with the same or a larger companion (R02 / R03
-  carry 1.0S for the printed 0.5S; R06 / R07 1.0L, the Note (4) storage value).
-  An exact S304-14 set is not offered.
-- **Custom set**: the project's own factors; add the principal-only rows.
+  not NBC 2025 ULS-specified loads. What it covers is in the next section.
+- **Custom set**: the project's own factors; add the principal-only rows. The table
+  starts with the legacy rows of an ordinary occupancy. For a storage occupancy the
+  companion L is 1.0 with 1.5S, 1.4W and 1.0E (S304-14 4.2.2.2 Note (4)), or 0.5
+  more than tabulated (NBC 2025 4.1.3.2.(7)).
 - **E** is the project's NBC earthquake action, entered at factor 1.0: the app
   applies no RdRo, accidental torsion or vertical component of its own.
 
 The results carry the load set of each case (the "Load set" column of the
-provenance table and the cases CSV).
+provenance table and the cases CSV); for the legacy set it names the occupancy.
+
+### What the legacy set covers (S304-14 4.2.2.2, PDF p38)
+
+Each row pair is the 1.25D and the 0.9D row. Every principal load also has its row
+without a companion (R15-R21).
+
+| Case of 4.2.2.2 | Ordinary occupancy | Storage occupancy, Note (4) |
+| --- | --- | --- |
+| 1: 1.4D | R01 | R01 |
+| 2: 1.5L with 0.5S | between R15 / R16 and R02 / R03 (1.0S) | the same |
+| 2: 1.5L with 0.4W | R04 / R05 | R04 / R05 |
+| 3: 1.5S with 0.5L, or 1.0L for storage | between R17 / R18 and R06 / R07 (1.0L) | R06 / R07 |
+| 3: 1.5S with 0.4W | R08 / R09 | R08 / R09 |
+| 4: 1.4W with 0.5L, or 1.0L for storage | R10 / R11 | R22 / R23 |
+| 4: 1.4W with 0.5S | R12 / R13 | R12 / R13 |
+| 5: 1.0E with 0.5L + 0.25S, or 1.0L + 0.25S for storage | R14 | R24 |
+
+"Between" means that the printed combination is not a row of its own and is not
+calculated itself: its loads lie between those of the two rows named. An exact
+S304-14 set is not offered; enter these combinations as custom rows if you need them.
+
+The set leaves these to custom rows, from the notes of 4.2.2.2:
+
+- Note (1): lateral earth pressure H at 1.5, prestress P at 1.0 and imposed
+  deformation T at 1.25, where they affect the structural safety.
+- Note (3): the optional 1.25L in place of 1.5L for liquids in tanks.
+- Note (5): 1.5 in place of 1.25 on the dead load of soil, superimposed earth,
+  plants and trees. Do not enter that load in D with this set.
+
+P, T and soil go into custom rows as **Other** (their factored sum at factor 1.0 if
+more than one applies); D_soil needs the NBC 2025 conditions. A non-zero H, Other or
+D_soil contribution makes every legacy case invalid, so none of them is dropped
+silently.
+
+The page asks for the occupancy of this set apart from the NBC 2025 form, and keeps
+the two answers apart: Note (4) says "storage occupancies", NBC 2025 4.1.3.2.(7)
+names storage areas, equipment areas and service rooms.
 
 ## Inputs and signs
 
@@ -97,8 +144,9 @@ For legacy formula R10, `1.25D + 0.5L + 1.4W`, the two cases are (Pd_case =
 Each reversal applies to the entire wind vector, including P. The D and L
 contributions retain their signs. The same rule applies to E, including its axial
 component. A custom formula containing W and E produces all four sign pairings.
-The 21 legacy formulas produce 33 cases (the 14 earlier rows 23), including separate IDs when zero
-contributions make some totals identical. No resistance is reused from a selected
+The 21 legacy formulas of an ordinary occupancy produce 33 cases (the 14 earlier rows 23)
+and the 24 of a storage occupancy 39, including separate IDs when zero contributions
+make some totals identical. No resistance is reused from a selected
 combination: flexure, demand-dependent shear, and sliding are checked per case.
 
 **Pd per case.** Pd_case = 0.9 D_cnt + min(0, N_lat - N_cb) + N_cb + N_up
@@ -230,7 +278,8 @@ or blank; other text makes the row INVALID. “All entered IP resistance cases
 pass” requires every enabled case and edition to pass the implemented resistance
 checks with no blocked code limit and no outstanding review or diagnostic item;
 it is not a wall-level CSA compliance certificate. The additive IP/OOP utilization is the app's
-S304-14 10.8 / S304:24 11.8 check (the linear form of 10.9.3 / 11.9.3, textbook Eq. 7.12): a case
+S304-14 10.8 / S304:24 11.8 check. These clauses give no equation for walls; the app uses the column
+rule of 10.9.3 / 11.9.3, as the textbook does for walls (Eq. 7.12; register I-38). A case
 without a linked OOP result is INCOMPLETE, and a failed linked stability result or a sum above 1 (not
 shown by the screen) is a blocked code limit; the column "OOP interaction (7.8 / 10.8; 8.8 / 11.8)
 status" shows it per case and edition. An unreinforced wall is checked to S304-14 7.8.1 (c) / S304:24
@@ -280,6 +329,9 @@ batch = check_load_cases(wall, cases)
 for row in batch.governing:
     print(row.edition, row.check, row.case_ids, row.utilization)
 ```
+
+For the legacy set pass `LEGACY_COMBINATIONS("ordinary")` or `LEGACY_COMBINATIONS("storage")`
+and no conditions; there is no default occupancy.
 
 Direct callers construct `LoadCase` objects. Optional `CaseSupplement` values are
 keyed by case ID and reviewed with `review_supplement(wall, case, supplement)`;

@@ -1,9 +1,12 @@
 """Concurrent section actions and batch checks, independent of Streamlit.
 
 Load sets come from nbc_load_sets: the NBC 2025 Table 4.1.3.2.-A set for the
-declared conditions (NBC2025_COMBINATIONS) and the legacy reference set
-(REFERENCE_COMBINATIONS: the 14 earlier rows and their 7 principal-only rows,
-not an NBC 2025 set). Each scalar factor applies to the whole action vector.
+declared conditions (NBC2025_COMBINATIONS) and the legacy reference set for the
+declared occupancy (LEGACY_COMBINATIONS: the 14 earlier rows, their 7
+principal-only rows and, for a storage occupancy, 3 rows with the S304-14
+4.2.2.2 Note (4) companion 1.0L; not an NBC 2025 set). REFERENCE_COMBINATIONS
+is the ordinary-occupancy set only. Each scalar factor applies to the whole
+action vector.
 Resistance equations remain in in_plane_engine.
 """
 from __future__ import annotations
@@ -84,6 +87,9 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # Final review: d of the S304:24 13.4.8.5 b) spacing limit is the depth of the
 # extreme tension bar (3.2, "extreme layer"; F6, F10); S304-14 keeps the
 # tension centroid of the G7 review (2.3).
+# Final review: the legacy set needs a declared occupancy, and a storage
+# occupancy adds R22-R24, the companion 1.0L of S304-14 4.2.2.2 Note (4) with
+# 1.4W and with 0.25S + 1.0E (F15).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -111,7 +117,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "5.2.3 / 6.2.3); "
                          "Final review horizontal steel (stack-pattern Ch without the Vs end anchorage, 10.10.4 / "
                          "11.10.4; S304:24 seismic minimum with ldh of a hooked 20M / 25M bar, 13.4.5); "
-                         "Final review cut-off depth (S304:24 13.4.8.5 b) with d to the extreme tension bar, 3.2)")
+                         "Final review cut-off depth (S304:24 13.4.8.5 b) with d to the extreme tension bar, 3.2); "
+                         "Final review legacy storage rows (S304-14 4.2.2.2 Note (4) companion 1.0L with 1.4W and "
+                         "1.0E, R22-R24; the legacy set needs a declared occupancy)")
 
 
 @dataclass(frozen=True)
@@ -137,9 +145,21 @@ def _combination(row: nbc.FactorRow) -> Combination:
                        tags=row.tags)
 
 
-# Legacy reference set, labelled by its content (nbc.LEGACY_LABEL): the 14
-# earlier rows and, since G11 (L-1), their 7 principal-only rows R15-R21.
-REFERENCE_COMBINATIONS = tuple(_combination(row) for row in nbc.LEGACY_REFERENCE)
+def LEGACY_COMBINATIONS(occupancy: str) -> tuple[Combination, ...]:  # noqa: N802
+    """Legacy reference rows for the declared occupancy of the area carrying L: "ordinary" (21) or "storage" (24).
+
+    S304-14 4.2.2.2 Note (4) (PDF p38): the companion 0.5L is 1.0L for storage occupancies. Any other value,
+    None included, is refused (nbc.legacy_set); there is no default.
+    """
+    return tuple(_combination(row) for row in nbc.legacy_set(occupancy))
+
+
+# The legacy set of an ORDINARY occupancy, labelled by its content
+# (nbc.legacy_label): the 14 earlier rows and, since G11 (L-1), their 7
+# principal-only rows R15-R21. It does not cover a storage occupancy, whose
+# companion L is 1.0 with 1.4W and 1.0E too (S304-14 4.2.2.2 Note (4); F15):
+# use LEGACY_COMBINATIONS("storage") there.
+REFERENCE_COMBINATIONS = LEGACY_COMBINATIONS("ordinary")
 
 # G11 (L-4): Table 4.1.3.2.-A applies 1.0S and 1.0W (0.7S / 0.35S / 0.15S and
 # 0.3W as companions) to the NBC 2025 ULS-specified snow and wind loads, whose
@@ -348,8 +368,9 @@ def generate_load_cases(
     case naming the omitted contribution, so no batch built from it passes.
     ``set_name`` names the set in that message (default: inferred from the
     row tags, "NBC 2025", "legacy reference" or "custom"). There is no default
-    set (G11, L-1): pass NBC2025_COMBINATIONS(conditions), REFERENCE_COMBINATIONS
-    or your own rows.
+    set (G11, L-1): pass NBC2025_COMBINATIONS(conditions),
+    LEGACY_COMBINATIONS(occupancy) or your own rows (REFERENCE_COMBINATIONS is the
+    legacy set of an ordinary occupancy only).
 
     Omitted load types mean zero. A missing stack_v for any contributing load
     leaves the joint demand unknown (explicit zero is distinct from missing).
@@ -377,7 +398,7 @@ def generate_load_cases(
             provenance={"contributions": {k: asdict(v) for k, v in contributions.items()},
                         "calculated_self_weight_kN": self_weight, "row_tags": list(definition.tags),
                         "load_set": ("NBC 2025 Table 4.1.3.2.-A" if "nbc2025" in definition.tags
-                                     else nbc.LEGACY_LABEL if "legacy reference" in definition.tags
+                                     else nbc.legacy_label(definition.tags) if "legacy reference" in definition.tags
                                      else "custom factors"),
                         "conditions": asdict(conditions) if conditions is not None else None},
         )

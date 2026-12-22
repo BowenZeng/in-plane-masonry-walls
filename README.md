@@ -18,13 +18,17 @@ companion-zero row of every principal load (4.1.3.2.(3)), 1.25D and 0.9D in
 cases 2 to 4, 1.5H in cases 2 to 4 only, and 1.0D + 1.0E in case 5 (no
 0.9D + E row); the ordinary conditions (one L, one S, no parts) give 21 formulas
 and 33 directional cases; it needs NBC 2025 ULS-specified S and W (declared in
-the form). The **legacy reference set** (the 14 earlier rows with their
-principal-only rows R15-R21, 33 cases; S304-14 4.2.2.2 factors) is
-labelled by its content and is not an NBC 2025 set; **custom factors** are
-entered by the user (magnitudes only). Crane loads are not generated: enter
-crane cases as direct factored cases. W/E vectors are reversed in full,
-including axial load; fixed parts never reverse. A non-zero contribution that
-no enabled row applies makes every generated case invalid.
+the form). The **legacy reference set** (S304-14 4.2.2.2 factors) is labelled by
+its content and is not an NBC 2025 set. It asks for the occupancy of the area
+carrying L, with no default: an ordinary occupancy gives the 14 earlier rows and
+their principal-only rows R15-R21 (33 cases); a storage occupancy adds R22-R24
+(39 cases), because Note (4) of 4.2.2.2 (S304-14 PDF p38) raises the companion
+0.5L to 1.0L. H, P, T, liquids in tanks and soil are left to custom rows (see the
+load-case guide). **Custom factors** are entered by the user (magnitudes only).
+Crane loads are not generated: enter crane cases as direct factored cases. W/E
+vectors are reversed in full, including axial load; fixed parts never reverse. A
+non-zero contribution that no enabled row applies makes every generated case
+invalid.
 
 Case 5 also evaluates every applicable omission of the separately declared
 partition allowance and non-resisting soil. These appended siblings use
@@ -113,7 +117,7 @@ conventions, second-order analysis, exports, and the Python batch API.
 - Vertical/horizontal reinforcement area and spacing, development, anchorage, lap, termination, tie, wire-size, and masonry-clearance checks.
 - Vertical bars terminated within the wall height: continuity of the minimum vertical steel as a designer review (S304-14 10.15.1.2 / S304:24 11.15.1.2), extension max(d, 12 db) past the flexural cut-off (12.4.8.3 / 13.4.8.3), continuing-bar embedment ld + max(d, 12 db) (12.4.8.4 / 13.4.8.4), and the tension-zone cut-off rule, Vf <= 2/3 Vr or excess horizontal steel with s <= d/(8 beta_b) (12.4.8.5 / 13.4.8.5).
 - Wall-to-foundation and wall-to-floor/roof confirmation gates.
-- Required wall-level interface to the existing OOP tool for concurrent minor-axis utilization and weak-axis stability, with a separate utilization for each edition. S304-14 10.8 / S304:24 11.8 are checked with the linear screen in-plane + OOP utilization <= 1.0 (the 10.9.3 / 11.9.3 form, textbook Eq. 7.12): a missing OOP result is INCOMPLETE, and a failed stability result or a sum above 1 (not shown by the screen; a more detailed analysis is not run) is a blocked code limit. Unreinforced walls use S304-14 7.8.1 (c) / S304:24 8.8.1 c) and the 7.9.3.2 / 8.9.3.2 form; where the in-plane resistance is uncracked, the 7.8.2 / 8.8.2 tension-zone rule is a review item.
+- Required wall-level interface to the existing OOP tool for concurrent minor-axis utilization and weak-axis stability, with a separate utilization for each edition. S304-14 10.8 / S304:24 11.8 are checked with the linear screen in-plane + OOP utilization <= 1.0 (these clauses give no equation for walls; the screen is the column rule of 10.9.3 / 11.9.3, which the textbook uses for walls, Eq. 7.12): a missing OOP result is INCOMPLETE, and a failed stability result or a sum above 1 (not shown by the screen; a more detailed analysis is not run) is a blocked code limit. Unreinforced walls use S304-14 7.8.1 (c) / S304:24 8.8.1 c) and the 7.9.3.2 / 8.9.3.2 form; where the in-plane resistance is uncracked, the 7.8.2 / 8.8.2 tension-zone rule is a review item.
 - `biaxial_section.py` is a strain-compatible (P, M_ip, M_oop) section solver kept as a library function; the app does not call it. It refuses unreinforced walls, squat walls with a bar in tension, walls whose 10.6.1 / 11.6.1 width acting with each bar does not cover the wall length, and (status INCOMPLETE) demands without the minimum moment Pf x 0.1t or declared secondary effects.
 - Free-standing-wall tensile limits, prior cracking of unreinforced walls, and explicit tie and Class A splice eligibility.
 
@@ -144,13 +148,13 @@ python -m py_compile in_plane_engine.py load_combinations.py batch_reporting.py 
 
 The 50-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures. A separate solver checks 1,152 material, geometry, loading, flexural, and shear combinations independently of the production helpers. The regression suite includes real Streamlit input transitions and chart checks. `verify_biaxial_independent.py` checks the biaxial library solver against an independent fiber-grid reference, closed-form uniaxial blocks, clause anchors and the refusal rules (about 3 minutes); a fast subset runs in the unit tests.
 
-`verification/compare_cleanroom.py` compares the engine with a clean-room calculator written from the two standards without the engine (`verification/cleanroom.py`), on about 3,100 walls in both editions; where the engine follows a different reading, the exception (X1-X8) names the clause and page. `tests/test_cleanroom_crosscheck.py` runs it with the unit tests (set `IPW_SKIP_CROSSCHECK=1` to skip it). `verification/mutation_test.py` applies 429 deliberate errors one at a time (misread clause values, dropped rules, mis-wired inputs in the engine, the load, report and biaxial modules and the two UI files) to a copy of the folder and reports any that the tests and verify scripts do not catch (about 1.5 hours on 16 cores; `--only` runs a subset, `--check` only checks the patterns).
+`verification/compare_cleanroom.py` compares the engine with a clean-room calculator written from the two standards without the engine (`verification/cleanroom.py`), on about 3,100 walls in both editions; where the engine follows a different reading, the exception (X1-X8) names the clause and page. `tests/test_cleanroom_crosscheck.py` runs it with the unit tests (set `IPW_SKIP_CROSSCHECK=1` to skip it). `verification/mutation_test.py` applies 438 deliberate errors one at a time (misread clause values, dropped rules, mis-wired inputs in the engine, the load, report and biaxial modules and the two UI files) to a copy of the folder and reports any that the tests and verify scripts do not catch (about 1.5 hours on 16 cores; `--only` runs a subset, `--check` only checks the patterns).
 
 The folder is also a Python package (`__init__.py` exports `WallInput`, `WallResult` and `calculate_wall`). Inside a package the calculation modules (`in_plane_engine`, `nbc_load_sets`, `load_combinations`, `batch_reporting`, `biaxial_section`, `acceptance_records`) import their siblings relatively (`tests/test_package_import.py`); `batch_ui.py` and `streamlit_app.py` use absolute imports and run only as scripts.
 
 The app checks the entered wall-section actions; it does not solve a building or derive member actions from support conditions. Enter concurrent factored actions, including applicable second-order effects. Generated actions assume linear superposition; copy them to direct mode when final combination-specific analysis is needed. OOP stability, connection force transfer, and detailed reinforcement layout remain explicit designer inputs. Sampled P-M CSV points describe plotted curves; the design check uses direct equilibrium. For the partial-grout lower option, the governing method is evaluated at each case's Pf; both discrete and smeared curves are identified on the chart.
 
-The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The page names the standards under the title, CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata), and the build at the foot (`2026-12-21.01`).
+The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The page names the standards under the title, CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata), and the build at the foot (`2026-12-21.02`).
 
 ## Errata applied (S304:24, June 2025)
 
@@ -188,7 +192,7 @@ A printed page number is written "printed pNN". The first April 2024 print of S3
 
 ## Audits and reviews
 
-This build, `2026-12-21.01`, is PR #1 (the 0.4.2 engine integration) with two sets of fixes, ported by hand in port groups G1 to G14, and the fixes of a final review of the whole branch:
+This build, `2026-12-21.02`, is PR #1 (the 0.4.2 engine integration) with two sets of fixes, ported by hand in port groups G1 to G14, and the fixes of a final review of the whole branch:
 
 - [Technical validation, 11 September 2026](docs/validation-2026-09-11.md): the September 2026 audit, build `2026-09-11.01`. It is a historical record; its errata deferral is marked superseded.
 - [Audit fixes, 3 December 2026](docs/audit-2026-12-03.md): what the December audit changed, with clauses, pages and before/after numbers. Its section "Ported onto PR #1" lists where this build follows another rule than the audit build (for example B4, Pd, anchorage, the table development length, Type N wire, the S304:24 dowel rule and the status words), with the final verification runs.

@@ -13,8 +13,8 @@ demonstrate compression-zone stability, lateral buckling or span-wise
 second-order effects (I-39; those come from the demand records).
 
 Library function: the app does not call it (G12, BX-4 / UI-8). The app's
-10.8 / 11.8 item is the linear screen in_plane_engine reports (10.9.3 /
-11.9.3 form; textbook Eq. 7.12), which the clauses permit (register I-38).
+10.8 / 11.8 item is the linear screen in_plane_engine reports: the column rule
+of 10.9.3 / 11.9.3, which the textbook uses for walls (Eq. 7.12; register I-38).
 
 What the module refuses (G12; status, lam None): unreinforced walls (BX-3;
 Clause 7 / 8 limit the block to e <= 0.33 of the section and need an

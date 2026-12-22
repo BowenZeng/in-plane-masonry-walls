@@ -23,10 +23,20 @@ UNDECLARED = "Not declared"
 # declared conditions (no condition has a default); the legacy set is labelled
 # by its content; custom rows are the user's own.
 NBC_SET = "NBC 2025 Table 4.1.3.2.-A (declare the load conditions)"
-# G11 (L-1): the 14 earlier rows and their 7 principal-only rows.
+# G11 (L-1): the 14 earlier rows and their 7 principal-only rows; final review
+# (F15): for a storage occupancy also R22-R24 (S304-14 4.2.2.2 Note (4)).
 LEGACY_SET = "Legacy reference set with principal-only rows (not NBC 2025)"
 CUSTOM_SET = "Custom factors"
 LOAD_SETS = (NBC_SET, LEGACY_SET, CUSTOM_SET)
+# F15: the legacy set asks for the occupancy in the words of S304-14 Note (4)
+# ("storage occupancies"). It has its own stored answer: the NBC 2025 form asks
+# another question (4.1.3.2.(7): storage areas, equipment areas, service rooms),
+# so an answer is not carried from one set to the other.
+LEGACY_OCCUPANCY_OPTIONS = {
+    UNDECLARED: None,
+    "Ordinary occupancy (companion 0.5L as tabulated)": "ordinary",
+    "Storage occupancy (companion 1.0L, S304-14 4.2.2.2 Note (4))": "storage",
+}
 
 IMPORTANCE_OPTIONS = (UNDECLARED, *nbc.IMPORTANCE_ULS)
 OCCUPANCY_OPTIONS = {
@@ -113,16 +123,23 @@ SET_CAPTIONS = {
               f"rows are generated). {_E_BASIS} Both editions are checked with these cases: for S304-14, whose 4.2.2.2 "
               "table prints 1.5S and 1.4W for the specified loads of its own NBC edition, NBC 2025 loads are a project "
               "decision."),
-    LEGACY_SET: (f"{nbc.LEGACY_LABEL}. Not an NBC 2025 set: no H factor. Load basis: the S304-14 4.2.2.2 factors (1.5L, "
+    LEGACY_SET: (f"{nbc.LEGACY_LABEL}. Load basis: the S304-14 4.2.2.2 factors (1.5L, "
                  "1.5S, 1.4W) on specified loads of the NBC edition used with S304-14 (e.g. 1-in-50 S and W of NBC 2015 "
-                 "with their importance factors), not NBC 2025 ULS-specified loads. Each 4.2.2.2 combination lies "
-                 "between a principal-only row and a row with the same or a larger companion (R02/R03 carry 1.0S for "
-                 f"the printed 0.5S; R06/R07 1.0L, the Note (4) storage value). {_E_BASIS} W and E rows are checked in "
-                 f"both senses. {_PD_RULE} {_CRANE}"),
+                 "with their importance factors), not NBC 2025 ULS-specified loads. Coverage: for the declared "
+                 "occupancy each 4.2.2.2 combination is a row, or lies between a principal-only row and a row with a "
+                 "larger companion and is not calculated itself (R02/R03 carry 1.0S for the printed 0.5S; R06/R07 carry "
+                 "1.0L for the 0.5L of an ordinary occupancy). For a storage occupancy the companion L is 1.0 (Note (4)): R06/R07 with 1.5S, "
+                 "R22/R23 with 1.4W, R24 with 0.25S + 1.0E. Not covered, use custom rows: H at 1.5, P at 1.0 and T at "
+                 "1.25 (Note (1)); the optional 1.25L for liquids in tanks (Note (3)); 1.5 in place of 1.25 on soil, "
+                 "superimposed earth, plants and trees (Note (5)). P, T and soil go in there as Other, not in D (their "
+                 "factored sum at factor 1.0 if more than one applies). "
+                 f"{_E_BASIS} W and E rows are checked in both senses. {_PD_RULE} {_CRANE}"),
     CUSTOM_SET: ("Custom factors are magnitudes (negative factors are refused); W and E rows are checked in both senses "
                  "and their fixed parts never reverse. Enter 0 for absent terms; a part column applies only where its "
                  "factor is entered. Custom rows are not checked against NBC 2025: confirm the project basis and add "
-                 f"the principal-only rows yourself. {_E_BASIS} {_PD_RULE} {_CRANE}"),
+                 "the principal-only rows yourself. The table starts with the legacy rows of an ordinary occupancy. For "
+                 "a storage occupancy the companion L is larger: 1.0L with 1.5S, 1.4W and 1.0E (S304-14 4.2.2.2 Note "
+                 f"(4)), or 0.5 more than tabulated (NBC 2025 4.1.3.2.(7)). {_E_BASIS} {_PD_RULE} {_CRANE}"),
 }
 
 
@@ -145,9 +162,9 @@ def _initialize() -> None:
                                "M (kN-m)": 0.0, "V (kN)": 0.0, "Joint V (kN)": None}
                               for key in lc.LOAD_TYPES],
         # factor_rows mirrors the rows of the chosen set on every run (empty
-        # while the NBC 2025 conditions are undeclared); custom_factor_rows is
-        # the editable custom table.
-        "load_set_choice": NBC_SET, "factor_rows": [],
+        # while the NBC 2025 conditions, or the occupancy of the legacy set, are
+        # undeclared); custom_factor_rows is the editable custom table.
+        "load_set_choice": NBC_SET, "legacy_occupancy": UNDECLARED, "factor_rows": [],
         "custom_factor_rows": _factor_rows(lc.REFERENCE_COMBINATIONS),
         "nbc_conditions": {"importance": UNDECLARED, "occupancy": UNDECLARED, "roof": UNDECLARED,
                            "deck": UNDECLARED, "dead_parts": UNDECLARED, "fixed_parts": UNDECLARED,
@@ -253,7 +270,12 @@ def _chosen_set() -> tuple[tuple[lc.Combination, ...], nbc.LoadConditions | None
         except ValueError as error:
             return (), conditions, "NBC 2025", str(error)
     if choice == LEGACY_SET:
-        return lc.REFERENCE_COMBINATIONS, None, "legacy reference", ""
+        occupancy = LEGACY_OCCUPANCY_OPTIONS[st.session_state.legacy_occupancy]
+        if occupancy is None:
+            return (), None, "legacy reference", (
+                "Declare the occupancy of the area carrying L before the legacy rows are generated (it has no "
+                "default): S304-14 4.2.2.2 Note (4) raises the companion 0.5L to 1.0L for storage occupancies.")
+        return lc.LEGACY_COMBINATIONS(occupancy), None, "legacy reference", ""
     return lc.combinations_from_rows(st.session_state.custom_factor_rows), None, "custom", ""
 
 
@@ -333,8 +355,20 @@ def _set_selector() -> None:
     # where the selectbox is not rendered.
     st.session_state.load_set_choice = st.selectbox(
         "ULS load-combination set", LOAD_SETS, index=LOAD_SETS.index(st.session_state.load_set_choice),
-        key="load_set", help="NBC 2025 rows need the declared conditions below; the legacy set is a reference only; "
-                             "custom rows are entered by you.")
+        key="load_set", help="NBC 2025 rows need the declared conditions below; the legacy set is a reference only and "
+                             "needs the occupancy of the area carrying L; custom rows are entered by you.")
+    if st.session_state.load_set_choice == LEGACY_SET:
+        # F15: stored like the set choice. A change reruns the page at once, so
+        # no result of the previous occupancy stays on it.
+        options = list(LEGACY_OCCUPANCY_OPTIONS)
+        st.session_state.legacy_occupancy = st.selectbox(
+            "Occupancy of the area carrying L", options, index=options.index(st.session_state.legacy_occupancy),
+            key="legacy_occupancy_choice",
+            help="S304-14 4.2.2.2 Note (4): the companion-load factor 0.5 for live load L shall be increased to 1.0 for "
+                 "storage occupancies. A storage occupancy adds R22 to R24 (1.0L with 1.4W and with 0.25S + 1.0E). Not "
+                 "declared: no rows are generated. The answer in the NBC 2025 form is not used here: NBC 2025 "
+                 "4.1.3.2.(7) also names equipment areas and service rooms; choose storage for them if the NBC edition "
+                 "of the project raises their companion L.")
 
 
 def _generated_editor(chosen) -> None:
@@ -412,7 +446,7 @@ def _load_cases(wall: engine.WallInput, mode: str, section: str, basis: str, cho
                      else c for c, row in zip(cases, rows))
     definitions, conditions, set_name, error = chosen
     if error:
-        return (lc.LoadCase("NBC 2025", "NBC 2025 rows not generated", lc.Action(), source="Generated input error",
+        return (lc.LoadCase(set_name, f"{set_name} rows not generated", lc.Action(), source="Generated input error",
                             section=section, load_basis=basis, error=error),)
     try:
         contributions = lc.contributions_from_rows(st.session_state.contribution_rows)
@@ -743,8 +777,9 @@ def _selected_details(batch: lc.BatchResult, selected_id: str | None) -> None:
                           "8.8.2), a review item. A sum above 1 is not shown by this screen and is listed as a blocked "
                           "code limit; a more detailed analysis can still pass the wall (S304:24 8.9.3.2 Note) but this "
                           "app does not run one." if urm else
-                          "In-plane + OOP utilization <= 1.0 is the linear form of S304-14 10.9.3 / S304:24 11.9.3 "
-                          "(textbook Eq. 7.12). A sum above 1 is not shown by this screen and is listed as a blocked "
+                          "In-plane + OOP utilization <= 1.0 is the column rule of S304-14 10.9.3 / S304:24 11.9.3, used "
+                          "for walls as in textbook Eq. 7.12 (10.8 / 11.8 give no equation for walls). A sum above 1 is "
+                          "not shown by this screen and is listed as a blocked "
                           "code limit; a more detailed analysis can still pass the wall (S304:24 11.9.3 Note) but this "
                           "app does not run one."))
             with st.expander("Section model and reinforcement layout"):
