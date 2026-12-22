@@ -209,4 +209,4 @@ The interpretation register (`INTERPRETATIONS` in `in_plane_engine.py`) lists ea
 
 Live app: https://in-plane-wall-bowen.streamlit.app/
 
-Streamlit Community Cloud deploys `main` with `streamlit_app.py` as the entry point.
+Streamlit Community Cloud deploys `main` with `streamlit_app.py` as the entry point. After an update, check the build number at the foot of the page; if the page shows an error or the old build, reboot the app from the Community Cloud menu.

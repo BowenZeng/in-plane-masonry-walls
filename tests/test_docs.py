@@ -3,7 +3,7 @@
 The README states the page convention once and links the audit note and the PR #1 review. The build it names is
 the page's BUILD_MARKER, and its mutant count is the mutation script's. docs/pr1-review-2026-12.md lists every
 finding of the PR #1 review once, each with the port group and commit that fixed it, and in its last table the
-findings F1 to F13 and F15 to F26 of the final review of the branch, each with severity, clause and commit. docs/audit-2026-12-03.md has
+findings F1 to F13 and F15 to F28 of the final review of the branch, each with severity, clause and commit. docs/audit-2026-12-03.md has
 its "Ported onto PR #1" section (B4 now reads Mf <= |Pf| e_t) and names the three further change marks of the
 current S304:24 print (11.10.3.2 PDF p98, 13.4.3.2 p116, 13.4.5.2 p117). The September 2026 validation note marks
 its errata deferral superseded. No calculation is involved.
@@ -128,7 +128,7 @@ class PR1ReviewNote(unittest.TestCase):
 
 
 class FinalReviewSection(unittest.TestCase):
-    """The final review of the whole branch: F1 to F13 and F15 to F26 once each, F14 refuted."""
+    """The final review of the whole branch: F1 to F13 and F15 to F28 once each, F14 refuted."""
 
     def setUp(self):
         text = read("docs/pr1-review-2026-12.md")
@@ -139,13 +139,13 @@ class FinalReviewSection(unittest.TestCase):
 
     def test_every_finding_is_in_one_row_with_clause_and_commit(self):
         ids = [fid for row in self.rows for fid in row[0].split(", ")]
-        self.assertEqual(sorted(ids, key=lambda fid: int(fid[1:])), [f"F{i}" for i in range(1, 27) if i != 14])
+        self.assertEqual(sorted(ids, key=lambda fid: int(fid[1:])), [f"F{i}" for i in range(1, 29) if i != 14])
         for row in self.rows:
             with self.subTest(finding=row[0]):
                 self.assertEqual(len(row), 7)
                 self.assertIn(row[1], ("high", "medium", "low"))
                 self.assertRegex(row[5], r"^`[0-9a-f]{7}`$")
-                if row[0] not in ("F13", "F18"):  # a count and a field list; a label: no clause
+                if row[0] not in ("F13", "F18", "F27", "F28"):  # counts, a label, running the app: no clause
                     self.assertRegex(row[3], r"\d+\.\d.* p\d+")
                 self.assertTrue(row[2] and row[4] and row[6])
 
