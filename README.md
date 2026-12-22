@@ -18,15 +18,16 @@ companion-zero row of every principal load (4.1.3.2.(3)), 1.25D and 0.9D in
 cases 2 to 4, 1.5H in cases 2 to 4 only, and 1.0D + 1.0E in case 5 (no
 0.9D + E row); the ordinary conditions (one L, one S, no parts) give 21 formulas
 and 33 directional cases; it needs NBC 2025 ULS-specified S and W (declared in
-the form). The **legacy reference set** (S304-14 4.2.2.2 factors) is labelled by
-its content and is not an NBC 2025 set. It asks for the occupancy of the area
-carrying L, with no default. Both answers give the 14 earlier rows, their
-principal-only rows R15-R21 and R25/R26 (1.5L with 0.5S). An ordinary occupancy
-adds R27/R28 (1.5S with 0.5L): 25 rows, 37 cases. A storage occupancy adds
-R22-R24 instead: 26 rows, 41 cases, because Note (4) of 4.2.2.2 (S304-14 PDF p38)
-raises the companion 0.5L to 1.0L. Every combination of the 4.2.2.2 table is then
-a row of its own. H, P, T, liquids in tanks and soil are left to custom rows (see the
-load-case guide). **Custom factors** are entered by the user (magnitudes only).
+the form). The **legacy reference set** is not an NBC 2025 set. It has each load
+combination of S304-14 4.2.2.2 and of NBC 2015 Table 4.1.3.2.-A (no crane loads) as
+a row of its own, for specified loads of NBC 2015. It asks for the occupancy of the
+area carrying L, with no default: 25 rows, 37 cases for an ordinary occupancy; 28
+rows, 43 cases for a storage occupancy, whose companion L is larger (S304-14
+4.2.2.2 Note (4), PDF p38; NBC 2015 4.1.3.2.(7)). A project on NBC 2025 uses the
+NBC 2025 set. H, P, T, liquids in tanks and soil are left to custom rows (see the
+[load-case guide](docs/load-combinations.md#what-the-legacy-set-covers-s304-14-and-nbc-2015),
+which also names the code that asks for each row). **Custom factors** are entered by
+the user (magnitudes only).
 Crane loads are not generated: enter crane cases as direct factored cases. W/E
 vectors are reversed in full, including axial load; fixed parts never reverse. A
 non-zero contribution that no enabled row applies makes every generated case
@@ -150,13 +151,13 @@ python -m py_compile in_plane_engine.py load_combinations.py batch_reporting.py 
 
 The 50-case verification matrix covers prescribed cantilever and fixed-fixed section actions, squat and tall walls, compression and uplift, supported grouting conditions, both sliding planes, stack pattern, bond-beam and joint reinforcement, and deliberate detailing/connection failures. A separate solver checks 1,152 material, geometry, loading, flexural, and shear combinations independently of the production helpers. The regression suite includes real Streamlit input transitions and chart checks. `verify_biaxial_independent.py` checks the biaxial library solver against an independent fiber-grid reference, closed-form uniaxial blocks, clause anchors and the refusal rules (about 3 minutes); a fast subset runs in the unit tests.
 
-`verification/compare_cleanroom.py` compares the engine with a clean-room calculator written from the two standards without the engine (`verification/cleanroom.py`), on about 3,100 walls in both editions; where the engine follows a different reading, the exception (X1-X8) names the clause and page. `tests/test_cleanroom_crosscheck.py` runs it with the unit tests (set `IPW_SKIP_CROSSCHECK=1` to skip it). `verification/mutation_test.py` applies 447 deliberate errors one at a time (misread clause values, dropped rules, mis-wired inputs in the engine, the load, report and biaxial modules and the two UI files) to a copy of the folder and reports any that the tests and verify scripts do not catch (about 1.5 hours on 16 cores; `--only` runs a subset, `--check` only checks the patterns).
+`verification/compare_cleanroom.py` compares the engine with a clean-room calculator written from the two standards without the engine (`verification/cleanroom.py`), on about 3,100 walls in both editions; where the engine follows a different reading, the exception (X1-X8) names the clause and page. `tests/test_cleanroom_crosscheck.py` runs it with the unit tests (set `IPW_SKIP_CROSSCHECK=1` to skip it). `verification/mutation_test.py` applies 456 deliberate errors one at a time (misread clause values, dropped rules, mis-wired inputs in the engine, the load, report and biaxial modules and the two UI files) to a copy of the folder and reports any that the tests and verify scripts do not catch (about 1.5 hours on 16 cores; `--only` runs a subset, `--check` only checks the patterns).
 
 The folder is also a Python package (`__init__.py` exports `WallInput`, `WallResult` and `calculate_wall`). Inside a package the calculation modules (`in_plane_engine`, `nbc_load_sets`, `load_combinations`, `batch_reporting`, `biaxial_section`, `acceptance_records`) import their siblings relatively (`tests/test_package_import.py`); `batch_ui.py` and `streamlit_app.py` use absolute imports and run only as scripts.
 
 The app checks the entered wall-section actions; it does not solve a building or derive member actions from support conditions. Enter concurrent factored actions, including applicable second-order effects. Generated actions assume linear superposition; copy them to direct mode when final combination-specific analysis is needed. OOP stability, connection force transfer, and detailed reinforcement layout remain explicit designer inputs. Sampled P-M CSV points describe plotted curves; the design check uses direct equilibrium. For the partial-grout lower option, the governing method is evaluated at each case's Pf; both discrete and smeared curves are identified on the chart.
 
-The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The page names the standards under the title, CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata), and the build at the foot (`2026-12-22.01`).
+The engine uses `0.33` for the unreinforced cracked-section eccentricity limit; reference examples that substitute `1/3` differ slightly. The page names the standards under the title, CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata), and the build at the foot (`2026-12-22.02`).
 
 ## Errata applied (S304:24, June 2025)
 
@@ -188,13 +189,14 @@ Page numbers in the code, the tests and the docs are PDF pages of the supplied f
 - CSA S304-14 (175 PDF pages);
 - the current CSA S304:24 print: April 2024, with the June 2025 errata built in (182 PDF pages);
 - the Chapter 7 in-plane design examples (`IP design.pdf`, 102 PDF pages);
-- NBC 2025 Division B, cited with its printed page and its PDF page.
+- NBC 2025 Division B, cited with its printed page and its PDF page;
+- the BC Building Code 2018, Division B, Section 4.1 (it adopts NBC 2015), for the NBC 2015 load combinations: PDF pages of that section.
 
 A printed page number is written "printed pNN". The first April 2024 print of S304:24 had 180 PDF pages. Citations taken from it were renumbered: old p1-68 plus 1, old p75 onward plus 2 (the audit note gives the rule). The September 2026 validation note keeps the pages of its date.
 
 ## Audits and reviews
 
-This build, `2026-12-22.01`, is PR #1 (the 0.4.2 engine integration) with two sets of fixes, ported by hand in port groups G1 to G14, and the fixes of a final review of the whole branch:
+This build, `2026-12-22.02`, is PR #1 (the 0.4.2 engine integration) with two sets of fixes, ported by hand in port groups G1 to G14, and the fixes of a final review of the whole branch:
 
 - [Technical validation, 11 September 2026](docs/validation-2026-09-11.md): the September 2026 audit, build `2026-09-11.01`. It is a historical record; its errata deferral is marked superseded.
 - [Audit fixes, 3 December 2026](docs/audit-2026-12-03.md): what the December audit changed, with clauses, pages and before/after numbers. Its section "Ported onto PR #1" lists where this build follows another rule than the audit build (for example B4, Pd, anchorage, the table development length, Type N wire, the S304:24 dowel rule and the status words), with the final verification runs.

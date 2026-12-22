@@ -14,10 +14,14 @@ companion-zero rows, Note (2) storage increase and H at 1.0 (4.1.3.4.(4)).
 Crane loads (Table 4.1.3.2.-B) are excluded. P and T are not generated for
 S304 designs (4.1.3.2.(4)).
 
-Legacy set (legacy_set): the earlier tool's rows on the S304-14 4.2.2.2 factors
-(PDF p38), for a declared occupancy. Note (4) of 4.2.2.2 raises the companion
-live load from 0.5L to 1.0L for storage occupancies, so a storage occupancy has
-three rows more than an ordinary one. Not an NBC 2025 set.
+Legacy set (legacy_set): for a declared occupancy, each load combination of
+S304-14 4.2.2.2 (PDF p38) and of NBC 2015 Table 4.1.3.2.-A without crane loads.
+The NBC 2015 table was read in the BC Building Code 2018, which adopts it
+(Division B Section 4.1, PDF p4-5). The two codes have other companion factors
+where live load and snow act together, and both raise the companion L of a
+storage occupancy (4.2.2.2 Note (4); NBC 2015 4.1.3.2.(7)): an ordinary occupancy
+has R27 / R28 where a storage one has R22-R24, R29 and R30. The tags of a row
+name the code that asks for it. Not an NBC 2025 set.
 
 Factors are magnitudes. W and E rows are expanded for both signs by
 expand_directions(); the fixed parts W_fixed and E_fixed take the row's W / E
@@ -270,24 +274,14 @@ def sls_set(conditions: LoadConditions) -> tuple[FactorRow, ...]:
 
 def _legacy(number: int, name: str, d: float, l: float = 0.0, s: float = 0.0, w: float = 0.0, e: float = 0.0) -> FactorRow:
     factors = dict(zip(("D", "L", "S", "W", "E"), (d, l, s, w, e)))
-    tags = ("legacy reference",)
-    if number in (2, 3):
-        tags += ("matches no supplied table",)
-    elif number in (6, 7):
-        tags += ("S304-14 4.2.2.2 case 3 with the Note (4) companion 1.0L",)
-    elif 21 < number < 25:
-        tags += (f"S304-14 4.2.2.2 case {5 if e else 4} with the Note (4) companion 1.0L",)
-    elif 14 < number < 22:
-        tags += ("principal-only row (companion load taken as zero)",)
-    else:
-        tags += ("S304-14 4.2.2.2 row as tabulated",)
-    return FactorRow(f"R{number:02}", name, factors, "ULS", 0, tags)
+    return FactorRow(f"R{number:02}", name, factors, "ULS", 0, ("legacy reference",))
 
 
-# The 14 rows of the earlier tool, named by content (not "NBC 2015/2020"):
-# ten equal S304-14 4.2.2.2 rows; R06/R07 are its case 3 with the Note (4)
-# companion 1.0L; R02/R03 match no supplied table (1.0S where case 2 prints
-# 0.5S: R25/R26). Not an NBC 2025 set.
+# The 14 rows of the earlier tool are NBC 2015 Table 4.1.3.2.-A (no crane loads)
+# for an ordinary occupancy (BC Building Code 2018, PDF p4-5). Ten of them are
+# S304-14 4.2.2.2 rows too (PDF p38). R02/R03 (1.0S) and, for an ordinary
+# occupancy, R06/R07 (1.0L) are NBC 2015 only; 4.2.2.2 prints 0.5S and 0.5L there
+# (R25-R28). For a storage occupancy R06/R07 are case 3 of 4.2.2.2 with Note (4).
 LEGACY_REFERENCE_14 = (
     _legacy(1, "1.4D", 1.4),
     _legacy(2, "1.25D + 1.5L + 1.0S", 1.25, 1.5, 1.0),
@@ -306,8 +300,8 @@ LEGACY_REFERENCE_14 = (
 )
 # G11 (L-1): every companion row above has its principal load without the
 # companion (S304-14 4.2.2.2, PDF p38: "the applicable combination being that
-# which results in the most critical effect"; NBC 2025 4.1.3.2.(3), PDF p452,
-# says the same in words). Without them the lowest axial load never meets the
+# which results in the most critical effect"; NBC 2015 and NBC 2025
+# 4.1.3.2.(3) ask for these rows in words). Without them the lowest axial load never meets the
 # full wind or earthquake load: 0.9D + 1.4W can fail where every R10-R14 case
 # passes. The rows are appended so R01-R14 keep their IDs.
 LEGACY_PRINCIPAL_ONLY = (
@@ -324,13 +318,14 @@ LEGACY_REFERENCE = LEGACY_REFERENCE_14 + LEGACY_PRINCIPAL_ONLY
 # factor 0.5 for live load, L, shall be increased to 1.0 for storage
 # occupancies." It applies to the companion L of cases 3, 4 and 5. R06/R07 carry
 # it in case 3; R10, R11 and R14 keep 0.5L, so a storage occupancy also needs
-# these three rows. Appended, so R01-R21 keep their IDs and order.
+# these three rows. NBC 2015 4.1.3.2.(7) gives the same 1.0L here (0.5 + 0.5).
+# Appended, so R01-R21 keep their IDs and order.
 LEGACY_STORAGE = (
     _legacy(22, "1.25D + 1.0L + 1.4W", 1.25, 1.0, w=1.4),
     _legacy(23, "0.9D + 1.0L + 1.4W", 0.9, 1.0, w=1.4),
     _legacy(24, "1.0D + 1.0L + 0.25S + 1.0E", 1.0, 1.0, 0.25, e=1.0),
 )
-# Final review (F16): the printed combinations that lay between two rows: case
+# Final review (F16): the S304-14 4.2.2.2 combinations that lay between two rows: case
 # 2 with 0.5S (R15/R16 have no S, R02/R03 1.0S) and, for an ordinary occupancy,
 # case 3 with 0.5L (R17/R18 have no L, R06/R07 1.0L). Passing the rows on both
 # sides proves nothing for them where the companion load carries an in-plane
@@ -346,35 +341,69 @@ LEGACY_SNOW_WITH_LIVE = (
     _legacy(27, "1.25D + 0.5L + 1.5S", 1.25, 0.5, 1.5),
     _legacy(28, "0.9D + 0.5L + 1.5S", 0.9, 0.5, 1.5),
 )
-# The words of S304-14 Note (4). Not OCCUPANCIES: NBC 2025 4.1.3.2.(7) names
-# storage areas, equipment areas and service rooms.
+# Final review (F19): case 3 of NBC 2015 Table 4.1.3.2.-A for a storage occupancy.
+# 4.1.3.2.(7) (BC Building Code 2018, PDF p4) increases the companion factor of L
+# by 0.5, so the 1.0L of case 3 becomes 1.5L; R06/R07 stop at the 1.0L of S304-14
+# Note (4). Appended, so R01-R28 keep their IDs and order.
+LEGACY_STORAGE_SNOW_WITH_LIVE = (
+    _legacy(29, "1.25D + 1.5L + 1.5S", 1.25, 1.5, 1.5),
+    _legacy(30, "0.9D + 1.5L + 1.5S", 0.9, 1.5, 1.5),
+)
+# The words of S304-14 Note (4). Not OCCUPANCIES: 4.1.3.2.(7) of NBC 2015 and of
+# NBC 2025 names storage areas, equipment areas and service rooms.
 LEGACY_OCCUPANCIES = ("ordinary", "storage")
 _LEGACY_OCCUPANCY_TAGS = {occupancy: f"{occupancy} occupancy" for occupancy in LEGACY_OCCUPANCIES}
-_LEGACY_CONTENT = ("R01-R14 are the earlier rows (ten equal S304-14 4.2.2.2 as tabulated; R06/R07 are its case 3 with "
-                   "the Note (4) companion 1.0L; R02/R03 match no supplied table), R15-R21 their principal loads "
-                   "alone (companion taken as zero), R25/R26 case 2 with 0.5S as tabulated")
-_LEGACY_ORDINARY_CONTENT = "R27/R28, case 3 with 0.5L as tabulated"
-_LEGACY_STORAGE_CONTENT = "R22-R24, cases 4 and 5 with the Note (4) companion 1.0L"
+_LEGACY_COMBINATIONS_OF = "the load combinations of S304-14 4.2.2.2 and of NBC 2015 Table 4.1.3.2.-A without crane loads"
 # The whole set; legacy_label gives the text of the rows of one occupancy.
-LEGACY_LABEL = (f"Legacy reference set (not NBC 2025): {_LEGACY_CONTENT}; an ordinary occupancy also has "
-                f"{_LEGACY_ORDINARY_CONTENT}, a storage occupancy {_LEGACY_STORAGE_CONTENT}")
+LEGACY_LABEL = f"Legacy reference set (not NBC 2025): {_LEGACY_COMBINATIONS_OF}, by occupancy"
 _LEGACY_LABELS = {
-    "ordinary": (f"Legacy reference set, ordinary occupancy (not NBC 2025): {_LEGACY_CONTENT}, and "
-                 f"{_LEGACY_ORDINARY_CONTENT}; not for a storage occupancy, whose companion L is 1.0 with 1.4W and 1.0E too (Note (4))"),
-    "storage": (f"Legacy reference set, storage occupancy (not NBC 2025): {_LEGACY_CONTENT}, and "
-                f"{_LEGACY_STORAGE_CONTENT}"),
+    "ordinary": (f"Legacy reference set, ordinary occupancy (not NBC 2025): {_LEGACY_COMBINATIONS_OF} (R01-R21, "
+                 "R25-R28); not for a storage occupancy, whose companion L is larger"),
+    "storage": (f"Legacy reference set, storage occupancy (not NBC 2025): {_LEGACY_COMBINATIONS_OF} (R01-R26, R29, R30), "
+                "with the companion L of S304-14 Note (4) and NBC 2015 4.1.3.2.(7)"),
 }
 
 
+def _legacy_source(number: int, occupancy: str) -> str:
+    """Which code asks for legacy row `number` (F19): S304-14 4.2.2.2 (PDF p38), NBC 2015 Table 4.1.3.2.-A
+    (BC Building Code 2018, PDF p4-5), both, or neither."""
+    s304, nbc2015 = "S304-14 4.2.2.2", "NBC 2015 Table 4.1.3.2.-A"
+    storage = occupancy == "storage"
+    if 15 <= number <= 21:
+        return "principal-only row (companion load taken as zero): NBC 2015 4.1.3.2.(3)"
+    if number in (2, 3):
+        return f"{nbc2015} case 2 (companion 1.0S)"
+    if number in (6, 7):
+        return (f"{s304} case 3 with the Note (4) companion 1.0L" if storage
+                else f"{nbc2015} case 3 (companion 1.0L)")
+    if number in (10, 11, 14) and storage:
+        return "companion 0.5L: asked for by neither code for a storage occupancy"
+    if number in (22, 23, 24):
+        case = 5 if number == 24 else 4
+        return f"{s304} case {case} with the Note (4) companion 1.0L and {nbc2015} case {case} with 4.1.3.2.(7)"
+    if number in (25, 26):
+        return f"{s304} case 2 as tabulated (companion 0.5S)"
+    if number in (27, 28):
+        return f"{s304} case 3 as tabulated (companion 0.5L)"
+    if number in (29, 30):
+        return f"{nbc2015} case 3 with the 4.1.3.2.(7) companion 1.5L"
+    case = {1: 1, 4: 2, 5: 2, 8: 3, 9: 3, 10: 4, 11: 4, 12: 4, 13: 4, 14: 5}[number]
+    return f"{s304} and {nbc2015} case {case} as tabulated"
+
+
 def legacy_set(occupancy: str) -> tuple[FactorRow, ...]:
-    """Legacy rows for the declared occupancy of the area carrying L (S304-14 4.2.2.2 Note (4), PDF p38):
-    "ordinary" R01-R21 and R25-R28, "storage" R01-R26. No default: an undeclared or unknown occupancy is refused."""
+    """Legacy rows for the declared occupancy of the area carrying L (S304-14 4.2.2.2 Note (4), PDF p38; NBC 2015
+    4.1.3.2.(7)): "ordinary" R01-R21 and R25-R28, "storage" R01-R26, R29 and R30. The second tag of a row names the
+    code that asks for it. No default: an undeclared or unknown occupancy is refused."""
     if occupancy not in LEGACY_OCCUPANCIES:
         raise ValueError(f"Legacy reference set: declare the occupancy of the area carrying L, one of "
-                         f"{', '.join(LEGACY_OCCUPANCIES)} (S304-14 4.2.2.2 Note (4)); got {occupancy!r}.")
+                         f"{', '.join(LEGACY_OCCUPANCIES)} (S304-14 4.2.2.2 Note (4); NBC 2015 4.1.3.2.(7)); "
+                         f"got {occupancy!r}.")
     rows = (LEGACY_REFERENCE + (LEGACY_STORAGE if occupancy == "storage" else ()) + LEGACY_LIVE_WITH_SNOW
-            + (LEGACY_SNOW_WITH_LIVE if occupancy == "ordinary" else ()))
-    return tuple(replace(row, tags=row.tags + (_LEGACY_OCCUPANCY_TAGS[occupancy],)) for row in rows)
+            + (LEGACY_SNOW_WITH_LIVE if occupancy == "ordinary" else ())
+            + (LEGACY_STORAGE_SNOW_WITH_LIVE if occupancy == "storage" else ()))
+    return tuple(replace(row, tags=row.tags + (_legacy_source(int(row.row_id[1:]), occupancy),
+                                               _LEGACY_OCCUPANCY_TAGS[occupancy])) for row in rows)
 
 
 def legacy_label(tags: Sequence[str]) -> str:
@@ -430,7 +459,7 @@ def unused_contribution_findings(nonzero_types: Sequence[str], rows: Sequence[Fa
 __all__ = [
     "BASE_TYPES", "FIXED_PART", "IMPORTANCE_ULS", "LEGACY_LABEL", "LEGACY_LIVE_WITH_SNOW", "LEGACY_OCCUPANCIES",
     "LEGACY_PRINCIPAL_ONLY", "LEGACY_REFERENCE", "LEGACY_REFERENCE_14", "LEGACY_SNOW_WITH_LIVE", "LEGACY_STORAGE",
-    "LOAD_TYPES",
+    "LEGACY_STORAGE_SNOW_WITH_LIVE", "LOAD_TYPES",
     "OCCUPANCIES", "PARKING_DECKS", "PART_TYPES", "REVERSIBLE", "ROOF_LIVE_LOADS", "SLS_IMPORTANCE",
     "FactorRow", "LoadConditions", "expand_directions", "factor_findings", "legacy_label", "legacy_set",
     "sls_set", "soil_factor",

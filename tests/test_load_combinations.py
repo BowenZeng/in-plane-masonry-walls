@@ -46,7 +46,8 @@ class CombinationTests(unittest.TestCase):
     def test_reference_set_expands_to_37_cases_and_ids_survive_reordering(self):
         # WP1 / G11 (L-1): the legacy set has 14 rows (23 cases) plus the principal-only
         # rows R15-R21 (4 single cases + 3 W/E rows x 2 = 10 cases) and R25-R28 (F16: 1.5L with
-        # 0.5S and 1.5S with 0.5L, no W or E, 4 cases): 37 cases for the base load types; the NBC 2025 set of the ordinary fixture (one L, one S, no parts) has 33.
+        # 0.5S and 1.5S with 0.5L, no W or E, 4 cases): 37 cases for the base load types; the
+        # NBC 2025 set of the ordinary fixture (one L, one S, no parts) has 33.
         # C02: every non-zero contribution must be applied by an enabled row, so
         # the legacy set gets D, L, S, W, E and the NBC run also H.
         actions = {key: lc.Action(1, 2, 3) for key in ("D", "L", "S", "W", "E")}

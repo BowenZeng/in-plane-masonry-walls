@@ -12,6 +12,7 @@ its errata deferral superseded. No calculation is involved.
 import importlib.util
 import pathlib
 import re
+import sys
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -60,6 +61,48 @@ class PR1ReviewNote(unittest.TestCase):
                 self.assertIn(cells[1], ("high", "medium", "low"))
                 self.assertRegex(cells[3], r"^G1?\d `[0-9a-f]{7}`")
                 self.assertGreaterEqual(len(cells[4]), len("As ER-4."))
+
+    def test_no_text_calls_a_row_of_nbc_2015_optional(self):
+        """F19: R02 / R03 (1.5L + 1.0S) and R06 / R07 (1.5S + 1.0L) are cases 2 and 3 of NBC 2015 Table 4.1.3.2.-A (BC
+        Building Code 2018, Division B Section 4.1, PDF p4). No text says that a fail there does not count, how to leave
+        them out, or that they match no table; the guide names the source of the NBC 2015 table."""
+        texts = {name: read(name) for name in ("README.md", "docs/load-combinations.md", "batch_ui.py",
+                                               "nbc_load_sets.py", "load_combinations.py")}
+        texts["open points"] = self.text.split("\n## Open points")[1]
+        for name, text in texts.items():
+            for phrase in ("not a fail", "disable them", "leave them out", "no supplied table", "Removing them"):
+                with self.subTest(text=name, phrase=phrase):
+                    self.assertNotIn(phrase, " ".join(text.split()))
+        guide = " ".join(texts["docs/load-combinations.md"].split())
+        self.assertIn("https://free.bcpublications.ca/civix/document/id/public/bcbc2018/bcbc_2018dbp4s41", guide)
+        self.assertIn("a copy without soil of **every** 1.0D + 1.0E row", guide)
+        self.assertIn("1.5 if the soil is saturated (4.1.3.2.(9)", guide)
+        # The guide's table and the row tags name the same codes (the tags are checked by hand in
+        # tests/test_nbc_load_sets.py, LegacyRowsOfBothCodes).
+        spec = importlib.util.spec_from_file_location("ipw_load_sets", REPO / "nbc_load_sets.py")
+        nbc = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = nbc  # its dataclasses look the module up
+        self.addCleanup(sys.modules.pop, spec.name)
+        spec.loader.exec_module(nbc)
+        table = [[cell.strip() for cell in line.strip("|").split(" | ")]
+                 for line in texts["docs/load-combinations.md"].splitlines() if re.match(r"\| R\d\d(-| )", line)]
+        for column, occupancy in ((2, "ordinary"), (3, "storage")):
+            tags = {int(row.row_id[1:]): row.tags[1] for row in nbc.legacy_set(occupancy)}
+            listed = {}
+            for cells in table:
+                numbers = [int(n) for n in re.findall(r"R(\d\d)", cells[0])]
+                if "-" in cells[0]:
+                    numbers = list(range(numbers[0], numbers[1] + 1))
+                listed.update({n: cells[column] for n in numbers})
+            self.assertEqual(sorted(listed), list(range(1, 31)))
+            for number, cell in listed.items():
+                with self.subTest(occupancy=occupancy, row=number, cell=cell):
+                    self.assertEqual(cell == "not in the set", number not in tags)
+                    if number in tags:
+                        both = cell.startswith("both codes")
+                        self.assertEqual(both or cell.startswith("S304-14"), "S304-14" in tags[number])
+                        self.assertEqual(both or cell.startswith("NBC 2015"), "NBC 2015" in tags[number])
+                        self.assertEqual(cell == "neither code", "neither code" in tags[number])
 
     def test_open_points_and_the_bx4_decision_are_stated(self):
         self.assertIn("## Open points", self.text)
@@ -142,7 +185,7 @@ class ReadmeAndAuditNote(unittest.TestCase):
 
     def test_docs_name_the_page_build(self):
         marker = build_marker()
-        self.assertEqual(marker, "2026-12-22.01")
+        self.assertEqual(marker, "2026-12-22.02")
         for name in ("README.md", "docs/audit-2026-12-03.md", "docs/pr1-review-2026-12.md"):
             with self.subTest(doc=name):
                 self.assertIn(f"`{marker}`", read(name))

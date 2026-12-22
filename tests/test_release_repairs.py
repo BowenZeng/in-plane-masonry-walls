@@ -338,7 +338,7 @@ class CalculationSemanticsTests(unittest.TestCase):
     TAGS = ("IP release repairs 2026-11", "G1 (", "G2 (", "G3 (", "G4 (", "G5 (", "G6 (", "G7 (",
             "G5 review (", "G7 review (", "G8 (", "G9 (", "G11 (", "G8 review (", "Final review URM uplift (",
             "Final review horizontal steel (", "Final review cut-off depth (", "Final review legacy storage rows (",
-            "Final review legacy tabulated companions (")
+            "Final review legacy tabulated companions (", "Final review NBC 2015 storage rows (")
     # G11: updated on purpose for the loads entry (L-1, L-2, ND-2, ND-M1, L-4, loads M-2): Pd used =
     # min(Pd_case, Pf), N_up in Pd_case, no default D_cnt, legacy principal-only rows, ULS-specified gate.
     # G8 review: updated on purpose: the computed Auc of a reinforced wall is Ae while the effective section
@@ -354,7 +354,9 @@ class CalculationSemanticsTests(unittest.TestCase):
     # adds R22-R24, the companion 1.0L of S304-14 4.2.2.2 Note (4) (368d6be7... -> bf86d169...).
     # Final review (F16): updated on purpose: the legacy set gains the printed companions that lay between two rows,
     # 1.5L + 0.5S (R25 / R26) and, for an ordinary occupancy, 1.5S + 0.5L (R27 / R28) (bf86d169... -> 9c3461f9...).
-    PINNED = "9c3461f9039463b2aecee5f1e611af043439ba1b77d7b0ef62bace4692cf24af"
+    # Final review (F19): updated on purpose: a storage occupancy gains 1.5L + 1.5S (R29 / R30), case 3 of NBC 2015
+    # Table 4.1.3.2.-A with the companion L raised by 0.5 (4.1.3.2.(7)) (9c3461f9... -> 83b36480...).
+    PINNED = "83b3648023c24dde7773b681e5f15281714069f170bad763e7960e63f2b0a732"
 
     def test_every_port_group_entry_is_present(self):
         for tag in self.TAGS:

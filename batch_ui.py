@@ -23,20 +23,20 @@ UNDECLARED = "Not declared"
 # declared conditions (no condition has a default); the legacy set is labelled
 # by its content; custom rows are the user's own.
 NBC_SET = "NBC 2025 Table 4.1.3.2.-A (declare the load conditions)"
-# G11 (L-1): the 14 earlier rows and their 7 principal-only rows; final review
-# (F15): for a storage occupancy also R22-R24 (S304-14 4.2.2.2 Note (4)); (F16)
-# R25/R26 = 1.5L + 0.5S, and R27/R28 = 1.5S + 0.5L for an ordinary occupancy.
+# The rows of S304-14 4.2.2.2 and of NBC 2015 Table 4.1.3.2.-A for the declared
+# occupancy (G11, L-1; final review, F15, F16 and F19): nbc.legacy_set.
 LEGACY_SET = "Legacy reference set with principal-only rows (not NBC 2025)"
 CUSTOM_SET = "Custom factors"
 LOAD_SETS = (NBC_SET, LEGACY_SET, CUSTOM_SET)
 # F15: the legacy set asks for the occupancy in the words of S304-14 Note (4)
 # ("storage occupancies"). It has its own stored answer: the NBC 2025 form asks
 # another question (4.1.3.2.(7): storage areas, equipment areas, service rooms),
-# so an answer is not carried from one set to the other.
+# so an answer is not carried from one set to the other. NBC 2015 4.1.3.2.(7)
+# has the wording of NBC 2025; the help says what that means here (F19).
 LEGACY_OCCUPANCY_OPTIONS = {
     UNDECLARED: None,
-    "Ordinary occupancy (companion 0.5L as tabulated)": "ordinary",
-    "Storage occupancy (companion 1.0L, S304-14 4.2.2.2 Note (4))": "storage",
+    "Ordinary occupancy (companion L as tabulated)": "ordinary",
+    "Storage occupancy (larger companion L: S304-14 Note (4), NBC 2015 4.1.3.2.(7))": "storage",
 }
 
 # F18: the "Load set" text of the one placeholder case that stands for a set
@@ -129,28 +129,29 @@ SET_CAPTIONS = {
               f"rows are generated). {_E_BASIS} Both editions are checked with these cases: for S304-14, whose 4.2.2.2 "
               "table prints 1.5S and 1.4W for the specified loads of its own NBC edition, NBC 2025 loads are a project "
               "decision."),
-    LEGACY_SET: (f"{nbc.LEGACY_LABEL}. Load basis: the S304-14 4.2.2.2 factors (1.5L, "
-                 "1.5S, 1.4W) on specified loads of the NBC edition used with S304-14 (e.g. 1-in-50 S and W of NBC 2015 "
-                 "with their importance factors), not NBC 2025 ULS-specified loads. Coverage: for the declared "
-                 "occupancy each 4.2.2.2 combination is a row of its own. For a storage occupancy the companion L is 1.0 "
-                 "(Note (4)): R06/R07 with 1.5S, R22/R23 with 1.4W, R24 with 0.25S + 1.0E. Some rows carry a larger "
-                 "companion than 4.2.2.2 asks for: R02/R03 (1.0S, printed 0.5S in R25/R26) and, for an ordinary "
-                 "occupancy, R06/R07 (1.0L, printed 0.5L in R27/R28). A fail in these rows alone is not a fail under "
-                 "4.2.2.2; to leave them out, copy the rows to custom factors and disable them. Not covered, use custom rows: H at 1.5, P at 1.0 and T at "
-                 "1.25 (Note (1)); the optional 1.25L for liquids in tanks (Note (3)); 1.5 in place of 1.25 on soil, "
-                 "superimposed earth, plants and trees (Note (5)). P and T go in there as Other, not in D: their factors are "
-                 "the same in every row, so enter their factored sum at factor 1.0 if both apply. Soil goes in there as "
-                 "Other too, not in D, but unfactored, with its own factor in each row: 1.4 with 1.4D, 1.5 with 1.25D, 0.9 "
-                 "with 0.9D and 1.0 with 1.0D + 1.0E (Notes (2) and (5)). Where the soil is not part of the "
-                 "load-resisting system its counteracting weight is left out (NBC 4.1.4.1.(6)): 0 with 0.9D, and a second "
-                 "1.0D + 1.0E row without it. Soil together with P or T: enter direct factored cases. "
-                 f"{_E_BASIS} W and E rows are checked in both senses. {_PD_RULE} {_CRANE}"),
+    # F19: which code asks for each group of rows; the full table is in docs/load-combinations.md.
+    LEGACY_SET: (f"{nbc.LEGACY_LABEL}; each combination is a row of its own, and its tag names the code that asks for "
+                 "it. The two codes differ where live load and snow act together. NBC 2015: 1.0S with 1.5L (R02/R03) and "
+                 "1.0L with 1.5S (R06/R07), for storage 1.5L with 1.5S (R29/R30, 4.1.3.2.(7)). S304-14: 0.5S with 1.5L "
+                 "(R25/R26) and 0.5L with 1.5S (R27/R28), for storage 1.0L with 1.5S (R06/R07, Note (4)). For storage both "
+                 "ask for 1.0L with 1.4W and 1.0E (R22-R24), and neither for R10, R11 and R14 (0.5L). Load basis: "
+                 "specified loads of NBC 2015, the edition S304-14 refers to (1-in-50 S and W with their importance "
+                 "factors), not NBC 2025 ULS-specified loads. S304:24 5.2.2 takes the combinations from the NBC: a project "
+                 "on NBC 2025 uses the NBC 2025 set. Not covered, use custom rows (docs/load-combinations.md): H at 1.5, P "
+                 "at 1.0 and T at 1.25; the optional 1.25L for liquids in tanks; a partition allowance that counteracts; "
+                 "soil, superimposed earth, plants and trees. P and T go in there as Other, as one factored sum at factor "
+                 "1.0. Soil goes in as Other too, not in D, but unfactored, with its own factor in each row: 1.4 with 1.4D "
+                 "(1.5 if saturated, NBC 4.1.3.2.(9)), 1.5 with 1.25D, 0.9 with 0.9D and 1.0 with 1.0D + 1.0E. Where the "
+                 "soil is not part of the load-resisting system its counteracting weight is left out (NBC 4.1.4.1.(6)): 0 "
+                 "with 0.9D, and a copy without soil of every 1.0D + 1.0E row. Soil together with P or T: enter direct "
+                 f"factored cases. {_E_BASIS} W and E rows are checked in both senses. {_PD_RULE} {_CRANE}"),
     CUSTOM_SET: ("Custom factors are magnitudes (negative factors are refused); W and E rows are checked in both senses "
                  "and their fixed parts never reverse. Enter 0 for absent terms; a part column applies only where its "
                  "factor is entered. Custom rows are not checked against NBC 2025: confirm the project basis and add "
                  "the principal-only rows yourself. The table starts with the legacy rows of an ordinary occupancy. For "
                  "a storage occupancy the companion L is larger: 1.0L with 1.5S, 1.4W and 1.0E (S304-14 4.2.2.2 Note "
-                 f"(4)), or 0.5 more than tabulated (NBC 2025 4.1.3.2.(7)). {_E_BASIS} {_PD_RULE} {_CRANE}"),
+                 "(4)), or 0.5 more than tabulated (4.1.3.2.(7) of NBC 2015 and NBC 2025). "
+                 f"{_E_BASIS} {_PD_RULE} {_CRANE}"),
 }
 
 
@@ -285,7 +286,8 @@ def _chosen_set() -> tuple[tuple[lc.Combination, ...], nbc.LoadConditions | None
         if occupancy is None:
             return (), None, "legacy reference", (
                 "Declare the occupancy of the area carrying L before the legacy rows are generated (it has no "
-                "default): S304-14 4.2.2.2 Note (4) raises the companion 0.5L to 1.0L for storage occupancies.")
+                "default): the companion L is larger for a storage occupancy (S304-14 4.2.2.2 Note (4), NBC 2015 "
+                "4.1.3.2.(7)).")
         return lc.LEGACY_COMBINATIONS(occupancy), None, "legacy reference", ""
     return lc.combinations_from_rows(st.session_state.custom_factor_rows), None, "custom", ""
 
@@ -322,7 +324,7 @@ def _conditions_form() -> None:
                          "Table 4.1.3.2.-A applies 1.0S and 1.0W (companions 0.7S / 0.35S / 0.15S and 0.3W) to the "
                          "NBC 2025 ULS-specified snow and wind loads, with the ULS importance factors of Table "
                          "4.1.6.2. and Table 4.1.7.3. Loads on another basis are not combined here: convert them, or "
-                         "use the legacy (S304-14 4.2.2.2 factors) or custom set.")
+                         "use the legacy (S304-14 4.2.2.2 and NBC 2015 factors) or custom set.")
         soil_depth = columns[0].number_input(
             "Soil depth hs (m), D_soil only", min_value=0.01, value=declared["soil_depth_m"], step=0.1,
             key=f"nbc_soil_depth_{version}",
@@ -366,8 +368,8 @@ def _set_selector() -> None:
     # where the selectbox is not rendered.
     st.session_state.load_set_choice = st.selectbox(
         "ULS load-combination set", LOAD_SETS, index=LOAD_SETS.index(st.session_state.load_set_choice),
-        key="load_set", help="NBC 2025 rows need the declared conditions below; the legacy set is a reference only and "
-                             "needs the occupancy of the area carrying L; custom rows are entered by you.")
+        key="load_set", help="NBC 2025 rows need the declared conditions below; the legacy set is for loads of NBC "
+                             "2015 and needs the occupancy of the area carrying L; custom rows are entered by you.")
     if st.session_state.load_set_choice == LEGACY_SET:
         # F15: stored like the set choice. A change reruns the page at once, so
         # no result of the previous occupancy stays on it.
@@ -375,11 +377,11 @@ def _set_selector() -> None:
         st.session_state.legacy_occupancy = st.selectbox(
             "Occupancy of the area carrying L", options, index=options.index(st.session_state.legacy_occupancy),
             key="legacy_occupancy_choice",
-            help="S304-14 4.2.2.2 Note (4): the companion-load factor 0.5 for live load L shall be increased to 1.0 for "
-                 "storage occupancies. A storage occupancy has R22 to R24 (1.0L with 1.4W and with 0.25S + 1.0E); an "
-                 "ordinary one has R27 / R28 (0.5L with 1.5S). Not declared: no rows are generated. The answer "
-                 "in the NBC 2025 form is not used here: NBC 2025 4.1.3.2.(7) also names equipment areas and service rooms; choose storage for them if the NBC edition "
-                 "of the project raises their companion L.")
+            help="Storage raises the companion L: S304-14 4.2.2.2 Note (4) from 0.5 to 1.0; NBC 2015 4.1.3.2.(7) by 0.5, to "
+                 "1.5L with 1.5S and 1.0L with 1.4W or 1.0E. Under NBC 2015 the storage answer also applies to equipment "
+                 "areas and service rooms. Note (4) names storage only, so for those areas S304-14 also asks for 0.5L with "
+                 "1.5S: add 1.25D / 0.9D + 0.5L + 1.5S as custom rows. Not declared: no rows are generated. The answer in "
+                 "the NBC 2025 form is not used here.")
 
 
 def _generated_editor(chosen) -> None:
@@ -870,8 +872,8 @@ def render_batch(wall: engine.WallInput) -> None:
         # G11 (L-4): both editions are checked with the same cases; the load basis is the chosen set's.
         st.caption("Both editions are checked with the same cases. With the NBC 2025 set the S304-14 column uses NBC "
                    "2025 ULS-specified loads by project decision (S304-14 4.2.2.2 prints its own factors for the "
-                   "specified loads of its NBC edition); the legacy set uses the S304-14 4.2.2.2 factors. The load "
-                   "set of each case is in the provenance table and the exports.")
+                   "specified loads of its NBC edition); the legacy set has the combinations of S304-14 4.2.2.2 and "
+                   "of NBC 2015. The load set of each case is in the provenance table and the exports.")
         with st.expander("Case actions and combination provenance"):
             st.dataframe(frame[["Case ID", "Edition", "Section", "Load basis", "Load set", "Source", "Factors",
                                 "Direction", "P (kN)", "Signed M (kN-m)", "Signed V (kN)", "Self-weight treatment",

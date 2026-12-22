@@ -85,9 +85,9 @@ def slide_24(pd, developed_bars):
 
 LEGACY_SET = "Legacy reference set with principal-only rows (not NBC 2025)"
 OCCUPANCY = "Occupancy of the area carrying L"
-# F15: the legacy set needs the occupancy (S304-14 4.2.2.2 Note (4)); it has no default.
-LEGACY_ORDINARY = "Ordinary occupancy (companion 0.5L as tabulated)"
-LEGACY_STORAGE = "Storage occupancy (companion 1.0L, S304-14 4.2.2.2 Note (4))"
+# F15: the legacy set needs the occupancy (S304-14 4.2.2.2 Note (4), NBC 2015 4.1.3.2.(7)); it has no default.
+LEGACY_ORDINARY = "Ordinary occupancy (companion L as tabulated)"
+LEGACY_STORAGE = "Storage occupancy (larger companion L: S304-14 Note (4), NBC 2015 4.1.3.2.(7))"
 ORDINARY_CONDITIONS = (("Importance category", "Normal"),
                        ("Occupancy of the area carrying L", "Ordinary (companion L as tabulated)"),
                        ("Roof live load", "Roof live load included in L"),
@@ -221,7 +221,7 @@ class StreamlitRegressionTests(unittest.TestCase):
     def test_page_shows_the_build_of_the_audit_port(self):
         """G14 (E2): the footer names the release build of the audit port; PR #1's build is gone."""
         captions = [c.value for c in self.app.caption]
-        self.assertIn("Build 2026-12-22.01", captions)
+        self.assertIn("Build 2026-12-22.02", captions)
         self.assertNotIn("Build 2026-11-02.01", captions)
 
     def test_default_row_carries_its_dead_load(self):
@@ -398,13 +398,18 @@ class StreamlitRegressionTests(unittest.TestCase):
         """Final review (F15): S304-14 4.2.2.2 Note (4) (PDF p38) raises the companion 0.5L to 1.0L for storage
         occupancies. The legacy set asks for the occupancy with no default. Both: R01-R21 (33 cases) and
         R25 / R26, 1.5L + 0.5S. Ordinary: also R27 / R28, 1.5S + 0.5L: 37 cases, 74 result rows. Storage: also R22
-        1.25D + 1.0L + 1.4W, R23 0.9D + 1.0L + 1.4W and R24 1.0D + 1.0L + 0.25S + 1.0E, each in two directions: 33 +
-        2 + 6 = 41 cases, 82 result rows. D 150 + 102.980475 kN, L 80 kN: R10 Pf = 1.25 x
-        252.980475 + 0.5 x 80 = 356.22559 kN, R22 Pf = 316.22559 + 80 = 396.22559 kN."""
+        1.25D + 1.0L + 1.4W, R23 0.9D + 1.0L + 1.4W and R24 1.0D + 1.0L + 0.25S + 1.0E, each in two directions, and R29 /
+        R30, 1.5L + 1.5S (NBC 2015 Table 4.1.3.2.-A case 3 with 4.1.3.2.(7); F19): 33 + 2 + 6 + 2 = 43 cases, 86 result
+        rows. D 150 + 102.980475 kN, L 80 kN: R10 Pf = 1.25 x 252.980475 + 0.5 x 80 = 356.22559 kN, R22 Pf = 316.22559 +
+        80 = 396.22559 kN, R29 Pf = 316.22559 + 1.5 x 80 = 436.22559 kN."""
         self.generated_mode(LEGACY_SET)
         occupancy = control(self.app, "selectbox", OCCUPANCY)
         self.assertEqual(occupancy.value, "Not declared")
         self.assertIn("Note (4)", occupancy.help)
+        # F19: NBC 2015 4.1.3.2.(7) names equipment areas and service rooms too; S304-14 Note (4) does not, so its
+        # case 3 with 0.5L is left to custom rows there.
+        self.assertIn("Under NBC 2015 the storage answer also applies to equipment areas and service rooms", occupancy.help)
+        self.assertIn("add 1.25D / 0.9D + 0.5L + 1.5S as custom rows", occupancy.help)
         frame = self.results()
         self.assertEqual(set(frame["Case ID"]), {"legacy reference"})
         self.assertTrue((frame["IP resistance"] == "INVALID").all())
@@ -414,11 +419,22 @@ class StreamlitRegressionTests(unittest.TestCase):
         # F18: the placeholder case names the set, not "Direct factored case".
         self.assertEqual(self.load_sets(),
                          {"Legacy reference set, occupancy not declared (not NBC 2025) (rows not generated)"})
-        # F17: soil has its own factor in each row (S304-14 4.2.2.2 Notes (2) and (5)); only P and T can be summed.
+        # F17: soil has its own factor in each row (S304-14 4.2.2.2 Notes (2) and (5)); only P and T can be summed. F22:
+        # 1.5 with 1.4D for saturated soil (4.1.3.2.(9) of NBC 2015 and 2025). F20: every 1.0D + 1.0E row needs its
+        # copy without soil that does not resist (4.1.4.1.(6)).
         caption = next(c.value for c in self.app.caption if c.value.startswith("Legacy reference set"))
-        self.assertIn("unfactored, with its own factor in each row: 1.4 with 1.4D, 1.5 with 1.25D, 0.9 with 0.9D and "
-                      "1.0 with 1.0D + 1.0E (Notes (2) and (5))", caption)
+        self.assertIn("unfactored, with its own factor in each row: 1.4 with 1.4D (1.5 if saturated, NBC 4.1.3.2.(9)), "
+                      "1.5 with 1.25D, 0.9 with 0.9D and 1.0 with 1.0D + 1.0E", caption)
+        self.assertIn("0 with 0.9D, and a copy without soil of every 1.0D + 1.0E row", caption)
         self.assertNotIn("P, T and soil go in there", caption)
+        # F19: the caption names the code of the rows that the two codes do not share, and the NBC 2025 set for a
+        # project on NBC 2025 (S304:24 5.2.2, PDF p44). It gives no advice to leave out a row.
+        for text in ("NBC 2015: 1.0S with 1.5L (R02/R03) and 1.0L with 1.5S (R06/R07), for storage 1.5L with 1.5S (R29/R30",
+                     "S304-14: 0.5S with 1.5L (R25/R26) and 0.5L with 1.5S (R27/R28), for storage 1.0L with 1.5S (R06/R07",
+                     "a project on NBC 2025 uses the NBC 2025 set"):
+            self.assertIn(text, caption)
+        for text in ("not a fail", "disable", "leave them out"):
+            self.assertNotIn(text, caption)
         for label in ("Copy these rows to custom factors", "Copy generated cases to direct mode"):
             self.assertTrue(control(self.app, "button", label).disabled)
         self.contributions({"L": (80.0, 0.0, 0.0)})
@@ -428,22 +444,27 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertEqual(len(self.results()), 74)
         self.assertEqual([r["Combination ID"] for r in self.app.session_state["factor_rows"]],
                          [f"R{i:02}" for i in range(1, 22)] + ["R25", "R26", "R27", "R28"])
-        self.assertTrue(any("each 4.2.2.2 combination is a row of its own" in c.value for c in self.app.caption))
+        self.assertTrue(any("each combination is a row of its own" in c.value for c in self.app.caption))
+        tags = {row["Combination ID"]: row["Tags"] for row in table(self.app, "Tags", "Combination ID").to_dict("records")}
+        self.assertIn("NBC 2015 Table 4.1.3.2.-A case 2 (companion 1.0S)", tags["R02"])
+        self.assertIn("NBC 2015 Table 4.1.3.2.-A case 3 (companion 1.0L)", tags["R06"])
         self.assertAlmostEqual(self.result("R10[W+]", "S304-14")["P (kN)"], 356.22559, places=5)
         self.assertEqual({text.split(" (not")[0] for text in self.load_sets()},
                          {"Legacy reference set, ordinary occupancy"})
 
         # A change takes effect at once: no result of the other occupancy stays on the page.
         self.set_input("selectbox", OCCUPANCY, LEGACY_STORAGE)
-        self.assertEqual(len(self.results()), 82)
+        self.assertEqual(len(self.results()), 86)
         rows = {r["Combination ID"]: {k: v for k, v in r.items() if k in ("D", "L", "S", "W", "E", "H") and v}
                 for r in self.app.session_state["factor_rows"]}
-        self.assertEqual(list(rows), [f"R{i:02}" for i in range(1, 27)])
-        self.assertEqual([rows[i] for i in ("R22", "R23", "R24", "R25", "R26")],
+        self.assertEqual(list(rows), [f"R{i:02}" for i in range(1, 27)] + ["R29", "R30"])
+        self.assertEqual([rows[i] for i in ("R22", "R23", "R24", "R25", "R26", "R29", "R30")],
                          [{"D": 1.25, "L": 1.0, "W": 1.4}, {"D": 0.9, "L": 1.0, "W": 1.4},
                           {"D": 1.0, "L": 1.0, "S": 0.25, "E": 1.0}, {"D": 1.25, "L": 1.5, "S": 0.5},
-                          {"D": 0.9, "L": 1.5, "S": 0.5}])
+                          {"D": 0.9, "L": 1.5, "S": 0.5}, {"D": 1.25, "L": 1.5, "S": 1.5},
+                          {"D": 0.9, "L": 1.5, "S": 1.5}])
         self.assertAlmostEqual(self.result("R22[W+]", "S304:24")["P (kN)"], 396.22559, places=5)
+        self.assertAlmostEqual(self.result("R29", "S304-14")["P (kN)"], 436.22559, places=5)
         self.assertEqual({text.split(" (not")[0] for text in self.load_sets()},
                          {"Legacy reference set, storage occupancy"})
 
@@ -452,7 +473,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.run_app()
         self.generated_mode()
         self.assertEqual(control(self.app, "selectbox", OCCUPANCY).value, LEGACY_STORAGE)
-        self.assertEqual(len(self.results()), 82)
+        self.assertEqual(len(self.results()), 86)
 
         # The chosen rows go to the custom table, and the copied cases to direct mode with their load set.
         control(self.app, "button", "Copy these rows to custom factors").click()
@@ -462,8 +483,9 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertEqual([(r["Combination ID"], r["D"], r["L"], r["S"], r["W"], r["E"]) for r in custom[21:]],
                          [("R22", 1.25, 1.0, 0.0, 1.4, 0.0), ("R23", 0.9, 1.0, 0.0, 1.4, 0.0),
                           ("R24", 1.0, 1.0, 0.25, 0.0, 1.0), ("R25", 1.25, 1.5, 0.5, 0.0, 0.0),
-                          ("R26", 0.9, 1.5, 0.5, 0.0, 0.0)])
-        self.assertEqual(len(self.results()), 82)
+                          ("R26", 0.9, 1.5, 0.5, 0.0, 0.0), ("R29", 1.25, 1.5, 1.5, 0.0, 0.0),
+                          ("R30", 0.9, 1.5, 1.5, 0.0, 0.0)])
+        self.assertEqual(len(self.results()), 86)
         self.assertTrue(any("a storage occupancy the companion L is larger" in c.value for c in self.app.caption))
         self.set_input("selectbox", "ULS load-combination set", LEGACY_SET)
         control(self.app, "button", "Copy generated cases to direct mode").click()
@@ -479,8 +501,8 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertEqual(self.app.session_state["factor_rows"], [])
 
     def test_the_occupancy_is_not_carried_between_the_nbc_and_the_legacy_set(self):
-        """F15: S304-14 Note (4) says "storage occupancies"; NBC 2025 4.1.3.2.(7) names storage areas, equipment
-        areas and service rooms. The two questions keep their own answers."""
+        """F15: S304-14 Note (4) says "storage occupancies"; 4.1.3.2.(7) of NBC 2025 (and NBC 2015) names storage
+        areas, equipment areas and service rooms. The two questions keep their own answers."""
         nbc_storage = "Storage, equipment or service room (companion L + 0.5, 4.1.3.2.(7))"
         self.generated_mode()
         for label, value in ORDINARY_CONDITIONS:

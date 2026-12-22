@@ -2,12 +2,10 @@
 
 Load sets come from nbc_load_sets: the NBC 2025 Table 4.1.3.2.-A set for the
 declared conditions (NBC2025_COMBINATIONS) and the legacy reference set for the
-declared occupancy (LEGACY_COMBINATIONS: the 14 earlier rows, their 7
-principal-only rows, 1.5L with 0.5S and, by occupancy, 1.5S with 0.5L or 3 rows
-with the S304-14 4.2.2.2 Note (4) companion 1.0L; not an NBC 2025 set, but every
-combination of 4.2.2.2 is a row). REFERENCE_COMBINATIONS
-is the ordinary-occupancy set only. Each scalar factor applies to the whole
-action vector.
+declared occupancy (LEGACY_COMBINATIONS: each combination of S304-14 4.2.2.2 and
+of NBC 2015 Table 4.1.3.2.-A without crane loads is a row; not an NBC 2025 set).
+REFERENCE_COMBINATIONS is the ordinary-occupancy set only. Each scalar factor
+applies to the whole action vector.
 Resistance equations remain in in_plane_engine.
 """
 from __future__ import annotations
@@ -92,7 +90,9 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # occupancy adds R22-R24, the companion 1.0L of S304-14 4.2.2.2 Note (4) with
 # 1.4W and with 0.25S + 1.0E (F15). It also has the printed companions that lay
 # between two rows: R25/R26 = 1.5L + 0.5S and, for an ordinary occupancy,
-# R27/R28 = 1.5S + 0.5L (F16).
+# R27/R28 = 1.5S + 0.5L (F16). A storage occupancy also has R29/R30 = 1.5L + 1.5S,
+# case 3 of NBC 2015 Table 4.1.3.2.-A with the companion L raised by 0.5
+# (4.1.3.2.(7); F19).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -124,7 +124,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "Final review legacy storage rows (S304-14 4.2.2.2 Note (4) companion 1.0L with 1.4W and "
                          "1.0E, R22-R24; the legacy set needs a declared occupancy); "
                          "Final review legacy tabulated companions (S304-14 4.2.2.2 case 2 with 0.5S, R25/R26; "
-                         "case 3 with 0.5L for an ordinary occupancy, R27/R28)")
+                         "case 3 with 0.5L for an ordinary occupancy, R27/R28); "
+                         "Final review NBC 2015 storage rows (Table 4.1.3.2.-A case 3 with the 4.1.3.2.(7) companion "
+                         "1.5L, R29/R30)")
 
 
 @dataclass(frozen=True)
@@ -161,19 +163,19 @@ def load_set_text(tags: Sequence[str]) -> str:
 
 
 def LEGACY_COMBINATIONS(occupancy: str) -> tuple[Combination, ...]:  # noqa: N802
-    """Legacy reference rows for the declared occupancy of the area carrying L: "ordinary" (25) or "storage" (26).
+    """Legacy reference rows for the declared occupancy of the area carrying L: "ordinary" (25) or "storage" (28).
 
-    S304-14 4.2.2.2 Note (4) (PDF p38): the companion 0.5L is 1.0L for storage occupancies. Any other value,
-    None included, is refused (nbc.legacy_set); there is no default.
+    The companion L is larger for storage: S304-14 4.2.2.2 Note (4) (PDF p38) raises 0.5L to 1.0L, NBC 2015
+    4.1.3.2.(7) adds 0.5. Any other value, None included, is refused (nbc.legacy_set); there is no default.
     """
     return tuple(_combination(row) for row in nbc.legacy_set(occupancy))
 
 
-# The legacy set of an ORDINARY occupancy, labelled by its content
-# (nbc.legacy_label): the 14 earlier rows, since G11 (L-1) their 7
-# principal-only rows R15-R21, and R25-R28 (F16). It does not cover a storage occupancy, whose
-# companion L is 1.0 with 1.4W and 1.0E too (S304-14 4.2.2.2 Note (4); F15):
-# use LEGACY_COMBINATIONS("storage") there.
+# The legacy set of an ORDINARY occupancy (nbc.legacy_label): the 14 earlier
+# rows, since G11 (L-1) their 7 principal-only rows R15-R21, and R25-R28 (F16).
+# It does not cover a storage occupancy, whose companion L is larger (S304-14
+# 4.2.2.2 Note (4); NBC 2015 4.1.3.2.(7); F15, F19): use
+# LEGACY_COMBINATIONS("storage") there.
 REFERENCE_COMBINATIONS = LEGACY_COMBINATIONS("ordinary")
 
 # G11 (L-4): Table 4.1.3.2.-A applies 1.0S and 1.0W (0.7S / 0.35S / 0.15S and

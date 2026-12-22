@@ -15,18 +15,17 @@ perform building analysis or calculate second-order actions. CSA S304:24 Clause
   (importance category, occupancy, roof live load, deck, parts, and the basis of
   the entered S and W). Crane loads are excluded; there is no 0.9D + E row.
 - **Legacy reference set** (`LEGACY_COMBINATIONS(occupancy)`), for the declared
-  occupancy of the area carrying L:
-  - `"ordinary"`, 25 rows / 37 cases: the 14 earlier rows, labelled by content (ten
-    equal S304-14 4.2.2.2 rows as tabulated; R06 / R07 its case 3 with the Note (4)
-    companion 1.0L; R02 / R03 match no supplied table), and since G11 their principal
-    loads alone, R15-R21: 1.25D / 0.9D with 1.5L, 1.5S or 1.4W, and 1.0D + 1.0E.
-    Without R20 = 0.9D + 1.4W the least axial load never met the full wind load
-    (finding L-1). R25 / R26 = 1.25D / 0.9D + 1.5L + 0.5S and R27 / R28 = 1.25D / 0.9D
-    + 0.5L + 1.5S are the printed companions that no earlier row had (finding F16).
-  - `"storage"`, 26 rows / 41 cases: R01-R21, R25 / R26 and, in place of
-    R27 / R28, R22 = 1.25D + 1.0L + 1.4W, R23 = 0.9D + 1.0L + 1.4W and R24 = 1.0D + 1.0L + 0.25S + 1.0E. S304-14 4.2.2.2
-    Note (4) (PDF p38) raises the companion 0.5L to 1.0L for storage occupancies
-    (finding F15).
+  occupancy of the area carrying L. Each load combination of S304-14 4.2.2.2 and of
+  NBC 2015 Table 4.1.3.2.-A (no crane loads) is a row of its own; the
+  [table below](#what-the-legacy-set-covers-s304-14-and-nbc-2015) names the code of
+  each row.
+  - `"ordinary"`, 25 rows / 37 cases: R01-R14, the rows of the earlier tool; R15-R21,
+    the principal loads alone (since G11: without R20 = 0.9D + 1.4W the least axial load
+    never met the full wind load, finding L-1); R25-R28, the S304-14 companions 0.5S and
+    0.5L where NBC 2015 has 1.0S and 1.0L (finding F16).
+  - `"storage"`, 28 rows / 43 cases: R01-R26 and R29 / R30. The companion L is larger:
+    1.0L with 1.4W and 1.0E in R22-R24 (finding F15), and 1.5L with 1.5S in R29 / R30
+    (finding F19).
 
   The occupancy has no default: an undeclared or unknown one is refused, and the page
   generates no rows until it is declared. `REFERENCE_COMBINATIONS` is the ordinary
@@ -45,13 +44,15 @@ loads must be.
   (`ULS_SPECIFIED_REQUIRED`) instead of combining loads on the wrong basis. The
   S304-14 column then uses NBC 2025 loads by project decision: S304-14 4.2.2.2
   prints 1.5S and 1.4W for the specified loads of its own NBC edition.
-- **Legacy set**: the S304-14 4.2.2.2 factors (1.5L, 1.5S, 1.4W) on specified
-  loads of the NBC edition used with S304-14 (e.g. 1-in-50 S and W of NBC 2015),
-  not NBC 2025 ULS-specified loads. What it covers is in the next section.
+- **Legacy set**: the factors of S304-14 4.2.2.2 and NBC 2015 (1.5L, 1.5S, 1.4W) on
+  specified loads of NBC 2015, the edition S304-14 refers to (Clause 2.1, PDF p23):
+  1-in-50 S and W with their importance factors, not NBC 2025 ULS-specified loads.
+  S304:24 5.2.2 (PDF p44) takes the combinations from the NBC, so a project on NBC 2025
+  uses the NBC 2025 set. What the legacy set covers is in the next section.
 - **Custom set**: the project's own factors; add the principal-only rows. The table
   starts with the legacy rows of an ordinary occupancy. For a storage occupancy the
   companion L is 1.0 with 1.5S, 1.4W and 1.0E (S304-14 4.2.2.2 Note (4)), or 0.5
-  more than tabulated (NBC 2025 4.1.3.2.(7)).
+  more than tabulated (4.1.3.2.(7) of NBC 2015 and NBC 2025).
 - **E** is the project's NBC earthquake action, entered at factor 1.0: the app
   applies no RdRo, accidental torsion or vertical component of its own.
 
@@ -61,43 +62,70 @@ in input error carry it too. While a set has no rows (NBC 2025 conditions or leg
 occupancy not declared), its one INVALID case names the set and says "(rows not
 generated)".
 
-### What the legacy set covers (S304-14 4.2.2.2, PDF p38)
+### What the legacy set covers (S304-14 and NBC 2015)
 
-Every combination of the table is a row of the set. Each row pair is the 1.25D and the
-0.9D row. Every principal load also has its row without a companion (R15-R21).
+The set holds the combinations of two codes:
 
-| Case of 4.2.2.2 | Ordinary occupancy | Storage occupancy, Note (4) |
-| --- | --- | --- |
-| 1: 1.4D | R01 | R01 |
-| 2: 1.5L with 0.5S | R25 / R26 | R25 / R26 |
-| 2: 1.5L with 0.4W | R04 / R05 | R04 / R05 |
-| 3: 1.5S with 0.5L, or 1.0L for storage | R27 / R28 | R06 / R07 |
-| 3: 1.5S with 0.4W | R08 / R09 | R08 / R09 |
-| 4: 1.4W with 0.5L, or 1.0L for storage | R10 / R11 | R22 / R23 |
-| 4: 1.4W with 0.5S | R12 / R13 | R12 / R13 |
-| 5: 1.0E with 0.5L + 0.25S, or 1.0L + 0.25S for storage | R14 | R24 |
+- **S304-14 4.2.2.2** (PDF p38), with Note (4) for storage occupancies.
+- **NBC 2015 Table 4.1.3.2.-A**, with Sentence 4.1.3.2.(3) (each principal load with the
+  companion loads taken as zero) and Sentence (7) (companion L increased by 0.5 for
+  storage areas, equipment areas and service rooms). The table was read in the BC Building
+  Code 2018, Division B, Section 4.1, which adopts NBC 2015
+  ([official PDF](https://free.bcpublications.ca/civix/document/id/public/bcbc2018/bcbc_2018dbp4s41),
+  PDF p4-5).
 
-Before build `2026-12-22.01`, 1.5L + 0.5S and (ordinary occupancy) 1.5S + 0.5L were not
-rows: they lay between a row without the companion and a row with 1.0S or 1.0L. That is
-not enough where L and S both carry an in-plane moment or shear. The diagonal shear
-resistance depends on Mf/(Vf dv), limited to 0.25 to 1.0 (S304-14 10.10.2.3 PDF p81,
-S304:24 11.10.2.6.1 PDF p96). At the printed companion it can be as low as in the row
-without the companion while Vf is higher there, so both rows pass and the printed
-combination fails (finding F16).
+The table names the code that asks for each row. A row pair is the 1.25D and the 0.9D row.
 
-Some rows carry a companion that 4.2.2.2 does not ask for. R02 / R03 have 1.0S with
-1.5L, and in an ordinary occupancy R06 / R07 have 1.0L with 1.5S: larger than printed.
-In a storage occupancy R10, R11 and R14 keep 0.5L, less than Note (4) asks. A fail in
-these rows alone is not a fail under 4.2.2.2. To leave them out, copy the rows to
-custom factors and disable them.
+| Rows | Loads with D | Ordinary occupancy | Storage occupancy |
+| --- | --- | --- | --- |
+| R01 | 1.4D alone | both codes, case 1 | both codes, case 1 |
+| R02 / R03 | 1.5L + 1.0S | NBC 2015, case 2 | NBC 2015, case 2 |
+| R04 / R05 | 1.5L + 0.4W | both codes, case 2 | both codes, case 2 |
+| R06 / R07 | 1.5S + 1.0L | NBC 2015, case 3 | S304-14, case 3 with Note (4) |
+| R08 / R09 | 1.5S + 0.4W | both codes, case 3 | both codes, case 3 |
+| R10 / R11 | 1.4W + 0.5L | both codes, case 4 | neither code |
+| R12 / R13 | 1.4W + 0.5S | both codes, case 4 | both codes, case 4 |
+| R14 | 1.0E + 0.5L + 0.25S (1.0D) | both codes, case 5 | neither code |
+| R15-R21 | 1.5L, 1.5S, 1.4W or 1.0E alone | NBC 2015, Sentence (3) | NBC 2015, Sentence (3) |
+| R22 / R23 | 1.4W + 1.0L | not in the set | both codes, case 4 with Note (4) / Sentence (7) |
+| R24 | 1.0E + 1.0L + 0.25S (1.0D) | not in the set | both codes, case 5 with Note (4) / Sentence (7) |
+| R25 / R26 | 1.5L + 0.5S | S304-14, case 2 | S304-14, case 2 |
+| R27 / R28 | 1.5S + 0.5L | S304-14, case 3 | not in the set |
+| R29 / R30 | 1.5S + 1.5L | not in the set | NBC 2015, case 3 with Sentence (7) |
 
-The set leaves these to custom rows, from the notes of 4.2.2.2:
+**Equipment areas and service rooms.** NBC 2015 Sentence (7) treats them like storage;
+S304-14 Note (4) says "storage occupancies" only. Choose storage for them, and add
+1.25D / 0.9D + 0.5L + 1.5S (the S304-14 case 3 of R27 / R28) as custom rows.
 
-- Note (1): lateral earth pressure H at 1.5, prestress P at 1.0 and imposed
-  deformation T at 1.25, where they affect the structural safety.
-- Note (3): the optional 1.25L in place of 1.5L for liquids in tanks.
-- Note (5): 1.5 in place of 1.25 on the dead load of soil, superimposed earth,
-  plants and trees. Do not enter that load in D with this set.
+Results from earlier builds:
+
+- Before build `2026-12-22.02` a storage occupancy had no 1.5L + 1.5S (finding F19).
+- Before build `2026-12-22.01`, 1.5L + 0.5S and (ordinary occupancy) 1.5S + 0.5L were not
+  rows; they lay between a row without the companion and a row with 1.0S or 1.0L. That is
+  not enough where the companion load carries an in-plane moment or shear; the principal
+  load may be axial only. The diagonal shear resistance depends on Mf/(Vf dv), limited to
+  0.25 to 1.0 (S304-14 10.10.2.3 PDF p81, S304:24 11.10.2.6.1 PDF p96). At the smaller
+  companion it can be as low as in the row without the companion while Vf is higher there,
+  so both rows pass and the combination between them fails (findings F16 and F21).
+
+The set leaves these to custom rows (notes of S304-14 4.2.2.2; Sentences of NBC 2015
+4.1.3.2.):
+
+- Lateral earth pressure H at 1.5, prestress P at 1.0 and imposed deformation T at 1.25,
+  where they affect the structural safety (Note (1); Sentence (4)).
+- The optional 1.25L in place of 1.5L for liquids in tanks (Note (3); Sentence (6)).
+- 1.5 in place of 1.25 on the dead load of soil, superimposed earth, plants and trees
+  (Note (5); Sentence (8)). Do not enter that load in D with this set.
+- A partition allowance: it is left out where it counteracts (NBC 2015 4.1.4.1.(5), PDF p7
+  of the same BC section). In D it would also enter the 0.9D rows. Use the D_partition
+  column with the factor of D, 0 in the 0.9D rows, and a copy without it of every
+  1.0D + 1.0E row.
+
+Two more things of NBC 2015 are not in the set. Crane loads (Table 4.1.3.2.-B) go in as
+direct factored cases. The set has one L and one S, so it does not separate a roof live
+load or the loads of a roof parking deck (Note (6) of the table, Article 4.1.5.5: a roof is
+designed for its live load or for snow); a roof live load entered in L meets the snow in
+every row that has both.
 
 P and T go into custom rows as **Other**. Their factors are the same in every row, so
 if both apply, enter their factored sum at factor 1.0.
@@ -109,24 +137,29 @@ already multiplied by 1.5 would enter the 0.9D rows at 1.5 and give too much axi
 
 | Row | Factor on soil (Other) |
 | --- | --- |
-| 1.4D | 1.4 (Note (5) raises only the 1.25) |
-| 1.25D rows | 1.5, Note (5) |
+| 1.4D | 1.4 (Note (5) raises only the 1.25); 1.5 if the soil is saturated (4.1.3.2.(9) of NBC 2015 and NBC 2025) |
+| 1.25D rows | 1.5, Note (5) and Sentence (8) |
 | 0.9D rows | 0.9, Note (2) |
 | 1.0D + 1.0E rows | 1.0, Note (2) |
 
-Where the soil is not part of the load-resisting system, its counteracting weight is
-left out (NBC 2025 4.1.4.1.(6), PDF p456; Note (2) follows the NBC here): use 0 in the
-0.9D rows and add a second 1.0D + 1.0E row without it. If soil occurs together with P or
-T, enter direct factored cases: one Other load cannot carry two sets of factors. Soil
-compression entered as Other never raises Pd. D_soil needs the NBC 2025 conditions.
+For soil deeper than 1.2 m Sentence (8) allows 1 + 0.6/hs, not less than 1.25, in place of
+the 1.5; S304-14 Note (5) has no such reduction.
 
-A non-zero H, Other or
-D_soil contribution makes every legacy case invalid, so none of them is dropped
-silently.
+Where the soil is not part of the load-resisting system, its counteracting weight is
+left out (4.1.4.1.(6): NBC 2015 in the BC Building Code 2018, PDF p7; NBC 2025 PDF p456;
+Note (2) follows the NBC here). Use 0 in the 0.9D rows and add a copy without soil of
+**every** 1.0D + 1.0E row: R14 and R21, and for a storage occupancy R24 too. A copy of R21
+alone misses the earthquake case with live load and snow (finding F20). If soil occurs
+together with P or T, enter direct factored cases: one Other load cannot carry two sets of
+factors. Soil compression entered as Other never raises Pd. D_soil needs the NBC 2025
+conditions.
+
+A non-zero H, Other, D_partition or D_soil contribution makes every legacy case
+invalid, so none of them is dropped silently.
 
 The page asks for the occupancy of this set apart from the NBC 2025 form, and keeps
-the two answers apart: Note (4) says "storage occupancies", NBC 2025 4.1.3.2.(7)
-names storage areas, equipment areas and service rooms.
+the two answers apart: S304-14 Note (4) says "storage occupancies", 4.1.3.2.(7) of
+NBC 2015 and NBC 2025 names storage areas, equipment areas and service rooms.
 
 ## Inputs and signs
 
@@ -179,7 +212,7 @@ Each reversal applies to the entire wind vector, including P. The D and L
 contributions retain their signs. The same rule applies to E, including its axial
 component. A custom formula containing W and E produces all four sign pairings.
 The 25 legacy formulas of an ordinary occupancy produce 37 cases (the 14 earlier rows 23)
-and the 26 of a storage occupancy 41, including separate IDs when zero contributions
+and the 28 of a storage occupancy 43, including separate IDs when zero contributions
 make some totals identical. No resistance is reused from a selected
 combination: flexure, demand-dependent shear, and sliding are checked per case.
 

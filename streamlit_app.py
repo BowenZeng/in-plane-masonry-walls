@@ -18,7 +18,7 @@ BAR_AREAS = engine.BAR_AREAS
 WallInput = engine.WallInput
 
 # G14 (E2): release build of the 2026-12 audit port on PR #1 (branch audit-on-0.4.2).
-BUILD_MARKER = "2026-12-22.01"
+BUILD_MARKER = "2026-12-22.02"
 # G10 (E2): the S304:24 side follows the current print of the standard, the April 2024 edition with the
 # June 2025 errata built in (8.10.2.3 vm with sqrt(f'm), PDF p63; 11.10.2.5 a) reference, PDF p96).
 STANDARDS_CAPTION = "Standards: CSA S304-14 and CSA S304:24 (April 2024, incl. June 2025 errata)."
