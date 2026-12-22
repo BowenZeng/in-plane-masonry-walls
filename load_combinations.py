@@ -174,7 +174,8 @@ def LEGACY_COMBINATIONS(occupancy: str) -> tuple[Combination, ...]:  # noqa: N80
 # The legacy set of an ORDINARY occupancy (nbc.legacy_label): the 14 earlier
 # rows, since G11 (L-1) their 7 principal-only rows R15-R21, and R25-R28 (F16).
 # It does not cover a storage occupancy, whose companion L is larger (S304-14
-# 4.2.2.2 Note (4); NBC 2015 4.1.3.2.(7); F15, F19): use
+# 4.2.2.2 Note (4); NBC 2015 4.1.3.2.(7); F15, F19), nor an equipment area or
+# service room on NBC 2015 loads (4.1.3.2.(7); F24): use
 # LEGACY_COMBINATIONS("storage") there.
 REFERENCE_COMBINATIONS = LEGACY_COMBINATIONS("ordinary")
 

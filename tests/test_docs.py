@@ -100,9 +100,22 @@ class PR1ReviewNote(unittest.TestCase):
                     self.assertEqual(cell == "not in the set", number not in tags)
                     if number in tags:
                         both = cell.startswith("both codes")
-                        self.assertEqual(both or cell.startswith("S304-14"), "S304-14" in tags[number])
-                        self.assertEqual(both or cell.startswith("NBC 2015"), "NBC 2015" in tags[number])
-                        self.assertEqual(cell == "neither code", "neither code" in tags[number])
+                        self.assertEqual(both or "S304-14" in cell, "S304-14" in tags[number])
+                        self.assertEqual(both or "NBC 2015" in cell, "NBC 2015" in tags[number])
+                        self.assertEqual(cell.startswith("neither code"), "neither code" in tags[number])
+                        for part in ("for an equipment area or service room", "case 4", "case 5"):  # F24
+                            if "neither code" in tags[number]:
+                                self.assertEqual(part in cell, part in tags[number])
+
+    def test_the_guide_says_what_an_equipment_area_needs(self):
+        """F24, F25: NBC 2015 4.1.3.2.(7) names equipment areas and service rooms (BC Building Code 2018, PDF p4), S304-14
+        4.2.2.2 Note (4) (PDF p38) does not. R10, R11 and R14 are S304-14 rows there, and a run without the storage answer
+        lacks 1.0L with 1.4W and 1.0E (R22-R24), which needs no snow."""
+        guide = " ".join(read("docs/load-combinations.md").split())
+        self.assertIn("Cases 4 and 5: R10, R11 and R14. They are in the set and are required for these areas", guide)
+        self.assertIn("without the storage answer needs a new run where live load acts together with wind, earthquake or "
+                      "snow", guide)
+        self.assertIn("for them R10, R11 and R14 are required S304-14 rows", self.text.split("\n## Open points")[1])
 
     def test_open_points_and_the_bx4_decision_are_stated(self):
         self.assertIn("## Open points", self.text)
@@ -192,7 +205,7 @@ class ReadmeAndAuditNote(unittest.TestCase):
 
     def test_docs_name_the_page_build(self):
         marker = build_marker()
-        self.assertEqual(marker, "2026-12-22.02")
+        self.assertEqual(marker, "2026-12-22.03")
         for name in ("README.md", "docs/audit-2026-12-03.md", "docs/pr1-review-2026-12.md"):
             with self.subTest(doc=name):
                 self.assertIn(f"`{marker}`", read(name))

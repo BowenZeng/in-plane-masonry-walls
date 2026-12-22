@@ -29,8 +29,9 @@ perform building analysis or calculate second-order actions. CSA S304:24 Clause
 
   The occupancy has no default: an undeclared or unknown one is refused, and the page
   generates no rows until it is declared. `REFERENCE_COMBINATIONS` is the ordinary
-  set only; it does not cover a storage occupancy. The legacy set is not an NBC 2025
-  set. `generate_load_cases` has no default set: pass one.
+  set only; it does not cover a storage occupancy or, on NBC 2015 loads, an equipment
+  area or service room. The legacy set is not an NBC 2025 set. `generate_load_cases`
+  has no default set: pass one.
 
 ### Load basis per edition (G11, L-4)
 
@@ -52,7 +53,8 @@ loads must be.
 - **Custom set**: the project's own factors; add the principal-only rows. The table
   starts with the legacy rows of an ordinary occupancy. For a storage occupancy the
   companion L is 1.0 with 1.5S, 1.4W and 1.0E (S304-14 4.2.2.2 Note (4)), or 0.5
-  more than tabulated (4.1.3.2.(7) of NBC 2015 and NBC 2025).
+  more than tabulated (4.1.3.2.(7) of NBC 2015 and NBC 2025, for equipment areas and
+  service rooms too).
 - **E** is the project's NBC earthquake action, entered at factor 1.0: the app
   applies no RdRo, accidental torsion or vertical component of its own.
 
@@ -83,9 +85,9 @@ The table names the code that asks for each row. A row pair is the 1.25D and the
 | R04 / R05 | 1.5L + 0.4W | both codes, case 2 | both codes, case 2 |
 | R06 / R07 | 1.5S + 1.0L | NBC 2015, case 3 | S304-14, case 3 with Note (4) |
 | R08 / R09 | 1.5S + 0.4W | both codes, case 3 | both codes, case 3 |
-| R10 / R11 | 1.4W + 0.5L | both codes, case 4 | neither code |
+| R10 / R11 | 1.4W + 0.5L | both codes, case 4 | neither code; for an equipment area or service room S304-14, case 4 |
 | R12 / R13 | 1.4W + 0.5S | both codes, case 4 | both codes, case 4 |
-| R14 | 1.0E + 0.5L + 0.25S (1.0D) | both codes, case 5 | neither code |
+| R14 | 1.0E + 0.5L + 0.25S (1.0D) | both codes, case 5 | neither code; for an equipment area or service room S304-14, case 5 |
 | R15-R21 | 1.5L, 1.5S, 1.4W or 1.0E alone | NBC 2015, Sentence (3) | NBC 2015, Sentence (3) |
 | R22 / R23 | 1.4W + 1.0L | not in the set | both codes, case 4 with Note (4) / Sentence (7) |
 | R24 | 1.0E + 1.0L + 0.25S (1.0D) | not in the set | both codes, case 5 with Note (4) / Sentence (7) |
@@ -94,11 +96,22 @@ The table names the code that asks for each row. A row pair is the 1.25D and the
 | R29 / R30 | 1.5S + 1.5L | not in the set | NBC 2015, case 3 with Sentence (7) |
 
 **Equipment areas and service rooms.** NBC 2015 Sentence (7) treats them like storage;
-S304-14 Note (4) says "storage occupancies" only. Choose storage for them, and add
-1.25D / 0.9D + 0.5L + 1.5S (the S304-14 case 3 of R27 / R28) as custom rows.
+S304-14 Note (4) says "storage occupancies" only, so S304-14 4.2.2.2 keeps the companion
+0.5L for them. Choose storage for them, which gives the NBC 2015 rows. The S304-14 rows
+with 0.5L are then:
+
+- Cases 4 and 5: R10, R11 and R14. They are in the set and are required for these areas;
+  a fail there counts.
+- Case 3: 1.25D / 0.9D + 0.5L + 1.5S (R27 / R28 of an ordinary occupancy). They are not in
+  the storage set: add them as custom rows.
 
 Results from earlier builds:
 
+- An equipment area or service room on NBC 2015 loads that was run without the storage
+  answer needs a new run where live load acts together with wind, earthquake or snow: that
+  run had no R22-R24 (1.0L with 1.4W and 1.0E) and no R29 / R30. This holds for every run of
+  build `2026-12-21.01` or earlier, which did not ask for the occupancy, and for the
+  ordinary answer in any later build (finding F25).
 - Before build `2026-12-22.02` a storage occupancy had no 1.5L + 1.5S (finding F19).
 - Before build `2026-12-22.01`, 1.5L + 0.5S and (ordinary occupancy) 1.5S + 0.5L were not
   rows; they lay between a row without the companion and a row with 1.0S or 1.0L. That is

@@ -245,7 +245,7 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("E2-01", APP, "page names the S304:24 print without the June 2025 errata (edition naming)",
      "CSA S304:24 (April 2024, incl. June 2025 errata)", "CSA S304:24 (April 2024)"),
     ("E2-02", APP, "build id not bumped for the audit-port release (G14)",
-     'BUILD_MARKER = "2026-12-22.02"', 'BUILD_MARKER = "2026-11-02.01"'),
+     'BUILD_MARKER = "2026-12-22.03"', 'BUILD_MARKER = "2026-11-02.01"'),
     # ---- Group 3: reinforced shear and sliding --------------------------------------------------------
     ("B1-01", ENGINE, "steel required only above Vr without steel + 50 kN",
      "else wall.factored_shear > bare + 1.0e-8)", "else wall.factored_shear > bare + 50.0)"),
@@ -529,8 +529,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "occupancy = LEGACY_OCCUPANCY_OPTIONS[st.session_state.legacy_occupancy]",
      'occupancy = LEGACY_OCCUPANCY_OPTIONS[st.session_state.legacy_occupancy] or "ordinary"'),
     ("FR-22", BATCH_UI, "legacy set: the storage answer mapped to ordinary (F15)",
-     '"Storage occupancy (larger companion L: S304-14 Note (4), NBC 2015 4.1.3.2.(7))": "storage",',
-     '"Storage occupancy (larger companion L: S304-14 Note (4), NBC 2015 4.1.3.2.(7))": "ordinary",'),
+     '"Storage occupancy; under NBC 2015 also an equipment area or service room (larger companion L)": "storage",',
+     '"Storage occupancy; under NBC 2015 also an equipment area or service room (larger companion L)": "ordinary",'),
     ("FR-23", BATCH_UI, "legacy set: the occupancy starts as ordinary instead of not declared (F15)",
      '"legacy_occupancy": UNDECLARED,', '"legacy_occupancy": "Ordinary occupancy (companion L as tabulated)",'),
     # F16: the companions of S304-14 4.2.2.2 cases 2 and 3 (PDF p38) as rows of their own.
@@ -575,6 +575,26 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      'and neither for R10, R11 and R14 (0.5L). A fail in R02/R03 or R06/R07 alone is not a fail. '),
     ("FR-41", BATCH_UI, "legacy occupancy help: equipment areas and service rooms not named (NBC 2015 4.1.3.2.(7); F19)",
      'Under NBC 2015 the storage answer also applies to equipment "\n                 "areas and service rooms. ', ''),
+    # F24, F26: S304-14 4.2.2.2 Note (4) (PDF p38) names storage occupancies only; NBC 2015 4.1.3.2.(7) (BC Building
+    # Code 2018, PDF p4) also equipment areas and service rooms.
+    ("FR-42", NBC, "legacy R10, R11, R14 for storage: S304-14 case 4 / 5 of an equipment area not named (F24)",
+     '{s304} case {5 if number == 14 else 4} for an equipment area or service room (not named "\n'
+     '                "in its Note (4)); neither code asks for it for a storage occupancy")',
+     'asked for by neither code for a storage occupancy")'),
+    ("FR-43", NBC, "legacy R14 for storage: tagged as S304-14 case 4, the wind case (F24)",
+     "case {5 if number == 14 else 4} for", "case {4 if number == 14 else 4} for"),
+    ("FR-44", BATCH_UI, "legacy caption: equipment areas and service rooms not named, R10, R11, R14 not required there (F24)",
+     ' An equipment area or "\n                 "service room counts as storage under NBC 2015 4.1.3.2.(7) and not under '
+     'Note (4): choose storage; R10, "\n                 "R11 and R14 are then required S304-14 rows (cases 4 and 5), and 0.5L '
+     'with 1.5S goes in as custom rows. "\n', ' "\n'),
+    ("FR-45", BATCH_UI, "legacy occupancy help: R10, R11 and R14 not named as rows of an equipment area (F24)",
+     'with "\n                 "1.4W and 1.0E, rows R10, R11 and R14 of the set, which are required there; and with 1.5S, which '
+     'the set "\n                 "does not have: add', 'with 1.5S: add'),
+    ("FR-46", BATCH_UI, "legacy storage option names storage only (F26)",
+     '"Storage occupancy; under NBC 2015 also an equipment area or service room (larger companion L)"',
+     '"Storage occupancy (larger companion L)"'),
+    ("FR-47", BATCH_UI, "message without a declared occupancy names storage only (F26)",
+     ' and, under NBC 2015, for an equipment area or service room.")', '.")'),
     # ---- The audit's UI mutants (UI, RV, B5) re-aimed at PR #1's sidebar ----------------------------------
     ('UI-01', APP, 'flashing mu not passed (10.10.5 / 11.10.5 Notes)',
      'flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,',

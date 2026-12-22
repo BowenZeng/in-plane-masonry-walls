@@ -87,7 +87,7 @@ LEGACY_SET = "Legacy reference set with principal-only rows (not NBC 2025)"
 OCCUPANCY = "Occupancy of the area carrying L"
 # F15: the legacy set needs the occupancy (S304-14 4.2.2.2 Note (4), NBC 2015 4.1.3.2.(7)); it has no default.
 LEGACY_ORDINARY = "Ordinary occupancy (companion L as tabulated)"
-LEGACY_STORAGE = "Storage occupancy (larger companion L: S304-14 Note (4), NBC 2015 4.1.3.2.(7))"
+LEGACY_STORAGE = "Storage occupancy; under NBC 2015 also an equipment area or service room (larger companion L)"
 ORDINARY_CONDITIONS = (("Importance category", "Normal"),
                        ("Occupancy of the area carrying L", "Ordinary (companion L as tabulated)"),
                        ("Roof live load", "Roof live load included in L"),
@@ -221,7 +221,7 @@ class StreamlitRegressionTests(unittest.TestCase):
     def test_page_shows_the_build_of_the_audit_port(self):
         """G14 (E2): the footer names the release build of the audit port; PR #1's build is gone."""
         captions = [c.value for c in self.app.caption]
-        self.assertIn("Build 2026-12-22.02", captions)
+        self.assertIn("Build 2026-12-22.03", captions)
         self.assertNotIn("Build 2026-11-02.01", captions)
 
     def test_default_row_carries_its_dead_load(self):
@@ -410,6 +410,11 @@ class StreamlitRegressionTests(unittest.TestCase):
         # case 3 with 0.5L is left to custom rows there.
         self.assertIn("Under NBC 2015 the storage answer also applies to equipment areas and service rooms", occupancy.help)
         self.assertIn("add 1.25D / 0.9D + 0.5L + 1.5S as custom rows", occupancy.help)
+        # F24: its cases 4 and 5 with 0.5L are rows of the set. F26: the option, the message and the caption name these
+        # areas too, not the help alone.
+        self.assertIn("rows R10, R11 and R14 of the set, which are required there", occupancy.help)
+        self.assertIn(LEGACY_STORAGE, occupancy.options)
+        self.assertTrue(any("under NBC 2015, for an equipment area or service room" in e.value for e in self.app.error))
         frame = self.results()
         self.assertEqual(set(frame["Case ID"]), {"legacy reference"})
         self.assertTrue((frame["IP resistance"] == "INVALID").all())
@@ -431,6 +436,8 @@ class StreamlitRegressionTests(unittest.TestCase):
         # project on NBC 2025 (S304:24 5.2.2, PDF p44). It gives no advice to leave out a row.
         for text in ("NBC 2015: 1.0S with 1.5L (R02/R03) and 1.0L with 1.5S (R06/R07), for storage 1.5L with 1.5S (R29/R30",
                      "S304-14: 0.5S with 1.5L (R25/R26) and 0.5L with 1.5S (R27/R28), for storage 1.0L with 1.5S (R06/R07",
+                     "An equipment area or service room counts as storage under NBC 2015 4.1.3.2.(7) and not under Note (4): "
+                     "choose storage; R10, R11 and R14 are then required S304-14 rows (cases 4 and 5)",
                      "a project on NBC 2025 uses the NBC 2025 set"):
             self.assertIn(text, caption)
         for text in ("not a fail", "disable", "leave them out"):

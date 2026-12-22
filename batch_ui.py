@@ -32,11 +32,12 @@ LOAD_SETS = (NBC_SET, LEGACY_SET, CUSTOM_SET)
 # ("storage occupancies"). It has its own stored answer: the NBC 2025 form asks
 # another question (4.1.3.2.(7): storage areas, equipment areas, service rooms),
 # so an answer is not carried from one set to the other. NBC 2015 4.1.3.2.(7)
-# has the wording of NBC 2025; the help says what that means here (F19).
+# has the wording of NBC 2025, so the option, the caption and the help say what
+# that means here (F19, F24, F26).
 LEGACY_OCCUPANCY_OPTIONS = {
     UNDECLARED: None,
     "Ordinary occupancy (companion L as tabulated)": "ordinary",
-    "Storage occupancy (larger companion L: S304-14 Note (4), NBC 2015 4.1.3.2.(7))": "storage",
+    "Storage occupancy; under NBC 2015 also an equipment area or service room (larger companion L)": "storage",
 }
 
 # F18: the "Load set" text of the one placeholder case that stands for a set
@@ -134,8 +135,10 @@ SET_CAPTIONS = {
                  "it. The two codes differ where live load and snow act together. NBC 2015: 1.0S with 1.5L (R02/R03) and "
                  "1.0L with 1.5S (R06/R07), for storage 1.5L with 1.5S (R29/R30, 4.1.3.2.(7)). S304-14: 0.5S with 1.5L "
                  "(R25/R26) and 0.5L with 1.5S (R27/R28), for storage 1.0L with 1.5S (R06/R07, Note (4)). For storage both "
-                 "ask for 1.0L with 1.4W and 1.0E (R22-R24), and neither for R10, R11 and R14 (0.5L). Load basis: "
-                 "specified loads of NBC 2015, the edition S304-14 refers to (1-in-50 S and W with their importance "
+                 "ask for 1.0L with 1.4W and 1.0E (R22-R24), and neither for R10, R11 and R14 (0.5L). An equipment area or "
+                 "service room counts as storage under NBC 2015 4.1.3.2.(7) and not under Note (4): choose storage; R10, "
+                 "R11 and R14 are then required S304-14 rows (cases 4 and 5), and 0.5L with 1.5S goes in as custom rows. "
+                 "Load basis: specified loads of NBC 2015, the edition S304-14 refers to (1-in-50 S and W with their importance "
                  "factors), not NBC 2025 ULS-specified loads. S304:24 5.2.2 takes the combinations from the NBC: a project "
                  "on NBC 2025 uses the NBC 2025 set. Not covered, use custom rows (docs/load-combinations.md): H at 1.5, P "
                  "at 1.0 and T at 1.25; the optional 1.25L for liquids in tanks; a partition allowance that counteracts; "
@@ -150,7 +153,8 @@ SET_CAPTIONS = {
                  "factor is entered. Custom rows are not checked against NBC 2025: confirm the project basis and add "
                  "the principal-only rows yourself. The table starts with the legacy rows of an ordinary occupancy. For "
                  "a storage occupancy the companion L is larger: 1.0L with 1.5S, 1.4W and 1.0E (S304-14 4.2.2.2 Note "
-                 "(4)), or 0.5 more than tabulated (4.1.3.2.(7) of NBC 2015 and NBC 2025). "
+                 "(4)), or 0.5 more than tabulated (4.1.3.2.(7) of NBC 2015 and NBC 2025, for equipment areas and service "
+                 "rooms too). "
                  f"{_E_BASIS} {_PD_RULE} {_CRANE}"),
 }
 
@@ -287,7 +291,7 @@ def _chosen_set() -> tuple[tuple[lc.Combination, ...], nbc.LoadConditions | None
             return (), None, "legacy reference", (
                 "Declare the occupancy of the area carrying L before the legacy rows are generated (it has no "
                 "default): the companion L is larger for a storage occupancy (S304-14 4.2.2.2 Note (4), NBC 2015 "
-                "4.1.3.2.(7)).")
+                "4.1.3.2.(7)) and, under NBC 2015, for an equipment area or service room.")
         return lc.LEGACY_COMBINATIONS(occupancy), None, "legacy reference", ""
     return lc.combinations_from_rows(st.session_state.custom_factor_rows), None, "custom", ""
 
@@ -379,8 +383,9 @@ def _set_selector() -> None:
             key="legacy_occupancy_choice",
             help="Storage raises the companion L: S304-14 4.2.2.2 Note (4) from 0.5 to 1.0; NBC 2015 4.1.3.2.(7) by 0.5, to "
                  "1.5L with 1.5S and 1.0L with 1.4W or 1.0E. Under NBC 2015 the storage answer also applies to equipment "
-                 "areas and service rooms. Note (4) names storage only, so for those areas S304-14 also asks for 0.5L with "
-                 "1.5S: add 1.25D / 0.9D + 0.5L + 1.5S as custom rows. Not declared: no rows are generated. The answer in "
+                 "areas and service rooms. Note (4) names storage only, so for those areas S304-14 also asks for 0.5L: with "
+                 "1.4W and 1.0E, rows R10, R11 and R14 of the set, which are required there; and with 1.5S, which the set "
+                 "does not have: add 1.25D / 0.9D + 0.5L + 1.5S as custom rows. Not declared: no rows are generated. The answer in "
                  "the NBC 2025 form is not used here.")
 
 

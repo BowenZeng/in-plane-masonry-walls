@@ -19,9 +19,10 @@ S304-14 4.2.2.2 (PDF p38) and of NBC 2015 Table 4.1.3.2.-A without crane loads.
 The NBC 2015 table was read in the BC Building Code 2018, which adopts it
 (Division B Section 4.1, PDF p4-5). The two codes have other companion factors
 where live load and snow act together, and both raise the companion L of a
-storage occupancy (4.2.2.2 Note (4); NBC 2015 4.1.3.2.(7)): an ordinary occupancy
-has R27 / R28 where a storage one has R22-R24, R29 and R30. The tags of a row
-name the code that asks for it. Not an NBC 2025 set.
+storage occupancy (4.2.2.2 Note (4); NBC 2015 4.1.3.2.(7), which also names
+equipment areas and service rooms): an ordinary occupancy has R27 / R28 where a
+storage one has R22-R24, R29 and R30. The tags of a row name the code that asks
+for it. Not an NBC 2025 set.
 
 Factors are magnitudes. W and E rows are expanded for both signs by
 expand_directions(); the fixed parts W_fixed and E_fixed take the row's W / E
@@ -350,7 +351,10 @@ LEGACY_STORAGE_SNOW_WITH_LIVE = (
     _legacy(30, "0.9D + 1.5L + 1.5S", 0.9, 1.5, 1.5),
 )
 # The words of S304-14 Note (4). Not OCCUPANCIES: 4.1.3.2.(7) of NBC 2015 and of
-# NBC 2025 names storage areas, equipment areas and service rooms.
+# NBC 2025 names storage areas, equipment areas and service rooms. An equipment
+# area or service room on NBC 2015 loads takes "storage"; Note (4) does not name it,
+# so S304-14 still asks for 0.5L there: R10, R11 and R14, and 1.25D / 0.9D + 0.5L +
+# 1.5S as custom rows (final review, F24).
 LEGACY_OCCUPANCIES = ("ordinary", "storage")
 _LEGACY_OCCUPANCY_TAGS = {occupancy: f"{occupancy} occupancy" for occupancy in LEGACY_OCCUPANCIES}
 _LEGACY_COMBINATIONS_OF = "the load combinations of S304-14 4.2.2.2 and of NBC 2015 Table 4.1.3.2.-A without crane loads"
@@ -358,7 +362,8 @@ _LEGACY_COMBINATIONS_OF = "the load combinations of S304-14 4.2.2.2 and of NBC 2
 LEGACY_LABEL = f"Legacy reference set (not NBC 2025): {_LEGACY_COMBINATIONS_OF}, by occupancy"
 _LEGACY_LABELS = {
     "ordinary": (f"Legacy reference set, ordinary occupancy (not NBC 2025): {_LEGACY_COMBINATIONS_OF} (R01-R21, "
-                 "R25-R28); not for a storage occupancy, whose companion L is larger"),
+                 "R25-R28); not for a storage occupancy or, under NBC 2015, an equipment area or service room, whose "
+                 "companion L is larger"),
     "storage": (f"Legacy reference set, storage occupancy (not NBC 2025): {_LEGACY_COMBINATIONS_OF} (R01-R26, R29, R30), "
                 "with the companion L of S304-14 Note (4) and NBC 2015 4.1.3.2.(7)"),
 }
@@ -366,7 +371,8 @@ _LEGACY_LABELS = {
 
 def _legacy_source(number: int, occupancy: str) -> str:
     """Which code asks for legacy row `number` (F19): S304-14 4.2.2.2 (PDF p38), NBC 2015 Table 4.1.3.2.-A
-    (BC Building Code 2018, PDF p4-5), both, or neither."""
+    (BC Building Code 2018, PDF p4-5), both, or neither. R10, R11 and R14 of the storage answer are S304-14 rows for
+    an equipment area or service room, which 4.1.3.2.(7) names and Note (4) does not (F24)."""
     s304, nbc2015 = "S304-14 4.2.2.2", "NBC 2015 Table 4.1.3.2.-A"
     storage = occupancy == "storage"
     if 15 <= number <= 21:
@@ -377,7 +383,8 @@ def _legacy_source(number: int, occupancy: str) -> str:
         return (f"{s304} case 3 with the Note (4) companion 1.0L" if storage
                 else f"{nbc2015} case 3 (companion 1.0L)")
     if number in (10, 11, 14) and storage:
-        return "companion 0.5L: asked for by neither code for a storage occupancy"
+        return (f"companion 0.5L: {s304} case {5 if number == 14 else 4} for an equipment area or service room (not named "
+                "in its Note (4)); neither code asks for it for a storage occupancy")
     if number in (22, 23, 24):
         case = 5 if number == 24 else 4
         return f"{s304} case {case} with the Note (4) companion 1.0L and {nbc2015} case {case} with 4.1.3.2.(7)"
