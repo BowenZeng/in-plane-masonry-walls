@@ -221,7 +221,7 @@ class StreamlitRegressionTests(unittest.TestCase):
     def test_page_shows_the_build_of_the_audit_port(self):
         """G14 (E2): the footer names the release build of the audit port; PR #1's build is gone."""
         captions = [c.value for c in self.app.caption]
-        self.assertIn("Build 2026-12-21.02", captions)
+        self.assertIn("Build 2026-12-22.01", captions)
         self.assertNotIn("Build 2026-11-02.01", captions)
 
     def test_default_row_carries_its_dead_load(self):
@@ -364,16 +364,16 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertTrue(before.equals(self.results()))
         self.assertTrue(governing.equals(table(self.app, "Governing case IDs", "Utilization")))
 
-    def test_generated_legacy_set_checks_33_cases_and_copy_keeps_totals_and_earthquake_flags(self):
+    def test_generated_legacy_set_checks_37_cases_and_copy_keeps_totals_and_earthquake_flags(self):
         # Declared not part of the SFRS at a stated low hazard (IEFaSa(0.2) = 0.20, SC2). G9 (L-3, M-1,
         # UI M-2; register I-22): the E rows keep their earthquake flag through the copy, but the flag no
         # longer opens a seismic gate; the seismic items follow the hazard in every row.
         self.declare_seismic("Not part of the SFRS", hazard=0.20, category="SC2")
         self.generated_mode(LEGACY_SET, LEGACY_ORDINARY)
         before = self.results().copy()
-        # 21 rows (G11, L-1: R15-R21 add the principal loads alone), 12 with W or E: 9 + 2 x 12 = 33 cases
-        # x 2 editions (PR #1: 14 rows, 23 cases, 46 result rows).
-        self.assertEqual(len(before), 66)
+        # 25 rows (R15-R21: the principal loads alone, G11; R25-R28: 1.5L + 0.5S and 1.5S + 0.5L, F16), 12 with
+        # W or E: 13 + 2 x 12 = 37 cases x 2 editions (PR #1: 14 rows, 23 cases, 46 result rows).
+        self.assertEqual(len(before), 74)
         self.assertFalse(self.banner())
         self.assertFalse(self.hazard_banner())
         control(self.app, "button", "Copy generated cases to direct mode").click()
@@ -394,11 +394,12 @@ class StreamlitRegressionTests(unittest.TestCase):
             self.assertEqual(statuses["Seismic hazard basis"], "PASS")
             self.assertNotIn("Seismic provisions not evaluated", statuses.index)
 
-    def test_legacy_set_needs_the_occupancy_and_storage_adds_three_rows(self):
+    def test_legacy_set_needs_the_occupancy_and_storage_has_its_own_rows(self):
         """Final review (F15): S304-14 4.2.2.2 Note (4) (PDF p38) raises the companion 0.5L to 1.0L for storage
-        occupancies. The legacy set asks for the occupancy with no default. Ordinary: 21 rows, 33 cases, 66
-        result rows. Storage: also R22 1.25D + 1.0L + 1.4W, R23 0.9D + 1.0L + 1.4W and R24 1.0D + 1.0L + 0.25S +
-        1.0E, each in two directions: 39 cases, 78 result rows. D 150 + 102.980475 kN, L 80 kN: R10 Pf = 1.25 x
+        occupancies. The legacy set asks for the occupancy with no default. Both: R01-R21 (33 cases) and
+        R25 / R26, 1.5L + 0.5S. Ordinary: also R27 / R28, 1.5S + 0.5L: 37 cases, 74 result rows. Storage: also R22
+        1.25D + 1.0L + 1.4W, R23 0.9D + 1.0L + 1.4W and R24 1.0D + 1.0L + 0.25S + 1.0E, each in two directions: 33 +
+        2 + 6 = 41 cases, 82 result rows. D 150 + 102.980475 kN, L 80 kN: R10 Pf = 1.25 x
         252.980475 + 0.5 x 80 = 356.22559 kN, R22 Pf = 316.22559 + 80 = 396.22559 kN."""
         self.generated_mode(LEGACY_SET)
         occupancy = control(self.app, "selectbox", OCCUPANCY)
@@ -416,22 +417,24 @@ class StreamlitRegressionTests(unittest.TestCase):
 
         self.set_input("selectbox", OCCUPANCY, LEGACY_ORDINARY)
         self.assertFalse([e.value for e in self.app.error])
-        self.assertEqual(len(self.results()), 66)
+        self.assertEqual(len(self.results()), 74)
         self.assertEqual([r["Combination ID"] for r in self.app.session_state["factor_rows"]],
-                         [f"R{i:02}" for i in range(1, 22)])
+                         [f"R{i:02}" for i in range(1, 22)] + ["R25", "R26", "R27", "R28"])
+        self.assertTrue(any("each 4.2.2.2 combination is a row of its own" in c.value for c in self.app.caption))
         self.assertAlmostEqual(self.result("R10[W+]", "S304-14")["P (kN)"], 356.22559, places=5)
         self.assertEqual({text.split(" (not")[0] for text in self.load_sets()},
                          {"Legacy reference set, ordinary occupancy"})
 
         # A change takes effect at once: no result of the other occupancy stays on the page.
         self.set_input("selectbox", OCCUPANCY, LEGACY_STORAGE)
-        self.assertEqual(len(self.results()), 78)
+        self.assertEqual(len(self.results()), 82)
         rows = {r["Combination ID"]: {k: v for k, v in r.items() if k in ("D", "L", "S", "W", "E", "H") and v}
                 for r in self.app.session_state["factor_rows"]}
-        self.assertEqual(list(rows), [f"R{i:02}" for i in range(1, 25)])
-        self.assertEqual([rows[i] for i in ("R22", "R23", "R24")],
+        self.assertEqual(list(rows), [f"R{i:02}" for i in range(1, 27)])
+        self.assertEqual([rows[i] for i in ("R22", "R23", "R24", "R25", "R26")],
                          [{"D": 1.25, "L": 1.0, "W": 1.4}, {"D": 0.9, "L": 1.0, "W": 1.4},
-                          {"D": 1.0, "L": 1.0, "S": 0.25, "E": 1.0}])
+                          {"D": 1.0, "L": 1.0, "S": 0.25, "E": 1.0}, {"D": 1.25, "L": 1.5, "S": 0.5},
+                          {"D": 0.9, "L": 1.5, "S": 0.5}])
         self.assertAlmostEqual(self.result("R22[W+]", "S304:24")["P (kN)"], 396.22559, places=5)
         self.assertEqual({text.split(" (not")[0] for text in self.load_sets()},
                          {"Legacy reference set, storage occupancy"})
@@ -441,7 +444,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.run_app()
         self.generated_mode()
         self.assertEqual(control(self.app, "selectbox", OCCUPANCY).value, LEGACY_STORAGE)
-        self.assertEqual(len(self.results()), 78)
+        self.assertEqual(len(self.results()), 82)
 
         # The chosen rows go to the custom table, and the copied cases to direct mode with their load set.
         control(self.app, "button", "Copy these rows to custom factors").click()
@@ -450,8 +453,9 @@ class StreamlitRegressionTests(unittest.TestCase):
         custom = self.app.session_state["custom_factor_rows"]
         self.assertEqual([(r["Combination ID"], r["D"], r["L"], r["S"], r["W"], r["E"]) for r in custom[21:]],
                          [("R22", 1.25, 1.0, 0.0, 1.4, 0.0), ("R23", 0.9, 1.0, 0.0, 1.4, 0.0),
-                          ("R24", 1.0, 1.0, 0.25, 0.0, 1.0)])
-        self.assertEqual(len(self.results()), 78)
+                          ("R24", 1.0, 1.0, 0.25, 0.0, 1.0), ("R25", 1.25, 1.5, 0.5, 0.0, 0.0),
+                          ("R26", 0.9, 1.5, 0.5, 0.0, 0.0)])
+        self.assertEqual(len(self.results()), 82)
         self.assertTrue(any("a storage occupancy the companion L is larger" in c.value for c in self.app.caption))
         self.set_input("selectbox", "ULS load-combination set", LEGACY_SET)
         control(self.app, "button", "Copy generated cases to direct mode").click()

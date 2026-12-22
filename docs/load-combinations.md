@@ -16,14 +16,15 @@ perform building analysis or calculate second-order actions. CSA S304:24 Clause
   the entered S and W). Crane loads are excluded; there is no 0.9D + E row.
 - **Legacy reference set** (`LEGACY_COMBINATIONS(occupancy)`), for the declared
   occupancy of the area carrying L:
-  - `"ordinary"`, 21 rows / 33 cases: the 14 earlier rows, labelled by content (ten
+  - `"ordinary"`, 25 rows / 37 cases: the 14 earlier rows, labelled by content (ten
     equal S304-14 4.2.2.2 rows as tabulated; R06 / R07 its case 3 with the Note (4)
     companion 1.0L; R02 / R03 match no supplied table), and since G11 their principal
     loads alone, R15-R21: 1.25D / 0.9D with 1.5L, 1.5S or 1.4W, and 1.0D + 1.0E.
     Without R20 = 0.9D + 1.4W the least axial load never met the full wind load
-    (finding L-1).
-  - `"storage"`, 24 rows / 39 cases: the same rows and R22 = 1.25D + 1.0L + 1.4W,
-    R23 = 0.9D + 1.0L + 1.4W and R24 = 1.0D + 1.0L + 0.25S + 1.0E. S304-14 4.2.2.2
+    (finding L-1). R25 / R26 = 1.25D / 0.9D + 1.5L + 0.5S and R27 / R28 = 1.25D / 0.9D
+    + 0.5L + 1.5S are the printed companions that no earlier row had (finding F16).
+  - `"storage"`, 26 rows / 41 cases: R01-R21, R25 / R26 and, in place of
+    R27 / R28, R22 = 1.25D + 1.0L + 1.4W, R23 = 0.9D + 1.0L + 1.4W and R24 = 1.0D + 1.0L + 0.25S + 1.0E. S304-14 4.2.2.2
     Note (4) (PDF p38) raises the companion 0.5L to 1.0L for storage occupancies
     (finding F15).
 
@@ -59,23 +60,33 @@ provenance table and the cases CSV); for the legacy set it names the occupancy.
 
 ### What the legacy set covers (S304-14 4.2.2.2, PDF p38)
 
-Each row pair is the 1.25D and the 0.9D row. Every principal load also has its row
-without a companion (R15-R21).
+Every combination of the table is a row of the set. Each row pair is the 1.25D and the
+0.9D row. Every principal load also has its row without a companion (R15-R21).
 
 | Case of 4.2.2.2 | Ordinary occupancy | Storage occupancy, Note (4) |
 | --- | --- | --- |
 | 1: 1.4D | R01 | R01 |
-| 2: 1.5L with 0.5S | between R15 / R16 and R02 / R03 (1.0S) | the same |
+| 2: 1.5L with 0.5S | R25 / R26 | R25 / R26 |
 | 2: 1.5L with 0.4W | R04 / R05 | R04 / R05 |
-| 3: 1.5S with 0.5L, or 1.0L for storage | between R17 / R18 and R06 / R07 (1.0L) | R06 / R07 |
+| 3: 1.5S with 0.5L, or 1.0L for storage | R27 / R28 | R06 / R07 |
 | 3: 1.5S with 0.4W | R08 / R09 | R08 / R09 |
 | 4: 1.4W with 0.5L, or 1.0L for storage | R10 / R11 | R22 / R23 |
 | 4: 1.4W with 0.5S | R12 / R13 | R12 / R13 |
 | 5: 1.0E with 0.5L + 0.25S, or 1.0L + 0.25S for storage | R14 | R24 |
 
-"Between" means that the printed combination is not a row of its own and is not
-calculated itself: its loads lie between those of the two rows named. An exact
-S304-14 set is not offered; enter these combinations as custom rows if you need them.
+Before build `2026-12-22.01`, 1.5L + 0.5S and (ordinary occupancy) 1.5S + 0.5L were not
+rows: they lay between a row without the companion and a row with 1.0S or 1.0L. That is
+not enough where L and S both carry an in-plane moment or shear. The diagonal shear
+resistance depends on Mf/(Vf dv), limited to 0.25 to 1.0 (S304-14 10.10.2.3 PDF p81,
+S304:24 11.10.2.6.1 PDF p96). At the printed companion it can be as low as in the row
+without the companion while Vf is higher there, so both rows pass and the printed
+combination fails (finding F16).
+
+Some rows carry a companion that 4.2.2.2 does not ask for. R02 / R03 have 1.0S with
+1.5L, and in an ordinary occupancy R06 / R07 have 1.0L with 1.5S: larger than printed.
+In a storage occupancy R10, R11 and R14 keep 0.5L, less than Note (4) asks. A fail in
+these rows alone is not a fail under 4.2.2.2. To leave them out, copy the rows to
+custom factors and disable them.
 
 The set leaves these to custom rows, from the notes of 4.2.2.2:
 
@@ -144,8 +155,8 @@ For legacy formula R10, `1.25D + 0.5L + 1.4W`, the two cases are (Pd_case =
 Each reversal applies to the entire wind vector, including P. The D and L
 contributions retain their signs. The same rule applies to E, including its axial
 component. A custom formula containing W and E produces all four sign pairings.
-The 21 legacy formulas of an ordinary occupancy produce 33 cases (the 14 earlier rows 23)
-and the 24 of a storage occupancy 39, including separate IDs when zero contributions
+The 25 legacy formulas of an ordinary occupancy produce 37 cases (the 14 earlier rows 23)
+and the 26 of a storage occupancy 41, including separate IDs when zero contributions
 make some totals identical. No resistance is reused from a selected
 combination: flexure, demand-dependent shear, and sliding are checked per case.
 

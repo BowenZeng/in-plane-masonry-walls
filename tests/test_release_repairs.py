@@ -289,7 +289,7 @@ class CurrentRepairTests(unittest.TestCase):
     def test_c02_set_label_matches_the_native_ui_wording(self):
         rows = (lc.Combination("D", "dead-only", {"D": 1.4}),)
         self.assertEqual(lc._set_label(rows), "custom")
-        # G11 (L-1): the legacy set has 21 rows (R15-R21 principal-only) and no longer is the default.
+        # G11 (L-1): the legacy set has its principal-only rows (R15-R21) and no longer is the default.
         self.assertEqual(lc._set_label(lc.REFERENCE_COMBINATIONS), "legacy reference")
         self.assertEqual(lc._set_label(lc.NBC2025_COMBINATIONS(conditions())), "NBC 2025")
         legacy = lc.generate_load_cases({"D": lc.Action(p=150), "Other": lc.Action(v=1)}, lc.REFERENCE_COMBINATIONS)
@@ -337,7 +337,8 @@ class CalculationSemanticsTests(unittest.TestCase):
 
     TAGS = ("IP release repairs 2026-11", "G1 (", "G2 (", "G3 (", "G4 (", "G5 (", "G6 (", "G7 (",
             "G5 review (", "G7 review (", "G8 (", "G9 (", "G11 (", "G8 review (", "Final review URM uplift (",
-            "Final review horizontal steel (", "Final review cut-off depth (", "Final review legacy storage rows (")
+            "Final review horizontal steel (", "Final review cut-off depth (", "Final review legacy storage rows (",
+            "Final review legacy tabulated companions (")
     # G11: updated on purpose for the loads entry (L-1, L-2, ND-2, ND-M1, L-4, loads M-2): Pd used =
     # min(Pd_case, Pf), N_up in Pd_case, no default D_cnt, legacy principal-only rows, ULS-specified gate.
     # G8 review: updated on purpose: the computed Auc of a reinforced wall is Ae while the effective section
@@ -351,7 +352,9 @@ class CalculationSemanticsTests(unittest.TestCase):
     # tension bar (3.2) (9e59e2fd... -> 368d6be7...).
     # Final review (F15): updated on purpose: the legacy set needs a declared occupancy, and a storage occupancy
     # adds R22-R24, the companion 1.0L of S304-14 4.2.2.2 Note (4) (368d6be7... -> bf86d169...).
-    PINNED = "bf86d169ca0df7e9f0e0e40072aeab77b9d52cd34002f26d02ac9ff337ea1b6a"
+    # Final review (F16): updated on purpose: the legacy set gains the printed companions that lay between two rows,
+    # 1.5L + 0.5S (R25 / R26) and, for an ordinary occupancy, 1.5S + 0.5L (R27 / R28) (bf86d169... -> 9c3461f9...).
+    PINNED = "9c3461f9039463b2aecee5f1e611af043439ba1b77d7b0ef62bace4692cf24af"
 
     def test_every_port_group_entry_is_present(self):
         for tag in self.TAGS:

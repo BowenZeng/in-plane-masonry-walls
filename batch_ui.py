@@ -24,7 +24,8 @@ UNDECLARED = "Not declared"
 # by its content; custom rows are the user's own.
 NBC_SET = "NBC 2025 Table 4.1.3.2.-A (declare the load conditions)"
 # G11 (L-1): the 14 earlier rows and their 7 principal-only rows; final review
-# (F15): for a storage occupancy also R22-R24 (S304-14 4.2.2.2 Note (4)).
+# (F15): for a storage occupancy also R22-R24 (S304-14 4.2.2.2 Note (4)); (F16)
+# R25/R26 = 1.5L + 0.5S, and R27/R28 = 1.5S + 0.5L for an ordinary occupancy.
 LEGACY_SET = "Legacy reference set with principal-only rows (not NBC 2025)"
 CUSTOM_SET = "Custom factors"
 LOAD_SETS = (NBC_SET, LEGACY_SET, CUSTOM_SET)
@@ -126,10 +127,11 @@ SET_CAPTIONS = {
     LEGACY_SET: (f"{nbc.LEGACY_LABEL}. Load basis: the S304-14 4.2.2.2 factors (1.5L, "
                  "1.5S, 1.4W) on specified loads of the NBC edition used with S304-14 (e.g. 1-in-50 S and W of NBC 2015 "
                  "with their importance factors), not NBC 2025 ULS-specified loads. Coverage: for the declared "
-                 "occupancy each 4.2.2.2 combination is a row, or lies between a principal-only row and a row with a "
-                 "larger companion and is not calculated itself (R02/R03 carry 1.0S for the printed 0.5S; R06/R07 carry "
-                 "1.0L for the 0.5L of an ordinary occupancy). For a storage occupancy the companion L is 1.0 (Note (4)): R06/R07 with 1.5S, "
-                 "R22/R23 with 1.4W, R24 with 0.25S + 1.0E. Not covered, use custom rows: H at 1.5, P at 1.0 and T at "
+                 "occupancy each 4.2.2.2 combination is a row of its own. For a storage occupancy the companion L is 1.0 "
+                 "(Note (4)): R06/R07 with 1.5S, R22/R23 with 1.4W, R24 with 0.25S + 1.0E. Some rows carry a larger "
+                 "companion than 4.2.2.2 asks for: R02/R03 (1.0S, printed 0.5S in R25/R26) and, for an ordinary "
+                 "occupancy, R06/R07 (1.0L, printed 0.5L in R27/R28). A fail in these rows alone is not a fail under "
+                 "4.2.2.2; to leave them out, copy the rows to custom factors and disable them. Not covered, use custom rows: H at 1.5, P at 1.0 and T at "
                  "1.25 (Note (1)); the optional 1.25L for liquids in tanks (Note (3)); 1.5 in place of 1.25 on soil, "
                  "superimposed earth, plants and trees (Note (5)). P, T and soil go in there as Other, not in D (their "
                  "factored sum at factor 1.0 if more than one applies). "
@@ -365,9 +367,9 @@ def _set_selector() -> None:
             "Occupancy of the area carrying L", options, index=options.index(st.session_state.legacy_occupancy),
             key="legacy_occupancy_choice",
             help="S304-14 4.2.2.2 Note (4): the companion-load factor 0.5 for live load L shall be increased to 1.0 for "
-                 "storage occupancies. A storage occupancy adds R22 to R24 (1.0L with 1.4W and with 0.25S + 1.0E). Not "
-                 "declared: no rows are generated. The answer in the NBC 2025 form is not used here: NBC 2025 "
-                 "4.1.3.2.(7) also names equipment areas and service rooms; choose storage for them if the NBC edition "
+                 "storage occupancies. A storage occupancy has R22 to R24 (1.0L with 1.4W and with 0.25S + 1.0E); an "
+                 "ordinary one has R27 / R28 (0.5L with 1.5S). Not declared: no rows are generated. The answer "
+                 "in the NBC 2025 form is not used here: NBC 2025 4.1.3.2.(7) also names equipment areas and service rooms; choose storage for them if the NBC edition "
                  "of the project raises their companion L.")
 
 

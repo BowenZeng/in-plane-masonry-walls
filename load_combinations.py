@@ -3,8 +3,9 @@
 Load sets come from nbc_load_sets: the NBC 2025 Table 4.1.3.2.-A set for the
 declared conditions (NBC2025_COMBINATIONS) and the legacy reference set for the
 declared occupancy (LEGACY_COMBINATIONS: the 14 earlier rows, their 7
-principal-only rows and, for a storage occupancy, 3 rows with the S304-14
-4.2.2.2 Note (4) companion 1.0L; not an NBC 2025 set). REFERENCE_COMBINATIONS
+principal-only rows, 1.5L with 0.5S and, by occupancy, 1.5S with 0.5L or 3 rows
+with the S304-14 4.2.2.2 Note (4) companion 1.0L; not an NBC 2025 set, but every
+combination of 4.2.2.2 is a row). REFERENCE_COMBINATIONS
 is the ordinary-occupancy set only. Each scalar factor applies to the whole
 action vector.
 Resistance equations remain in in_plane_engine.
@@ -89,7 +90,9 @@ DIRECT_SELF_WEIGHT = "Entered Pf includes all factored actions; self-weight is n
 # tension centroid of the G7 review (2.3).
 # Final review: the legacy set needs a declared occupancy, and a storage
 # occupancy adds R22-R24, the companion 1.0L of S304-14 4.2.2.2 Note (4) with
-# 1.4W and with 0.25S + 1.0E (F15).
+# 1.4W and with 0.25S + 1.0E (F15). It also has the printed companions that lay
+# between two rows: R25/R26 = 1.5L + 0.5S and, for an ordinary occupancy,
+# R27/R28 = 1.5S + 0.5L (F16).
 # tests/test_release_repairs.py CalculationSemanticsTests pins this string: a
 # group that changes a calculation rule appends its entry here and updates the
 # tag list and the pinned hash there on purpose.
@@ -119,7 +122,9 @@ CALCULATION_SEMANTICS = ("IP release repairs 2026-11 (R02,R04,R06,R09,R13,R14); 
                          "11.10.4; S304:24 seismic minimum with ldh of a hooked 20M / 25M bar, 13.4.5); "
                          "Final review cut-off depth (S304:24 13.4.8.5 b) with d to the extreme tension bar, 3.2); "
                          "Final review legacy storage rows (S304-14 4.2.2.2 Note (4) companion 1.0L with 1.4W and "
-                         "1.0E, R22-R24; the legacy set needs a declared occupancy)")
+                         "1.0E, R22-R24; the legacy set needs a declared occupancy); "
+                         "Final review legacy tabulated companions (S304-14 4.2.2.2 case 2 with 0.5S, R25/R26; "
+                         "case 3 with 0.5L for an ordinary occupancy, R27/R28)")
 
 
 @dataclass(frozen=True)
@@ -146,7 +151,7 @@ def _combination(row: nbc.FactorRow) -> Combination:
 
 
 def LEGACY_COMBINATIONS(occupancy: str) -> tuple[Combination, ...]:  # noqa: N802
-    """Legacy reference rows for the declared occupancy of the area carrying L: "ordinary" (21) or "storage" (24).
+    """Legacy reference rows for the declared occupancy of the area carrying L: "ordinary" (25) or "storage" (26).
 
     S304-14 4.2.2.2 Note (4) (PDF p38): the companion 0.5L is 1.0L for storage occupancies. Any other value,
     None included, is refused (nbc.legacy_set); there is no default.
@@ -155,8 +160,8 @@ def LEGACY_COMBINATIONS(occupancy: str) -> tuple[Combination, ...]:  # noqa: N80
 
 
 # The legacy set of an ORDINARY occupancy, labelled by its content
-# (nbc.legacy_label): the 14 earlier rows and, since G11 (L-1), their 7
-# principal-only rows R15-R21. It does not cover a storage occupancy, whose
+# (nbc.legacy_label): the 14 earlier rows, since G11 (L-1) their 7
+# principal-only rows R15-R21, and R25-R28 (F16). It does not cover a storage occupancy, whose
 # companion L is 1.0 with 1.4W and 1.0E too (S304-14 4.2.2.2 Note (4); F15):
 # use LEGACY_COMBINATIONS("storage") there.
 REFERENCE_COMBINATIONS = LEGACY_COMBINATIONS("ordinary")

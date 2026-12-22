@@ -275,9 +275,9 @@ def _legacy(number: int, name: str, d: float, l: float = 0.0, s: float = 0.0, w:
         tags += ("matches no supplied table",)
     elif number in (6, 7):
         tags += ("S304-14 4.2.2.2 case 3 with the Note (4) companion 1.0L",)
-    elif number > 21:
+    elif 21 < number < 25:
         tags += (f"S304-14 4.2.2.2 case {5 if e else 4} with the Note (4) companion 1.0L",)
-    elif number > 14:
+    elif 14 < number < 22:
         tags += ("principal-only row (companion load taken as zero)",)
     else:
         tags += ("S304-14 4.2.2.2 row as tabulated",)
@@ -286,7 +286,8 @@ def _legacy(number: int, name: str, d: float, l: float = 0.0, s: float = 0.0, w:
 
 # The 14 rows of the earlier tool, named by content (not "NBC 2015/2020"):
 # ten equal S304-14 4.2.2.2 rows; R06/R07 are its case 3 with the Note (4)
-# companion 1.0L; R02/R03 match no supplied table. Not an NBC 2025 set.
+# companion 1.0L; R02/R03 match no supplied table (1.0S where case 2 prints
+# 0.5S: R25/R26). Not an NBC 2025 set.
 LEGACY_REFERENCE_14 = (
     _legacy(1, "1.4D", 1.4),
     _legacy(2, "1.25D + 1.5L + 1.0S", 1.25, 1.5, 1.0),
@@ -329,20 +330,37 @@ LEGACY_STORAGE = (
     _legacy(23, "0.9D + 1.0L + 1.4W", 0.9, 1.0, w=1.4),
     _legacy(24, "1.0D + 1.0L + 0.25S + 1.0E", 1.0, 1.0, 0.25, e=1.0),
 )
+# Final review (F16): the printed combinations that lay between two rows: case
+# 2 with 0.5S (R15/R16 have no S, R02/R03 1.0S) and, for an ordinary occupancy,
+# case 3 with 0.5L (R17/R18 have no L, R06/R07 1.0L). Passing the rows on both
+# sides proves nothing for them where the companion load carries an in-plane
+# moment or shear: Vr falls with Mf/(Vf dv), limited to 0.25 to 1.0 (S304-14
+# 10.10.2.3, PDF p81; S304:24 11.10.2.6.1, PDF p96), so it can be as low as in
+# one row while Vf is higher than there. A storage occupancy has the printed
+# case 3 in R06/R07. Appended, so R01-R24 keep their IDs and order.
+LEGACY_LIVE_WITH_SNOW = (
+    _legacy(25, "1.25D + 1.5L + 0.5S", 1.25, 1.5, 0.5),
+    _legacy(26, "0.9D + 1.5L + 0.5S", 0.9, 1.5, 0.5),
+)
+LEGACY_SNOW_WITH_LIVE = (
+    _legacy(27, "1.25D + 0.5L + 1.5S", 1.25, 0.5, 1.5),
+    _legacy(28, "0.9D + 0.5L + 1.5S", 0.9, 0.5, 1.5),
+)
 # The words of S304-14 Note (4). Not OCCUPANCIES: NBC 2025 4.1.3.2.(7) names
 # storage areas, equipment areas and service rooms.
 LEGACY_OCCUPANCIES = ("ordinary", "storage")
 _LEGACY_OCCUPANCY_TAGS = {occupancy: f"{occupancy} occupancy" for occupancy in LEGACY_OCCUPANCIES}
 _LEGACY_CONTENT = ("R01-R14 are the earlier rows (ten equal S304-14 4.2.2.2 as tabulated; R06/R07 are its case 3 with "
-                   "the Note (4) companion 1.0L; R02/R03 match no supplied table) and R15-R21 their principal loads "
-                   "alone (companion taken as zero)")
-_LEGACY_STORAGE_CONTENT = "R22-R24, its cases 4 and 5 with the Note (4) companion 1.0L"
+                   "the Note (4) companion 1.0L; R02/R03 match no supplied table), R15-R21 their principal loads "
+                   "alone (companion taken as zero), R25/R26 case 2 with 0.5S as tabulated")
+_LEGACY_ORDINARY_CONTENT = "R27/R28, case 3 with 0.5L as tabulated"
+_LEGACY_STORAGE_CONTENT = "R22-R24, cases 4 and 5 with the Note (4) companion 1.0L"
 # The whole set; legacy_label gives the text of the rows of one occupancy.
-LEGACY_LABEL = (f"Legacy reference set (not NBC 2025): {_LEGACY_CONTENT}; a storage occupancy also has "
-                f"{_LEGACY_STORAGE_CONTENT}")
+LEGACY_LABEL = (f"Legacy reference set (not NBC 2025): {_LEGACY_CONTENT}; an ordinary occupancy also has "
+                f"{_LEGACY_ORDINARY_CONTENT}, a storage occupancy {_LEGACY_STORAGE_CONTENT}")
 _LEGACY_LABELS = {
-    "ordinary": (f"Legacy reference set, ordinary occupancy (not NBC 2025): {_LEGACY_CONTENT}; not for a storage "
-                 "occupancy, whose companion L is 1.0 with 1.4W and 1.0E too (Note (4))"),
+    "ordinary": (f"Legacy reference set, ordinary occupancy (not NBC 2025): {_LEGACY_CONTENT}, and "
+                 f"{_LEGACY_ORDINARY_CONTENT}; not for a storage occupancy, whose companion L is 1.0 with 1.4W and 1.0E too (Note (4))"),
     "storage": (f"Legacy reference set, storage occupancy (not NBC 2025): {_LEGACY_CONTENT}, and "
                 f"{_LEGACY_STORAGE_CONTENT}"),
 }
@@ -350,11 +368,12 @@ _LEGACY_LABELS = {
 
 def legacy_set(occupancy: str) -> tuple[FactorRow, ...]:
     """Legacy rows for the declared occupancy of the area carrying L (S304-14 4.2.2.2 Note (4), PDF p38):
-    "ordinary" R01-R21, "storage" R01-R24. No default: an undeclared or unknown occupancy is refused."""
+    "ordinary" R01-R21 and R25-R28, "storage" R01-R26. No default: an undeclared or unknown occupancy is refused."""
     if occupancy not in LEGACY_OCCUPANCIES:
         raise ValueError(f"Legacy reference set: declare the occupancy of the area carrying L, one of "
                          f"{', '.join(LEGACY_OCCUPANCIES)} (S304-14 4.2.2.2 Note (4)); got {occupancy!r}.")
-    rows = LEGACY_REFERENCE + (LEGACY_STORAGE if occupancy == "storage" else ())
+    rows = (LEGACY_REFERENCE + (LEGACY_STORAGE if occupancy == "storage" else ()) + LEGACY_LIVE_WITH_SNOW
+            + (LEGACY_SNOW_WITH_LIVE if occupancy == "ordinary" else ()))
     return tuple(replace(row, tags=row.tags + (_LEGACY_OCCUPANCY_TAGS[occupancy],)) for row in rows)
 
 
@@ -409,8 +428,9 @@ def unused_contribution_findings(nonzero_types: Sequence[str], rows: Sequence[Fa
 
 
 __all__ = [
-    "BASE_TYPES", "FIXED_PART", "IMPORTANCE_ULS", "LEGACY_LABEL", "LEGACY_OCCUPANCIES", "LEGACY_PRINCIPAL_ONLY",
-    "LEGACY_REFERENCE", "LEGACY_REFERENCE_14", "LEGACY_STORAGE", "LOAD_TYPES",
+    "BASE_TYPES", "FIXED_PART", "IMPORTANCE_ULS", "LEGACY_LABEL", "LEGACY_LIVE_WITH_SNOW", "LEGACY_OCCUPANCIES",
+    "LEGACY_PRINCIPAL_ONLY", "LEGACY_REFERENCE", "LEGACY_REFERENCE_14", "LEGACY_SNOW_WITH_LIVE", "LEGACY_STORAGE",
+    "LOAD_TYPES",
     "OCCUPANCIES", "PARKING_DECKS", "PART_TYPES", "REVERSIBLE", "ROOF_LIVE_LOADS", "SLS_IMPORTANCE",
     "FactorRow", "LoadConditions", "expand_directions", "factor_findings", "legacy_label", "legacy_set",
     "sls_set", "soil_factor",

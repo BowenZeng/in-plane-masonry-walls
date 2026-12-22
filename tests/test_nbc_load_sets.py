@@ -202,7 +202,8 @@ class TableRows(unittest.TestCase):
         self.assertEqual(nbc.LEGACY_REFERENCE[:14], nbc.LEGACY_REFERENCE_14)
         # 21 rows, 12 with W or E: 9 + 2 x 12 = 33 cases (PR #1: 14 rows, 23 cases).
         self.assertEqual(sum(len(nbc.expand_directions(r.factors)) for r in nbc.LEGACY_REFERENCE), 33)
-        self.assertEqual([c.combination_id for c in lc.REFERENCE_COMBINATIONS], list(expected))
+        self.assertEqual([c.combination_id for c in lc.REFERENCE_COMBINATIONS],
+                         [*expected, "R25", "R26", "R27", "R28"])  # F16: LegacyTabulatedCompanions
 
     def test_every_preset_has_the_principal_only_minimum_axial_rows(self):
         # For each principal load the row with the least dead load and no companion (4.1.3.2.(3); 4.2.2.2):
@@ -379,19 +380,22 @@ class LegacyStorageOccupancy(unittest.TestCase):
         "R24": {"D": 1.0, "L": 1.0, "S": 0.25, "E": 1.0},
     }
 
-    def test_storage_adds_three_rows_and_leaves_the_others_as_they_were(self):
+    def test_storage_adds_three_rows_and_leaves_r01_to_r21_as_they_were(self):
         ordinary_rows, storage_rows = nbc.legacy_set("ordinary"), nbc.legacy_set("storage")
-        self.assertEqual(vectors(ordinary_rows), vectors(nbc.LEGACY_REFERENCE))
-        self.assertEqual([r.row_id for r in ordinary_rows], [f"R{i:02}" for i in range(1, 22)])
-        self.assertEqual([r.row_id for r in storage_rows], [f"R{i:02}" for i in range(1, 25)])
-        self.assertEqual(vectors(storage_rows[:21]), vectors(ordinary_rows))
-        self.assertEqual(vectors(storage_rows[21:]), self.STORAGE_ROWS)
-        self.assertEqual([r.name for r in storage_rows[21:]],
+        common = [f"R{i:02}" for i in range(1, 22)]
+        self.assertEqual([r.row_id for r in ordinary_rows], common + ["R25", "R26", "R27", "R28"])
+        self.assertEqual([r.row_id for r in storage_rows], common + ["R22", "R23", "R24", "R25", "R26"])
+        for rows in (ordinary_rows, storage_rows):
+            self.assertEqual(vectors(rows[:21]), vectors(nbc.LEGACY_REFERENCE))
+        self.assertEqual(vectors(storage_rows[21:24]), self.STORAGE_ROWS)
+        self.assertEqual([r.name for r in storage_rows[21:24]],
                          ["1.25D + 1.0L + 1.4W", "0.9D + 1.0L + 1.4W", "1.0D + 1.0L + 0.25S + 1.0E"])
-        for row, case in zip(storage_rows[21:], (4, 4, 5)):
+        for row, case in zip(storage_rows[21:24], (4, 4, 5)):
             self.assertIn(f"S304-14 4.2.2.2 case {case} with the Note (4) companion 1.0L", row.tags)
-        # Each new row has W or E, so two directions: 33 + 3 x 2 = 39 cases.
-        self.assertEqual(sum(len(nbc.expand_directions(r.factors)) for r in storage_rows), 39)
+        # R01-R21 give 33 cases. R22-R24 have W or E, so two directions each; R25-R28 have neither: storage
+        # 33 + 3 x 2 + 2 = 41 cases, ordinary 33 + 4 = 37.
+        self.assertEqual(sum(len(nbc.expand_directions(r.factors)) for r in storage_rows), 41)
+        self.assertEqual(sum(len(nbc.expand_directions(r.factors)) for r in ordinary_rows), 37)
         # The load layer has the same rows; REFERENCE_COMBINATIONS is the ordinary set only.
         self.assertEqual(lc.REFERENCE_COMBINATIONS, lc.LEGACY_COMBINATIONS("ordinary"))
         storage = lc.LEGACY_COMBINATIONS("storage")
@@ -408,10 +412,10 @@ class LegacyStorageOccupancy(unittest.TestCase):
                         function(value)
                     self.assertIn("S304-14 4.2.2.2 Note (4)", str(caught.exception))
 
-    def test_each_combination_of_the_clause_is_a_row_or_between_two_rows(self):
+    def test_each_combination_of_the_clause_is_a_row(self):
         """The coverage that the caption and docs/load-combinations.md state. The 4.2.2.2 table by hand (PDF p38),
-        companion L 0.5, or 1.0 for a storage occupancy (Note (4)). "Between": a row with the same principal loads
-        and no companion, and a row with the same companion loads at larger factors."""
+        companion L 0.5, or 1.0 for a storage occupancy (Note (4)). Each is a row of its own (F16), and each
+        principal load also has its row without a companion."""
         for occupancy, companion_l in (("ordinary", 0.5), ("storage", 1.0)):
             table = [({"D": 1.4}, {}), ({"D": 1.0, "E": 1.0}, {"L": companion_l, "S": 0.25})]
             for dead in (1.25, 0.9):
@@ -419,19 +423,11 @@ class LegacyStorageOccupancy(unittest.TestCase):
                           ({"D": dead, "S": 1.5}, {"L": companion_l}), ({"D": dead, "S": 1.5}, {"W": 0.4}),
                           ({"D": dead, "W": 1.4}, {"L": companion_l}), ({"D": dead, "W": 1.4}, {"S": 0.5})]
             rows = list(vectors(nbc.legacy_set(occupancy)).values())
-            between = []
+            self.assertEqual(len(table), 14)
             for principal, companion in table:
                 with self.subTest(occupancy=occupancy, principal=principal, companion=companion):
-                    if {**principal, **companion} in rows:
-                        continue
-                    larger = [r for r in rows if set(r) == {*principal, *companion}
-                              and all(r[k] == v for k, v in principal.items())
-                              and all(r[k] > v for k, v in companion.items())]
+                    self.assertEqual(rows.count({**principal, **companion}), 1)
                     self.assertIn(principal, rows)
-                    self.assertTrue(larger)
-                    between.append((principal, companion))
-            # 1.5L + 0.5S (R02 / R03 carry 1.0S) and, for an ordinary occupancy, 1.5S + 0.5L (R06 / R07 carry 1.0L).
-            self.assertEqual(len(between), 4 if occupancy == "ordinary" else 2)
 
     def test_the_load_set_text_and_the_exports_name_the_occupancy(self):
         wall = engine.WallInput(least_clear_cell_dimension=100.0, unfactored_dead_load_above=150.0)
@@ -457,7 +453,7 @@ class LegacyStorageOccupancy(unittest.TestCase):
         cases = lc.generate_load_cases(actions, lc.LEGACY_COMBINATIONS("storage"), self_weight=weight)
         results = {(m.case.case_id, m.edition): m for m in lc.check_load_cases(wall, cases).results}
         for (case_id, edition), member in results.items():
-            if int(case_id[1:3]) <= 21:  # the rows of an ordinary occupancy: all that was checked before
+            if case_id[:3] not in self.STORAGE_ROWS:  # the rows without the companion 1.0L with 1.4W or 1.0E
                 self.assertEqual(member.resistance_status, "PASS", (case_id, edition))
         return results
 
@@ -515,6 +511,87 @@ class LegacyStorageOccupancy(unittest.TestCase):
         self.assertTrue(failed.case.earthquake_case)
         for key in (("R24[E-]", "S304-14"), ("R24[E+]", "S304:24"), ("R24[E-]", "S304:24")):
             self.assertEqual(results[key].resistance_status, "PASS", key)
+
+
+class LegacyTabulatedCompanions(unittest.TestCase):
+    """Final review (F16): 1.5L + 0.5S and, for an ordinary occupancy, 1.5S + 0.5L (S304-14 4.2.2.2 cases 2 and 3,
+    PDF p38) were not rows; they lay between a row without the companion and a row with 1.0S or 1.0L. A wall can
+    pass both and fail the printed combination in diagonal shear, because Vr falls with Mf/(Vf dv), limited to 0.25
+    to 1.0 (S304-14 10.10.2.3, PDF p81; S304:24 11.10.2.6.1, PDF p96).
+
+    Wall 1200 x 3000 x 290 mm, partially grouted, 20 MPa units, Type S, 3-20M, dv = 0.8 x 1200 = 960 mm, D 50 kN +
+    self-weight 17.339 kN: Pd = 0.9 x 67.339 = 60.605 kN. Principal load 400 kN / -60 kN-m / -31 kN, companion
+    load 160 kN / +60 kN-m / -16 kN (neither lowers Pd).
+      Principal load 1.5, companion c: Mf = |-90 + 60 c| kN-m, Vf = 46.5 + 16 c kN.
+        c = 0:   Mf 90, Vf 46.5, Mf/(Vf dv) = 2.016 -> 1.0
+        c = 0.5: Mf 60, Vf 54.5, Mf/(Vf dv) = 60 000 / (54.5 x 960) = 1.147 -> 1.0
+        c = 1.0: Mf 30, Vf 62.5, Mf/(Vf dv) = 30 000 / (62.5 x 960) = 0.500
+      S304-14 (gamma_g = 0.5, 10.10.2.1): face shells 41.4 mm, 600 mm grouted: Ae = 1200 x 82.8 + 600 x 207.2 =
+        223 680 mm2; f'm = (10 x 174 000 + 13 x 49 680) / 223 680 = 10.666 MPa, sqrt = 3.2659;
+        Vr = 0.6 x 0.5 x (0.16 (2 - r) x 3.2659 x 290 x 960 + 0.25 x 60 605) N:
+        r = 1.0: 0.3 x (145 478 + 15 151) = 48.19 kN; r = 0.5: 0.3 x (218 216 + 15 151) = 70.01 kN.
+      S304:24 (11.10.2.2, PDF p95): face shells 35 mm: Ae = 1200 x 70 + 600 x 220 = 216 000 mm2; f'm = (12 x
+        174 000 + 15.5 x 42 000) / 216 000 = 12.681 MPa, sqrt = 3.5610; Vm = 0.6 beta sqrt(f'm) t dv gamma_g with
+        beta = 0.16 (2 - r) + 0.25 Pd / (sqrt(f'm) t dv) = the same form:
+        r = 1.0: 0.3 x (158 620 + 15 151) = 52.13 kN; r = 0.5: 0.3 x (237 931 + 15 151) = 75.92 kN.
+      c = 0 and c = 1.0 pass (46.5 and 62.5 kN); c = 0.5 fails: 54.5 / 48.19 = 1.131 and 54.5 / 52.13 = 1.045.
+    """
+
+    PRINCIPAL, COMPANION = lc.Action(400.0, -60.0, -31.0), lc.Action(160.0, 60.0, -16.0)
+    VR = {"S304-14": {1.0: 48.19, 0.5: 70.01}, "S304:24": {1.0: 52.13, 0.5: 75.92}}
+
+    def shear(self, principal, companion, occupancy):
+        wall = engine.WallInput(length=1200.0, height=3000.0, thickness=290.0, nominal_unit_strength=20.0,
+                                mortar_type="Type S", wall_type="Partially grouted reinforced masonry", bar_count=3,
+                                bar_size="20M", partial_grout_method="Discrete", least_clear_cell_dimension=100.0)
+        actions = {"D": lc.Action(50.0), principal: self.PRINCIPAL, companion: self.COMPANION}
+        cases = lc.generate_load_cases(actions, lc.LEGACY_COMBINATIONS(occupancy),
+                                       self_weight=engine.wall_self_weight(wall))
+        results = lc.check_load_cases(wall, cases).results
+        failed = sorted({m.case.case_id for m in results if m.resistance_status != "PASS"})
+        self.assertTrue(all(m.resistance_status in ("PASS", "FAIL") for m in results))
+        return failed, {(m.case.case_id, m.edition): next(c for c in m.resistance_checks if c.check == "Diagonal shear")
+                        for m in results}
+
+    def assert_shear(self, checks, row, vf, ratio, status):
+        for edition, resistance in self.VR.items():
+            with self.subTest(row=row, edition=edition):
+                check = checks[(row, edition)]
+                self.assertAlmostEqual(check.demand, vf, places=9)
+                self.assertAlmostEqual(check.resistance, resistance[ratio], delta=0.01)
+                self.assertEqual(check.status, status)
+
+    def test_the_rows_and_their_tags(self):
+        expected = {"R25": {"D": 1.25, "L": 1.5, "S": 0.5}, "R26": {"D": 0.9, "L": 1.5, "S": 0.5},
+                    "R27": {"D": 1.25, "L": 0.5, "S": 1.5}, "R28": {"D": 0.9, "L": 0.5, "S": 1.5}}
+        rows = {r.row_id: r for r in nbc.legacy_set("ordinary")}
+        self.assertEqual(vectors([rows[i] for i in expected]), expected)
+        for row_id in expected:
+            self.assertEqual(rows[row_id].tags, ("legacy reference", "S304-14 4.2.2.2 row as tabulated",
+                                                 "ordinary occupancy"))
+        self.assertEqual([rows[i].name for i in expected], ["1.25D + 1.5L + 0.5S", "0.9D + 1.5L + 0.5S",
+                                                            "1.25D + 0.5L + 1.5S", "0.9D + 0.5L + 1.5S"])
+        self.assertIn("principal-only row (companion load taken as zero)", rows["R21"].tags)
+
+    def test_live_load_with_half_snow_fails_where_both_neighbours_pass(self):
+        for occupancy in ("ordinary", "storage"):
+            with self.subTest(occupancy=occupancy):
+                failed, checks = self.shear("L", "S", occupancy)
+                self.assertEqual(failed, ["R25", "R26"])
+                for none, half, full in (("R15", "R25", "R02"), ("R16", "R26", "R03")):
+                    self.assert_shear(checks, none, 46.5, 1.0, "PASS")
+                    self.assert_shear(checks, half, 54.5, 1.0, "FAIL")
+                    self.assert_shear(checks, full, 62.5, 0.5, "PASS")
+
+    def test_snow_with_half_live_load_fails_where_both_neighbours_pass(self):
+        failed, checks = self.shear("S", "L", "ordinary")
+        self.assertEqual(failed, ["R27", "R28"])
+        for none, half, full in (("R17", "R27", "R06"), ("R18", "R28", "R07")):
+            self.assert_shear(checks, none, 46.5, 1.0, "PASS")
+            self.assert_shear(checks, half, 54.5, 1.0, "FAIL")
+            self.assert_shear(checks, full, 62.5, 0.5, "PASS")
+        # Storage: the companion is 1.0L (Note (4)), so 0.5L is not required and the wall passes.
+        self.assertEqual(self.shear("S", "L", "storage")[0], [])
 
 
 if __name__ == "__main__":

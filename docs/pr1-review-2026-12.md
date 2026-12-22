@@ -107,7 +107,7 @@ After the port the whole branch (`70f53d4` to `8e30ca4`) was reviewed once more,
 
 F15 is the one finding with an unsafe result: with the legacy load set, three combinations that S304-14 requires for a storage occupancy were not checked, and the app did not ask for the occupancy. A wall could pass there and fail a required combination. Results of the legacy set for a storage occupancy from build `2026-12-21.01` or earlier need a new run. The NBC 2025 set always asked for the occupancy and is not affected; neither is an ordinary occupancy.
 
-None of the other 13 gave a resistance above the standard's. F2, F4, F5, F6 and F10 blocked or failed walls that the standard allows; F1, F7 and F9 are status words and cites; F8 is a missing review item; F3, F11, F12 and F13 are help texts and docs. Severity is on the scale above (F1 to F13: the second reader's). Clauses are S304-14 first, then S304:24. Release build: `2026-12-21.02` (F1 to F13 were fixed in `2026-12-21.01`).
+None of the other 13 gave a resistance above the standard's. F2, F4, F5, F6 and F10 blocked or failed walls that the standard allows; F1, F7 and F9 are status words and cites; F8 is a missing review item; F3, F11, F12 and F13 are help texts and docs. Severity is on the scale above (F1 to F13: the second reader's). Clauses are S304-14 first, then S304:24. Release build: `2026-12-22.01` (F1 to F13 were fixed in `2026-12-21.01`, F15 in `2026-12-21.02`).
 
 | Id | Severity | Finding | Clause (page) | Fix | Commit | Before -> after |
 | --- | --- | --- | --- | --- | --- | --- |
