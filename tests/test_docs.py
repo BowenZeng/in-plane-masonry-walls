@@ -3,7 +3,7 @@
 The README states the page convention once and links the audit note and the PR #1 review. The build it names is
 the page's BUILD_MARKER, and its mutant count is the mutation script's. docs/pr1-review-2026-12.md lists every
 finding of the PR #1 review once, each with the port group and commit that fixed it, and in its last table the
-findings F1 to F13 and F15 to F23 of the final review of the branch, each with severity, clause and commit. docs/audit-2026-12-03.md has
+findings F1 to F13 and F15 to F26 of the final review of the branch, each with severity, clause and commit. docs/audit-2026-12-03.md has
 its "Ported onto PR #1" section (B4 now reads Mf <= |Pf| e_t) and names the three further change marks of the
 current S304:24 print (11.10.3.2 PDF p98, 13.4.3.2 p116, 13.4.5.2 p117). The September 2026 validation note marks
 its errata deferral superseded. No calculation is involved.
@@ -128,7 +128,7 @@ class PR1ReviewNote(unittest.TestCase):
 
 
 class FinalReviewSection(unittest.TestCase):
-    """The final review of the whole branch: F1 to F13 and F15 to F23 once each, F14 refuted."""
+    """The final review of the whole branch: F1 to F13 and F15 to F26 once each, F14 refuted."""
 
     def setUp(self):
         text = read("docs/pr1-review-2026-12.md")
@@ -139,7 +139,7 @@ class FinalReviewSection(unittest.TestCase):
 
     def test_every_finding_is_in_one_row_with_clause_and_commit(self):
         ids = [fid for row in self.rows for fid in row[0].split(", ")]
-        self.assertEqual(sorted(ids, key=lambda fid: int(fid[1:])), [f"F{i}" for i in range(1, 24) if i != 14])
+        self.assertEqual(sorted(ids, key=lambda fid: int(fid[1:])), [f"F{i}" for i in range(1, 27) if i != 14])
         for row in self.rows:
             with self.subTest(finding=row[0]):
                 self.assertEqual(len(row), 7)
@@ -156,20 +156,26 @@ class FinalReviewSection(unittest.TestCase):
         self.assertIn("4.2.2.2 Note (4) p38", row[3])
         for value in ("1052.5 / 1070.8", "1939.9", "3013.0", "2907.0"):
             self.assertIn(value, row[6])
-        self.assertIn("F15, F16, F17, F19, F20 and F22 are the findings with an unsafe result", self.section)
+        self.assertIn("F15, F16, F17, F19, F20, F22 and F26 are the findings with an unsafe result", self.section)
         self.assertNotIn("None of them gave", self.section)
         # F16, F17, F19, F20 and F21: worked by hand in tests/test_nbc_load_sets.py (LegacyTabulatedCompanions,
         # SoilInCustomRows, LegacyRowsOfBothCodes). F22: 1.4 x 252.980 + 1.4 x 300 = 774.2 kN, + 1.5 x 300 = 804.2 kN.
+        # F24: LegacyRowsOfBothCodes. F25 and F26: LegacyStorageOccupancy; R24 without snow: 1402.980 + 700 + 900 =
+        # 3002.98 kN.
         for finding, clause, values in (("F16", "4.2.2.2 cases 2 and 3 p38", ("54.5", "48.19 / 52.13")),
                                         ("F17", "Notes (2) and (5) p38", ("1478.3 -> 1381.9", "377.7 -> 317.7")),
                                         ("F19", "BC 2018 p4-5", ("1233.2 / 1269.3", "3016.2", "2907.0")),
                                         ("F20", "4.1.4.1.(6), BC 2018 p7", ("1308.6 / 1355.2",)),
                                         ("F21", "10.10.2.3 p81", ("49.65 against Vr 48.19",)),
-                                        ("F22", "4.1.3.2.(9), BC 2018 p5", ("774.2 -> 804.2",))):
+                                        ("F22", "4.1.3.2.(9), BC 2018 p5", ("774.2 -> 804.2",)),
+                                        ("F24", "4.2.2.2 cases 4 and 5, Note (4) p38", ("49.79 against Vr 48.19",)),
+                                        ("F25", "4.1.3.2.(7), BC 2018 p4-5", ("1052.5 / 1070.8", "3003.0", "2907.0")),
+                                        ("F26", "4.1.3.2.(7), BC 2018 p4", ("2030 against Mr 1939.9",))):
             row = next(row for row in self.rows if row[0] == finding)
             self.assertIn(clause, row[3])
             for value in values:
                 self.assertIn(value, row[6])
+        self.assertIn("where live load acts together with wind, earthquake or snow, not only with snow", self.section)
         # The source of the NBC 2015 table is named with its address and pages (F19).
         self.assertIn("https://free.bcpublications.ca/civix/document/id/public/bcbc2018/bcbc_2018dbp4s41", self.section)
         # No text of the release calls a printed combination covered because it lies between two rows (F16).
