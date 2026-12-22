@@ -192,7 +192,7 @@ This build, `2026-12-21.01`, is PR #1 (the 0.4.2 engine integration) with two se
 
 - [Technical validation, 11 September 2026](docs/validation-2026-09-11.md): the September 2026 audit, build `2026-09-11.01`. It is a historical record; its errata deferral is marked superseded.
 - [Audit fixes, 3 December 2026](docs/audit-2026-12-03.md): what the December audit changed, with clauses, pages and before/after numbers. Its section "Ported onto PR #1" lists where this build follows another rule than the audit build (for example B4, Pd, anchorage, the table development length, Type N wire, the S304:24 dowel rule and the status words), with the final verification runs.
-- [PR #1 review, December 2026](docs/pr1-review-2026-12.md): every finding of the review of PR #1's new code (load sets, batch layer, engine rules, UI, tests and the biaxial module), its fix in this build and the open points.
+- [PR #1 review, December 2026](docs/pr1-review-2026-12.md): every finding of the review of PR #1's new code (load sets, batch layer, engine rules, UI, tests and the biaxial module), its fix in this build and the open points. Its section "Final review of the whole branch (2026-12-21)" lists what the final review changed, with before and after values.
 
 The interpretation register (`INTERPRETATIONS` in `in_plane_engine.py`) lists each reading the app takes where a clause leaves a choice, with its class, what it blocks and the findings behind it. The ids (I-1 to I-41; not every number is used) appear in the check details and the trace.
 

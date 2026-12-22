@@ -2,7 +2,8 @@
 
 The README states the page convention once and links the audit note and the PR #1 review. The build it names is
 the page's BUILD_MARKER, and its mutant count is the mutation script's. docs/pr1-review-2026-12.md lists every
-finding of the PR #1 review once, each with the port group and commit that fixed it. docs/audit-2026-12-03.md has
+finding of the PR #1 review once, each with the port group and commit that fixed it, and in its last table the
+findings F1 to F13 of the final review of the branch, each with severity, clause and commit. docs/audit-2026-12-03.md has
 its "Ported onto PR #1" section (B4 now reads Mf <= |Pf| e_t) and names the three further change marks of the
 current S304:24 print (11.10.3.2 PDF p98, 13.4.3.2 p116, 13.4.5.2 p117). The September 2026 validation note marks
 its errata deferral superseded. No calculation is involved.
@@ -26,6 +27,9 @@ FINDINGS = (
 )
 
 
+FINAL_REVIEW = "## Final review of the whole branch (2026-12-21)"
+
+
 def read(relative: str) -> str:
     return (REPO / relative).read_text(encoding="utf-8")
 
@@ -39,7 +43,7 @@ def build_marker() -> str:
 class PR1ReviewNote(unittest.TestCase):
     def setUp(self):
         self.text = read("docs/pr1-review-2026-12.md")
-        self.rows = [line for line in self.text.splitlines()
+        self.rows = [line for line in self.text.split(FINAL_REVIEW)[0].splitlines()
                      if line.startswith("| ") and not line.startswith("| Id ") and not line.startswith("| ---")]
 
     def test_every_finding_has_one_row(self):
@@ -61,6 +65,41 @@ class PR1ReviewNote(unittest.TestCase):
         self.assertIn("## Open points", self.text)
         self.assertIn("BX-4, biaxial module not connected", self.text)
         self.assertIn(f"`{build_marker()}`", self.text)
+
+
+class FinalReviewSection(unittest.TestCase):
+    """The final review of the whole branch: F1 to F13 once each, F14 refuted."""
+
+    def setUp(self):
+        text = read("docs/pr1-review-2026-12.md")
+        self.assertEqual(text.count(FINAL_REVIEW), 1)
+        self.section = text.split(FINAL_REVIEW)[1].split("\n## ")[0]
+        self.rows = [[cell.strip() for cell in line.strip("|").split(" | ")] for line in self.section.splitlines()
+                     if line.startswith("| F")]
+
+    def test_every_finding_is_in_one_row_with_clause_and_commit(self):
+        ids = [fid for row in self.rows for fid in row[0].split(", ")]
+        self.assertEqual(sorted(ids, key=lambda fid: int(fid[1:])), [f"F{i}" for i in range(1, 14)])
+        for row in self.rows:
+            with self.subTest(finding=row[0]):
+                self.assertEqual(len(row), 7)
+                self.assertIn(row[1], ("high", "medium", "low"))
+                self.assertRegex(row[5], r"^`[0-9a-f]{7}`$")
+                if row[0] != "F13":  # a count and a field list: no clause
+                    self.assertRegex(row[3], r"\d+\.\d.* p\d+")
+                self.assertTrue(row[2] and row[4] and row[6])
+
+    def test_f14_is_recorded_as_refuted(self):
+        self.assertRegex(self.section, r"\nF14 .* was checked and refuted")
+
+    def test_the_face_shell_basis_of_the_errata_values_is_stated(self):
+        # F11: 36.2 mm declared / 30 mm app default; the values are pinned by tests/test_s304_24_anchors.py.
+        readme = read("README.md")
+        self.assertIn("have both face shells declared as 36.2 mm", readme)
+        self.assertIn("49.4 kN (passes), 88.5 kN (fails) and 121.0 kN", readme)
+        note = read("docs/audit-2026-12-03.md")
+        for value in ("49.385 kN", "88.544 kN", "120.998 kN"):
+            self.assertIn(value, note)
 
 
 class ReadmeAndAuditNote(unittest.TestCase):
