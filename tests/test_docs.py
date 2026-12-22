@@ -3,7 +3,7 @@
 The README states the page convention once and links the audit note and the PR #1 review. The build it names is
 the page's BUILD_MARKER, and its mutant count is the mutation script's. docs/pr1-review-2026-12.md lists every
 finding of the PR #1 review once, each with the port group and commit that fixed it, and in its last table the
-findings F1 to F13 and F15 of the final review of the branch, each with severity, clause and commit. docs/audit-2026-12-03.md has
+findings F1 to F13 and F15 to F18 of the final review of the branch, each with severity, clause and commit. docs/audit-2026-12-03.md has
 its "Ported onto PR #1" section (B4 now reads Mf <= |Pf| e_t) and names the three further change marks of the
 current S304:24 print (11.10.3.2 PDF p98, 13.4.3.2 p116, 13.4.5.2 p117). The September 2026 validation note marks
 its errata deferral superseded. No calculation is involved.
@@ -72,7 +72,7 @@ class PR1ReviewNote(unittest.TestCase):
 
 
 class FinalReviewSection(unittest.TestCase):
-    """The final review of the whole branch: F1 to F13 and F15 once each, F14 refuted."""
+    """The final review of the whole branch: F1 to F13 and F15 to F18 once each, F14 refuted."""
 
     def setUp(self):
         text = read("docs/pr1-review-2026-12.md")
@@ -83,25 +83,35 @@ class FinalReviewSection(unittest.TestCase):
 
     def test_every_finding_is_in_one_row_with_clause_and_commit(self):
         ids = [fid for row in self.rows for fid in row[0].split(", ")]
-        self.assertEqual(sorted(ids, key=lambda fid: int(fid[1:])), [*(f"F{i}" for i in range(1, 14)), "F15"])
+        self.assertEqual(sorted(ids, key=lambda fid: int(fid[1:])), [f"F{i}" for i in range(1, 19) if i != 14])
         for row in self.rows:
             with self.subTest(finding=row[0]):
                 self.assertEqual(len(row), 7)
                 self.assertIn(row[1], ("high", "medium", "low"))
                 self.assertRegex(row[5], r"^`[0-9a-f]{7}`$")
-                if row[0] != "F13":  # a count and a field list: no clause
+                if row[0] not in ("F13", "F18"):  # a count and a field list; a label: no clause
                     self.assertRegex(row[3], r"\d+\.\d.* p\d+")
                 self.assertTrue(row[2] and row[4] and row[6])
 
-    def test_f15_is_recorded_as_the_unsafe_finding(self):
+    def test_f15_to_f17_are_recorded_as_the_unsafe_findings(self):
         # S304-14 4.2.2.2 Note (4), PDF p38; the values are worked by hand in tests/test_nbc_load_sets.py.
         row = next(row for row in self.rows if row[0] == "F15")
         self.assertEqual(row[1], "high")
         self.assertIn("4.2.2.2 Note (4) p38", row[3])
         for value in ("1052.5 / 1070.8", "1939.9", "3013.0", "2907.0"):
             self.assertIn(value, row[6])
-        self.assertIn("F15 is the one finding with an unsafe result", self.section)
+        self.assertIn("F15, F16 and F17 are the findings with an unsafe result", self.section)
         self.assertNotIn("None of them gave", self.section)
+        # F16 and F17: worked by hand in tests/test_nbc_load_sets.py (LegacyTabulatedCompanions, SoilInCustomRows).
+        for finding, clause, values in (("F16", "4.2.2.2 cases 2 and 3 p38", ("54.5", "48.19 / 52.13")),
+                                        ("F17", "Notes (2) and (5) p38", ("1478.3 -> 1381.9", "377.7 -> 317.7"))):
+            row = next(row for row in self.rows if row[0] == finding)
+            self.assertIn(clause, row[3])
+            for value in values:
+                self.assertIn(value, row[6])
+        # No text of the release calls a printed combination covered because it lies between two rows (F16).
+        for name in ("README.md", "docs/load-combinations.md", "batch_ui.py", "docs/pr1-review-2026-12.md"):
+            self.assertNotIn("not calculated itself", read(name))
 
     def test_f14_is_recorded_as_refuted(self):
         self.assertRegex(self.section, r"\nF14 .* was checked and refuted")
