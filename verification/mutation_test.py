@@ -524,7 +524,7 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "    if occupancy not in LEGACY_OCCUPANCIES:\n        raise ValueError(",
      "    if occupancy not in LEGACY_OCCUPANCIES:\n        occupancy = \"ordinary\"\n    if False:\n        raise ValueError("),
     ("FR-20", LOADS, "load set text of a legacy case does not name the declared occupancy (F15)",
-     "nbc.legacy_label(definition.tags) if", "nbc.LEGACY_LABEL if"),
+     "nbc.legacy_label(tags) if", "nbc.LEGACY_LABEL if"),
     ("FR-21", BATCH_UI, "legacy set: undeclared occupancy read as ordinary, no refusal on the page (F15)",
      "occupancy = LEGACY_OCCUPANCY_OPTIONS[st.session_state.legacy_occupancy]",
      'occupancy = LEGACY_OCCUPANCY_OPTIONS[st.session_state.legacy_occupancy] or "ordinary"'),
@@ -546,6 +546,13 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      'else ()) + LEGACY_LIVE_WITH_SNOW\n', 'else ())\n'),
     ("FR-29", NBC, "legacy set: 1.5S + 0.5L (R27 / R28) left out for an ordinary occupancy (F16)",
      '(LEGACY_SNOW_WITH_LIVE if occupancy == "ordinary" else ())', '()'),
+    ("FR-30", BATCH_UI, "legacy caption: soil as part of a factored sum at 1.0 in every row (Notes (2), (5); F17)",
+     '"Other too, not in D, but unfactored, with its own factor in each row: 1.4 with 1.4D, 1.5 with 1.25D, 0.9 "\n'
+     '                 "with 0.9D and 1.0 with 1.0D + 1.0E (Notes (2) and (5)). ', '"Other too, in the same factored sum. '),
+    ("FR-31", BATCH_UI, "generated rows in input error lose their load set and read as direct cases (F18)",
+     ', "load_set": lc.load_set_text(c.tags)})', '})'),
+    ("FR-32", BATCH_UI, "placeholder case of a set without rows reads as a direct factored case (F18)",
+     'provenance={"load_set": f"{_SETS_WITHOUT_ROWS[set_name]} (rows not generated)"}', 'provenance={}'),
     # ---- The audit's UI mutants (UI, RV, B5) re-aimed at PR #1's sidebar ----------------------------------
     ('UI-01', APP, 'flashing mu not passed (10.10.5 / 11.10.5 Notes)',
      'flashing_friction=float(flashing_mu) if flashing and flashing_mu is not None else None,',

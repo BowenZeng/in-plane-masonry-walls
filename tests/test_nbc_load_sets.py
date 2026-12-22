@@ -594,5 +594,42 @@ class LegacyTabulatedCompanions(unittest.TestCase):
         self.assertEqual(self.shear("S", "L", "storage")[0], [])
 
 
+class SoilInCustomRows(unittest.TestCase):
+    """Final review (F17): soil in custom rows, as the legacy caption and docs/load-combinations.md say: unfactored in
+    Other, at 1.5 with 1.25D (S304-14 4.2.2.2 Note (5), PDF p38) and 0.9 with 0.9D (Note (2)). The earlier text asked
+    for a factored sum at 1.0, which enters the 0.9D row at 1.5.
+
+    Default wall of LegacyStorageOccupancy, D 150 + 102.980475 kN, soil 100 kN, W 1000 kN-m / 20 kN, S304-14, row 0.9D
+    + 1.4W: Mf = 1400 kN-m. Bars at 2500 / 3700 / 4900 mm yield, the bar at 1300 mm is elastic:
+    581.4 c^2 - (Pf + 102 000) c - 132.6e6 = 0 (Pf in N; the steps are in LegacyPrincipalOnlyRegression).
+      Soil at 0.9: Pf = 227.682 + 90 = 317.682 kN; c = (419 682 + sqrt(419 682^2 + 4 x 581.4 x 132.6e6)) / 1162.8 =
+        959.5 mm; block 557.9 kN x (2500 - 383.8) = 1180.6; bar 1300: 212.9 MPa, 36.2 kN x -1.2 = -43.4; + 244.8:
+        Mr = 1381.9 kN-m; 1400 / 1381.9 = 1.013: FAIL.
+      Soil at 1.5: Pf = 227.682 + 150 = 377.682 kN; c = 1043.6 mm; 606.7 x 2.0826 = 1263.6; bar 1300: 147.4 MPa,
+        25.1 x -1.2 = -30.1; + 244.8: Mr = 1478.3 kN-m: PASS, on axial load that Note (2) does not allow.
+    """
+
+    def test_soil_takes_the_factor_of_each_row(self):
+        wall = engine.WallInput(least_clear_cell_dimension=100.0, unfactored_dead_load_above=150.0)
+        weight = engine.wall_self_weight(wall)
+        rows = [lc.Combination("SOIL-1.25D", "1.25D + 1.5 soil + 1.4W", {"D": 1.25, "Other": 1.5, "W": 1.4}),
+                lc.Combination("SOIL-0.9D", "0.9D + 0.9 soil + 1.4W", {"D": 0.9, "Other": 0.9, "W": 1.4}),
+                lc.Combination("WRONG", "0.9D + 1.5 soil + 1.4W", {"D": 0.9, "Other": 1.5, "W": 1.4})]
+        cases = lc.generate_load_cases({"D": lc.Action(150.0), "Other": lc.Action(100.0),
+                                        "W": lc.Action(0.0, 1000.0, 20.0)}, rows, self_weight=weight)
+        checks = {m.case.case_id: (m, next(c for c in m.resistance_checks if c.check == "P-M"))
+                  for m in lc.check_load_cases(wall, cases).results if m.edition == "S304-14"}
+        # 1.25 x 252.980475 + 150 = 466.226 kN
+        for row, pf, mr, status in (("SOIL-1.25D", 466.2256, None, "PASS"), ("SOIL-0.9D", 317.6824, 1381.9, "FAIL"),
+                                    ("WRONG", 377.6824, 1478.3, "PASS")):
+            with self.subTest(row=row):
+                member, check = checks[row + "[W+]"]
+                self.assertAlmostEqual(member.case.actions.p, pf, delta=0.001)
+                self.assertAlmostEqual(check.demand, 1400.0, places=6)
+                if mr is not None:
+                    self.assertAlmostEqual(check.resistance, mr, delta=0.2)
+                self.assertEqual(check.status, status)
+
+
 if __name__ == "__main__":
     unittest.main()

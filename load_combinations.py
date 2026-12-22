@@ -135,6 +135,9 @@ class Action:
     stack_v: float | None = None
 
 
+NBC2025_LOAD_SET = "NBC 2025 Table 4.1.3.2.-A"
+
+
 @dataclass(frozen=True)
 class Combination:
     combination_id: str
@@ -148,6 +151,13 @@ class Combination:
 def _combination(row: nbc.FactorRow) -> Combination:
     return Combination(row.row_id, row.name, {key: row.factors.get(key, 0.0) for key in LOAD_TYPES},
                        tags=row.tags)
+
+
+def load_set_text(tags: Sequence[str]) -> str:
+    """The "Load set" text of a generated row by its tags, for valid rows and rows in input error (F18)."""
+    return (NBC2025_LOAD_SET if "nbc2025" in tags
+            else nbc.legacy_label(tags) if "legacy reference" in tags
+            else "custom factors")
 
 
 def LEGACY_COMBINATIONS(occupancy: str) -> tuple[Combination, ...]:  # noqa: N802
@@ -402,9 +412,7 @@ def generate_load_cases(
             self_weight_treatment=self_weight_treatment,
             provenance={"contributions": {k: asdict(v) for k, v in contributions.items()},
                         "calculated_self_weight_kN": self_weight, "row_tags": list(definition.tags),
-                        "load_set": ("NBC 2025 Table 4.1.3.2.-A" if "nbc2025" in definition.tags
-                                     else nbc.legacy_label(definition.tags) if "legacy reference" in definition.tags
-                                     else "custom factors"),
+                        "load_set": load_set_text(definition.tags),
                         "conditions": asdict(conditions) if conditions is not None else None},
         )
         try:

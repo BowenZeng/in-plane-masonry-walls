@@ -39,6 +39,11 @@ LEGACY_OCCUPANCY_OPTIONS = {
     "Storage occupancy (companion 1.0L, S304-14 4.2.2.2 Note (4))": "storage",
 }
 
+# F18: the "Load set" text of the one placeholder case that stands for a set
+# without rows, by the set name of _chosen_set.
+_SETS_WITHOUT_ROWS = {"NBC 2025": lc.NBC2025_LOAD_SET,
+                      "legacy reference": "Legacy reference set, occupancy not declared (not NBC 2025)"}
+
 IMPORTANCE_OPTIONS = (UNDECLARED, *nbc.IMPORTANCE_ULS)
 OCCUPANCY_OPTIONS = {
     UNDECLARED: None,
@@ -133,8 +138,12 @@ SET_CAPTIONS = {
                  "occupancy, R06/R07 (1.0L, printed 0.5L in R27/R28). A fail in these rows alone is not a fail under "
                  "4.2.2.2; to leave them out, copy the rows to custom factors and disable them. Not covered, use custom rows: H at 1.5, P at 1.0 and T at "
                  "1.25 (Note (1)); the optional 1.25L for liquids in tanks (Note (3)); 1.5 in place of 1.25 on soil, "
-                 "superimposed earth, plants and trees (Note (5)). P, T and soil go in there as Other, not in D (their "
-                 "factored sum at factor 1.0 if more than one applies). "
+                 "superimposed earth, plants and trees (Note (5)). P and T go in there as Other, not in D: their factors are "
+                 "the same in every row, so enter their factored sum at factor 1.0 if both apply. Soil goes in there as "
+                 "Other too, not in D, but unfactored, with its own factor in each row: 1.4 with 1.4D, 1.5 with 1.25D, 0.9 "
+                 "with 0.9D and 1.0 with 1.0D + 1.0E (Notes (2) and (5)). Where the soil is not part of the "
+                 "load-resisting system its counteracting weight is left out (NBC 4.1.4.1.(6)): 0 with 0.9D, and a second "
+                 "1.0D + 1.0E row without it. Soil together with P or T: enter direct factored cases. "
                  f"{_E_BASIS} W and E rows are checked in both senses. {_PD_RULE} {_CRANE}"),
     CUSTOM_SET: ("Custom factors are magnitudes (negative factors are refused); W and E rows are checked in both senses "
                  "and their fixed parts never reverse. Enter 0 for absent terms; a part column applies only where its "
@@ -449,7 +458,8 @@ def _load_cases(wall: engine.WallInput, mode: str, section: str, basis: str, cho
     definitions, conditions, set_name, error = chosen
     if error:
         return (lc.LoadCase(set_name, f"{set_name} rows not generated", lc.Action(), source="Generated input error",
-                            section=section, load_basis=basis, error=error),)
+                            section=section, load_basis=basis, error=error,
+                            provenance={"load_set": f"{_SETS_WITHOUT_ROWS[set_name]} (rows not generated)"}),)
     try:
         contributions = lc.contributions_from_rows(st.session_state.contribution_rows)
         unused = lc.unused_contributions(contributions, definitions, set_name)
@@ -463,7 +473,8 @@ def _load_cases(wall: engine.WallInput, mode: str, section: str, basis: str, cho
         return tuple(lc.LoadCase(c.combination_id, c.name, lc.Action(), enabled=c.enabled,
                                  source="Generated input error", section=section, load_basis=basis,
                                  factors=c.factors, error=str(error),
-                                 provenance={"contributions": st.session_state.contribution_rows})
+                                 provenance={"contributions": st.session_state.contribution_rows,
+                                             "row_tags": list(c.tags), "load_set": lc.load_set_text(c.tags)})
                      for c in definitions)
 
 

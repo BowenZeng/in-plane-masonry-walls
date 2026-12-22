@@ -56,7 +56,10 @@ loads must be.
   applies no RdRo, accidental torsion or vertical component of its own.
 
 The results carry the load set of each case (the "Load set" column of the
-provenance table and the cases CSV); for the legacy set it names the occupancy.
+provenance table and the cases CSV); for the legacy set it names the occupancy. Rows
+in input error carry it too. While a set has no rows (NBC 2025 conditions or legacy
+occupancy not declared), its one INVALID case names the set and says "(rows not
+generated)".
 
 ### What the legacy set covers (S304-14 4.2.2.2, PDF p38)
 
@@ -96,8 +99,28 @@ The set leaves these to custom rows, from the notes of 4.2.2.2:
 - Note (5): 1.5 in place of 1.25 on the dead load of soil, superimposed earth,
   plants and trees. Do not enter that load in D with this set.
 
-P, T and soil go into custom rows as **Other** (their factored sum at factor 1.0 if
-more than one applies); D_soil needs the NBC 2025 conditions. A non-zero H, Other or
+P and T go into custom rows as **Other**. Their factors are the same in every row, so
+if both apply, enter their factored sum at factor 1.0.
+
+Soil also goes into custom rows as **Other**, but unfactored, because its factor changes
+from row to row. The contribution table holds one Other load for all rows: a soil load
+already multiplied by 1.5 would enter the 0.9D rows at 1.5 and give too much axial load
+(finding F17).
+
+| Row | Factor on soil (Other) |
+| --- | --- |
+| 1.4D | 1.4 (Note (5) raises only the 1.25) |
+| 1.25D rows | 1.5, Note (5) |
+| 0.9D rows | 0.9, Note (2) |
+| 1.0D + 1.0E rows | 1.0, Note (2) |
+
+Where the soil is not part of the load-resisting system, its counteracting weight is
+left out (NBC 2025 4.1.4.1.(6), PDF p456; Note (2) follows the NBC here): use 0 in the
+0.9D rows and add a second 1.0D + 1.0E row without it. If soil occurs together with P or
+T, enter direct factored cases: one Other load cannot carry two sets of factors. Soil
+compression entered as Other never raises Pd. D_soil needs the NBC 2025 conditions.
+
+A non-zero H, Other or
 D_soil contribution makes every legacy case invalid, so none of them is dropped
 silently.
 

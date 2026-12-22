@@ -411,6 +411,14 @@ class StreamlitRegressionTests(unittest.TestCase):
         self.assertFalse(self.app.success)
         self.assertTrue(any("Declare the occupancy of the area carrying L" in e.value for e in self.app.error))
         self.assertEqual(self.app.session_state["factor_rows"], [])
+        # F18: the placeholder case names the set, not "Direct factored case".
+        self.assertEqual(self.load_sets(),
+                         {"Legacy reference set, occupancy not declared (not NBC 2025) (rows not generated)"})
+        # F17: soil has its own factor in each row (S304-14 4.2.2.2 Notes (2) and (5)); only P and T can be summed.
+        caption = next(c.value for c in self.app.caption if c.value.startswith("Legacy reference set"))
+        self.assertIn("unfactored, with its own factor in each row: 1.4 with 1.4D, 1.5 with 1.25D, 0.9 with 0.9D and "
+                      "1.0 with 1.0D + 1.0E (Notes (2) and (5))", caption)
+        self.assertNotIn("P, T and soil go in there", caption)
         for label in ("Copy these rows to custom factors", "Copy generated cases to direct mode"):
             self.assertTrue(control(self.app, "button", label).disabled)
         self.contributions({"L": (80.0, 0.0, 0.0)})
@@ -540,6 +548,7 @@ class StreamlitRegressionTests(unittest.TestCase):
         frame = self.results()
         self.assertTrue((frame["IP resistance"] == "INVALID").all())
         self.assertTrue(any("Declare the NBC 2025 load conditions" in e.value for e in self.app.error))
+        self.assertEqual(self.load_sets(), {"NBC 2025 Table 4.1.3.2.-A (rows not generated)"})  # F18
         self.assertEqual(self.app.session_state["factor_rows"], [])
         self.assertTrue(control(self.app, "button", "Copy generated cases to direct mode").disabled)
         for label, value in ORDINARY_CONDITIONS:
@@ -669,6 +678,15 @@ class StreamlitRegressionTests(unittest.TestCase):
         frame = self.results()
         self.assertTrue((frame["IP resistance"] == "INVALID").all())
         self.assertTrue(all("The H contribution is non-zero" in issue for issue in frame["Issues"]))
+        # F18: rows in input error keep the text of their set and occupancy.
+        for occupancy, name in ((LEGACY_ORDINARY, "ordinary"), (LEGACY_STORAGE, "storage")):
+            self.set_input("selectbox", OCCUPANCY, occupancy)
+            self.assertEqual(set(self.results()["IP resistance"]), {"INVALID"})
+            self.assertEqual({text.split(" (not")[0] for text in self.load_sets()},
+                             {f"Legacy reference set, {name} occupancy"})
+        control(self.app, "button", "Copy these rows to custom factors").click()
+        self.run_app()
+        self.assertEqual(self.load_sets(), {"custom factors"})
 
     def test_actual_direct_editor_submission_retains_new_row_and_stable_id(self):
         version = self.app.session_state["direct_version"]
